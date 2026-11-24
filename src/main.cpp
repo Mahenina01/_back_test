@@ -37,6 +37,30 @@
 #define MQTT_ROOT_CA ""
 #endif
 
+// --- Diagnostic Wi-Fi : explique pourquoi l'ESP32 ne rejoint pas le point d'accès ---
+static const char* wifiReasonText(uint8_t r) {
+  switch (r) {
+    case 201: return "reseau introuvable (nom faux, trop loin, ou point d'acces en 5 GHz)";
+    case 202: return "authentification refusee (mot de passe ?)";
+    case 15:
+    case 204: return "echange de cles refuse (mot de passe ou WPA3 ?)";
+    case 205: return "connexion echouee";
+    case 200: return "signal perdu (hotspot coupe ou trop faible)";
+    case 8:   return "le point d'acces a coupe la liaison";
+    case 2:   return "authentification expiree";
+    default:  return "autre raison";
+  }
+}
+
+static void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_CONNECTED) {
+    Serial.printf("Wi-Fi: associe sur le canal %u\n", info.wifi_sta_connected.channel);
+  } else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    Serial.printf("Wi-Fi: deconnecte, raison %u - %s\n",
+                  info.wifi_sta_disconnected.reason, wifiReasonText(info.wifi_sta_disconnected.reason));
+  }
+}
+
 constexpr char STATUS_TOPIC[] = "esp32-devkit-v1/status";
 constexpr unsigned long RECONNECT_INTERVAL_MS = 5000;
 
@@ -91,9 +115,12 @@ void setup() {
   tlsClient.setCACert(MQTT_ROOT_CA);
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setSocketTimeout(2);
+  WiFi.persistent(false);
+  WiFi.onEvent(onWifiEvent);
   WiFi.mode(Net::apOn ? WIFI_AP_STA : WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.setSleep(false);
   Serial.println("Connexion au Wi-Fi...");
 }
 
@@ -115,6 +142,14 @@ void loop() {
       } else {
         Serial.printf("Wi-Fi non connecte (statut %d).\n", lastWifiStatus);
       }
+    }
+
+    static unsigned long lastJoinTry = 0;
+    if (wifiStatus != WL_CONNECTED && millis() - lastJoinTry >= 20000UL) {
+      lastJoinTry = millis();
+      Serial.println("Wi-Fi: nouvelle tentative de connexion...");
+      WiFi.disconnect(false, false);            // coupe la station seulement, le point d'acces reste actif
+      WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     }
 
     if (wifiStatus == WL_CONNECTED) {
