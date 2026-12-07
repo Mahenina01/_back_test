@@ -2,12 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./useAuth";
 import { useIncubator } from "../context/IncubatorContext";
-import { getToken, normalizeReading } from "../services/apiClient";
+import { apiClient } from "../services/apiClient";
 
 const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === "true";
 const READING_STALE_TIMEOUT_MS = 15000;
-const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/$/, "");
-const WS_BASE_URL = (import.meta.env.VITE_WS_URL || API_URL.replace(/^http/, "ws")).replace(/\/$/, "");
+const API_POLL_INTERVAL_MS = 5000;
 const ESP32_WS_URL = import.meta.env.VITE_ESP32_WS_URL;
 
 function normalizeEsp32Message(message) {
@@ -36,13 +35,6 @@ function normalizeEsp32Message(message) {
       sensor_fault: message.sensor_fault !== false,
     },
   };
-}
-
-function normalizeBackendMessage(message) {
-  if (message?.type === "reading" && message.data) {
-    return { event: "mesure", data: normalizeReading(message.data) };
-  }
-  return message;
 }
 
 export function useLiveSocket() {
@@ -94,36 +86,62 @@ export function useLiveSocket() {
       };
     }
 
-    const token = getToken();
-    if (!ESP32_WS_URL && (!selectedIncubatorId || !token)) {
+    if (ESP32_WS_URL) {
+      const socket = new WebSocket(ESP32_WS_URL);
+      socket.onmessage = (event) => {
+        try {
+          acceptMessage(normalizeEsp32Message(JSON.parse(event.data)));
+        } catch (error) {
+          console.error("Message WebSocket invalide :", error);
+        }
+      };
+      socket.onopen = () => setEnLigne(true);
+      socket.onclose = () => {
+        setEnLigne(false);
+        setDerniereMesure(null);
+        clearTimeout(readingTimeoutRef.current);
+      };
+      socket.onerror = (error) => {
+        console.error("Erreur de connexion WebSocket :", error);
+        setEnLigne(false);
+      };
+      return () => {
+        socket.close();
+        clearTimeout(readingTimeoutRef.current);
+      };
+    }
+
+    if (!selectedIncubatorId || !user) {
       setEnLigne(false);
       return undefined;
     }
 
-    const socketUrl = ESP32_WS_URL || `${WS_BASE_URL}/ws/incubators/${selectedIncubatorId}?token=${encodeURIComponent(token)}`;
-    const socket = new WebSocket(socketUrl);
-    socket.onmessage = (event) => {
+    let active = true;
+    const pollLiveData = async () => {
       try {
-        const message = JSON.parse(event.data);
-        acceptMessage(ESP32_WS_URL
-          ? normalizeEsp32Message(message)
-          : normalizeBackendMessage(message));
+        const status = await apiClient.getLiveStatus(selectedIncubatorId);
+        if (!active) return;
+        setEnLigne(status.en_ligne);
+        if (status.en_ligne && status.data) {
+          acceptMessage({ event: "mesure", data: status.data });
+        } else {
+          setDerniereMesure(null);
+          clearTimeout(readingTimeoutRef.current);
+        }
       } catch (error) {
-        console.error("Message WebSocket invalide :", error);
+        if (!active) return;
+        console.error("Erreur de lecture des mesures :", error);
+        setEnLigne(false);
+        setDerniereMesure(null);
+        clearTimeout(readingTimeoutRef.current);
       }
     };
-    socket.onopen = () => setEnLigne(true);
-    socket.onclose = () => {
-      setEnLigne(false);
-      setDerniereMesure(null);
-      clearTimeout(readingTimeoutRef.current);
-    };
-    socket.onerror = (error) => {
-      console.error("Erreur de connexion WebSocket :", error);
-      setEnLigne(false);
-    };
+    pollLiveData();
+    const intervalId = setInterval(pollLiveData, API_POLL_INTERVAL_MS);
+
     return () => {
-      socket.close();
+      active = false;
+      clearInterval(intervalId);
       clearTimeout(readingTimeoutRef.current);
     };
   }, [selectedIncubatorId, user]);

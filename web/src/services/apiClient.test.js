@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeReading } from "./apiClient";
+import { normalizeHistoryPeriod, normalizeReading } from "./apiClient";
 
 describe("normalizeReading", () => {
   it("treats readings without an explicit healthy sensor flag as unavailable", () => {
@@ -7,6 +7,16 @@ describe("normalizeReading", () => {
 
     expect(reading.sensor_fault).toBe(true);
     expect(reading.defaut_sonde).toBe(true);
+  });
+
+  describe("normalizeHistoryPeriod", () => {
+    it("preserves valid custom date ranges for the API", () => {
+      expect(normalizeHistoryPeriod("2026-12-01_2026-12-07")).toBe("2026-12-01_2026-12-07");
+    });
+
+    it("falls back to the supported default for malformed ranges", () => {
+      expect(normalizeHistoryPeriod("not-a-date")).toBe("30d");
+    });
   });
 
   it("accepts readings only when the sensor explicitly reports healthy", () => {

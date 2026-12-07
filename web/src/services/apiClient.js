@@ -1,4 +1,7 @@
-const BASE_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/$/, "");
+const BASE_URL = (
+  import.meta.env.VITE_API_URL
+  || (import.meta.env.PROD ? "/api" : "http://localhost:8000")
+).replace(/\/$/, "");
 const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === "true";
 const AUTH_STORAGE_KEY = "smart_incubator_auth";
 
@@ -159,8 +162,9 @@ async function request(path, options = {}) {
 }
 
 const json = (method, body) => ({ method, body: JSON.stringify(body) });
-const normalizeHistoryPeriod = (period) => {
-  if (period === "7d" || period === "30d" || period === "24h") return period;
+export const normalizeHistoryPeriod = (period) => {
+  if (period === "7d" || period === "30d" || period === "24h"
+    || /^\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}$/.test(period)) return period;
   return "30d";
 };
 
@@ -183,7 +187,7 @@ export const apiClient = {
       ...normalizeIncubator(incubator),
       ...liveView,
       ...(reading || {}),
-      ...(cycle ? {
+      ...(cycle?.cycle && cycle.species_profile ? {
         date_debut_incubation: cycle.cycle.start_date,
         date_fin_incubation: cycle.cycle.end_date,
         espece_active: cycle.species_profile.name,

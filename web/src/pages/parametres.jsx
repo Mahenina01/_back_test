@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Card from '../components/Card';
+import { useIncubator } from '../context/IncubatorContext';
 import { useApi } from '../hooks/useApi';
 import { apiClient } from '../services/apiClient';
 import {
@@ -16,6 +17,7 @@ const MOCK_EVENTS = [
   { id: 6, type: 'profil', message: "Profil actif changé : Poule → Canard", timestamp: '2026-01-14T09:00:00Z', user: 'admin' },
   { id: 7, type: 'commande', message: 'Retournement manuel déclenché', timestamp: '2026-01-14T08:12:00Z', user: 'opérateur' },
 ];
+const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'true';
 
 const EVENT_TYPES = {
   consigne: { label: 'Consigne', color: 'var(--color-accent)' },
@@ -43,13 +45,23 @@ function eventsToCsv(events) {
   return [header.join(','), ...lines].join('\n');
 }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character]);
+}
+
 function eventsToPrintableHtml(events) {
   const rows = events.map(e => `
     <tr>
-      <td>${new Date(e.timestamp).toLocaleString('fr-FR')}</td>
-      <td>${EVENT_TYPES[e.type]?.label || e.type}</td>
-      <td>${e.message}</td>
-      <td>${e.user}</td>
+      <td>${escapeHtml(new Date(e.timestamp).toLocaleString('fr-FR'))}</td>
+      <td>${escapeHtml(EVENT_TYPES[e.type]?.label || e.type)}</td>
+      <td>${escapeHtml(e.message)}</td>
+      <td>${escapeHtml(e.user)}</td>
     </tr>`).join('');
   return `
     <html>
@@ -77,11 +89,13 @@ function eventsToPrintableHtml(events) {
 
 export default function Parametres() {
   const { execute } = useApi();
+  const { selectedIncubatorId } = useIncubator();
 
   const [now, setNow] = useState(new Date());
   const [syncing, setSyncing] = useState(false);
-  const [lastSync, setLastSync] = useState('2026-01-15T08:00:00Z');
-  const [syncOk, setSyncOk] = useState(true);
+  const [lastSync, setLastSync] = useState(null);
+  const [syncOk, setSyncOk] = useState(false);
+  const [syncError, setSyncError] = useState('');
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -90,22 +104,68 @@ export default function Parametres() {
 
   const handleSyncNtp = async () => {
     setSyncing(true);
+    setSyncError('');
     try {
-      await new Promise(r => setTimeout(r, 900));
+      if (!selectedIncubatorId) throw new Error('Sélectionnez une couveuse avant de synchroniser son horloge.');
+      await execute(() => apiClient.syncNtp(selectedIncubatorId));
       setLastSync(new Date().toISOString());
       setSyncOk(true);
     } catch (err) {
       console.error('Erreur synchronisation NTP:', err);
       setSyncOk(false);
+      setSyncError(err.message || 'Impossible d’envoyer la demande de synchronisation.');
     } finally {
       setSyncing(false);
     }
   };
 
-  const [freqHours, setFreqHours] = useState(2);
-  const [savedFreq, setSavedFreq] = useState(2);
+  const [freqHours, setFreqHours] = useState(3);
+  const [savedFreq, setSavedFreq] = useState(3);
   const [savingFreq, setSavingFreq] = useState(false);
   const [freqSaved, setFreqSaved] = useState(false);
+  const [events, setEvents] = useState([]);
+  const [eventsError, setEventsError] = useState('');
+
+  useEffect(() => {
+    if (!selectedIncubatorId) return undefined;
+    let active = true;
+    apiClient.getAutoTurnSettings(selectedIncubatorId)
+      .then((settings) => {
+        const frequency = Number(settings.frequency_hours);
+        if (active && Number.isInteger(frequency) && frequency >= 1 && frequency <= 24) {
+          setFreqHours(frequency);
+          setSavedFreq(frequency);
+        }
+      })
+      .catch((error) => console.error('Erreur chargement fréquence:', error));
+    return () => { active = false; };
+  }, [selectedIncubatorId]);
+
+  useEffect(() => {
+    if (USE_MOCKS) {
+      setEvents(MOCK_EVENTS);
+      setEventsError('');
+      return undefined;
+    }
+    if (!selectedIncubatorId) {
+      setEvents([]);
+      setEventsError('');
+      return undefined;
+    }
+
+    let active = true;
+    execute(() => apiClient.getEvents(selectedIncubatorId))
+      .then((data) => {
+        if (active) setEvents(data || []);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setEvents([]);
+        setEventsError(error.message || 'Impossible de charger le journal.');
+      });
+
+    return () => { active = false; };
+  }, [execute, selectedIncubatorId]);
 
   const handleSaveFreq = async () => {
     setSavingFreq(true);
@@ -133,8 +193,8 @@ export default function Parametres() {
 
   const [typeFilter, setTypeFilter] = useState('all');
   const filteredEvents = typeFilter === 'all'
-    ? MOCK_EVENTS
-    : MOCK_EVENTS.filter(e => e.type === typeFilter);
+    ? events
+    : events.filter(e => e.type === typeFilter);
 
   const handleExportCsv = () => {
     downloadBlob(eventsToCsv(filteredEvents), 'journal_evenements.csv', 'text/csv');
@@ -170,11 +230,14 @@ export default function Parametres() {
           </div>
           <div>
             <p className="stat-label">Dernière synchronisation NTP</p>
-            <p className="text-sm data-value mt-1">{new Date(lastSync).toLocaleString('fr-FR')}</p>
+            <p className="text-sm data-value mt-1">
+              {lastSync ? new Date(lastSync).toLocaleString('fr-FR') : 'Aucune demande envoyée'}
+            </p>
             <span className={`status-line mt-2 ${syncOk ? 'text-[var(--color-ok)]' : 'text-[var(--color-crit)]'}`}>
               <span className={`status-dot ${syncOk ? 'bg-[var(--color-ok)]' : 'bg-[var(--color-crit)]'}`} />
-              {syncOk ? 'Horloge à jour' : 'Échec de synchronisation'}
+              {syncOk ? 'Commande envoyée à la couveuse' : 'Synchronisation non confirmée'}
             </span>
+            {syncError && <p role="alert" className="mt-2 text-xs text-[var(--color-crit)]">{syncError}</p>}
           </div>
           <div className="flex items-end">
             <button
@@ -204,11 +267,11 @@ export default function Parametres() {
             <label className="block text-sm text-[var(--color-ink-soft)] mb-1.5">Fréquence (heures)</label>
             <input
               type="number"
-              min={0.5}
-              max={12}
-              step={0.5}
+              min={1}
+              max={24}
+              step={1}
               value={freqHours}
-              onChange={(e) => setFreqHours(parseFloat(e.target.value) || 0.5)}
+              onChange={(e) => setFreqHours(parseInt(e.target.value, 10) || 1)}
               className="input-field w-32 px-3 py-2 text-sm text-[var(--color-ink)]"
             />
           </div>
@@ -225,7 +288,7 @@ export default function Parametres() {
               Fréquence mise à jour
             </span>
           )}
-          <span className="text-xs text-[var(--color-ink-faint)] sm:ml-auto">Par défaut : 2 heures</span>
+          <span className="text-xs text-[var(--color-ink-faint)] sm:ml-auto">Par défaut : 3 heures</span>
         </div>
 
         <p className="stat-label mb-2">Prochains retournements planifiés</p>
@@ -268,7 +331,9 @@ export default function Parametres() {
           </div>
         </div>
 
-        {filteredEvents.length === 0 ? (
+        {eventsError ? (
+          <div role="alert" className="py-4 text-sm text-[var(--color-crit)]">{eventsError}</div>
+        ) : filteredEvents.length === 0 ? (
           <div className="text-center py-8 text-[var(--color-ink-soft)] text-sm">
             <AlertCircle className="w-6 h-6 mx-auto mb-2 text-[var(--color-ink-faint)]" strokeWidth={1.5} />
             Aucun événement pour ce filtre

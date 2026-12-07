@@ -4,6 +4,7 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
+#include <stdlib.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
@@ -274,6 +275,31 @@ static void cloudTask(void*) {
 }
 
 static bool applyCloudCommand(const CloudCommand& command) {
+  if (strcmp(command.actuator, "set_time") == 0) {
+    char* end = nullptr;
+    const unsigned long epoch = strtoul(command.action, &end, 10);
+    if (end == command.action || *end != '\0' || epoch < 1577836800UL || epoch > 4102444800UL) {
+      return false;
+    }
+    int year, month, day, hour, minute;
+    Sensors::splitEpoch(static_cast<uint32_t>(epoch), year, month, day, hour, minute);
+    Sensors::setTime(year, month, day, hour, minute);
+    return true;
+  }
+  if (strcmp(command.actuator, "turn_interval") == 0) {
+    char* end = nullptr;
+    const long interval = strtol(command.action, &end, 10);
+    if (end == command.action || *end != '\0' || interval < 1 || interval > 24) return false;
+    S.turnIntervalH = static_cast<uint8_t>(interval);
+    settingsSave();
+    return true;
+  }
+  if (strcmp(command.actuator, "turn_auto") == 0
+      && (strcmp(command.action, "on") == 0 || strcmp(command.action, "off") == 0)) {
+    S.turnAuto = strcmp(command.action, "on") == 0;
+    settingsSave();
+    return true;
+  }
   if (strcmp(command.actuator, "debug_led") == 0
       && (strcmp(command.action, "on") == 0 || strcmp(command.action, "off") == 0)) {
     return Control::setDebugLed(strcmp(command.action, "on") == 0);

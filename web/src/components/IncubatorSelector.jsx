@@ -182,7 +182,12 @@ export default function IncubatorSelector() {
                         <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-[var(--color-bg)] sm:h-6 sm:w-6">
                           <Egg className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </span>
-                        <span className="truncate">{inc.nom}</span>
+                        <span className="min-w-0">
+                          <span className="block truncate">{inc.nom}</span>
+                          <span className="block truncate font-mono text-[9px] text-[var(--color-ink-faint)]">
+                            ID : {inc.id}
+                          </span>
+                        </span>
                       </div>
                       <div className="flex items-center gap-1.5 flex-shrink-0">
                         <span
