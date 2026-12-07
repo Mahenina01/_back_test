@@ -16,12 +16,11 @@ L’application utilise l’API REST du projet pour les comptes, les couveuses, 
 | `BOOTSTRAP_ADMIN_PASSWORD` | Mot de passe administrateur initial, au moins 8 caractères |
 | `DEVICE_API_KEY` | Clé secrète partagée avec `CLOUD_DEVICE_KEY` du firmware |
 | `APP_ORIGIN` | `https://esp32-led-control-sage.vercel.app` |
-| `VITE_API_URL` | `/api` |
 
-Ne mettez aucune de ces valeurs secrètes dans le code ou dans une variable `VITE_*`. Les variables `BOOTSTRAP_ADMIN_*` créent le compte admin lors de la première initialisation de la base. Pour changer le mot de passe ensuite, utilisez une procédure de réinitialisation dédiée plutôt que de compter sur ces variables.
+L’API de production utilise automatiquement `/api` sur le même domaine; aucune variable `VITE_API_URL` n’est nécessaire. Ne mettez aucune valeur secrète dans le code ou dans une variable `VITE_*`. Les variables `BOOTSTRAP_ADMIN_*` créent le compte admin lors de la première initialisation de la base. Pour changer le mot de passe ensuite, utilisez une procédure de réinitialisation dédiée plutôt que de compter sur ces variables.
 
 4. Enregistrez les variables puis lancez un nouveau déploiement **Production**. La base et ses tables sont initialisées lors de la première requête API.
-5. Testez `https://esp32-led-control-sage.vercel.app/api/health`. Une réponse `{"status":"ok"}` confirme que l’API et PostgreSQL répondent.
+5. Testez `https://esp32-led-control-sage.vercel.app/api?path=health`. Une réponse `{"status":"ok"}` confirme que l’API et PostgreSQL répondent.
 
 ## Connecter le firmware
 

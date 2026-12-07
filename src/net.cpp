@@ -79,7 +79,7 @@ static bool cloudConfigured() {
 static String incubatorUrl(const String& suffix) {
   String url = String(CLOUD_API_URL);
   while (url.endsWith("/")) url.remove(url.length() - 1);
-  url += "/incubators/" CLOUD_INCUBATOR_ID;
+  url += "?path=incubators/" CLOUD_INCUBATOR_ID;
   url += suffix;
   return url;
 }

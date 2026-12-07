@@ -1,6 +1,7 @@
 const BASE_URL = (
-  import.meta.env.VITE_API_URL
-  || (import.meta.env.PROD ? "/api" : "http://localhost:8000")
+  import.meta.env.PROD
+    ? "/api"
+    : import.meta.env.VITE_API_URL || "http://localhost:8000"
 ).replace(/\/$/, "");
 const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === "true";
 const AUTH_STORAGE_KEY = "smart_incubator_auth";
@@ -144,7 +145,7 @@ async function request(path, options = {}) {
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const response = await fetch(`${BASE_URL}${path}`, { ...options, headers });
+  const response = await fetch(requestUrl(path), { ...options, headers });
   if (response.status === 401 && path !== "/auth/login") {
     localStorage.removeItem(AUTH_STORAGE_KEY);
     window.dispatchEvent(new CustomEvent("smart-incubator:session-expired"));
@@ -167,6 +168,14 @@ export const normalizeHistoryPeriod = (period) => {
     || /^\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}$/.test(period)) return period;
   return "30d";
 };
+
+export function requestUrl(path, baseUrl = BASE_URL, useFunctionRouter = import.meta.env.PROD) {
+  if (!useFunctionRouter) return `${baseUrl}${path}`;
+  const [route, queryString] = path.split("?", 2);
+  const params = new URLSearchParams(queryString || "");
+  params.set("path", route);
+  return `${baseUrl}?${params.toString()}`;
+}
 
 export const apiClient = {
   postLogin: (payload) => request("/auth/login", json("POST", payload)),
