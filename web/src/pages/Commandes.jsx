@@ -30,9 +30,10 @@ export default function Commandes() {
   const { execute } = useApi();
 
   const [pumpState, setPumpState] = useState(false);
+  const [debugLedState, setDebugLedState] = useState(false);
   const [motorState, setMotorState] = useState(false);
   const [statusLoading, setStatusLoading] = useState(true);
-  const [pending, setPending] = useState({ pump: false, motor: false });
+  const [pending, setPending] = useState({ pump: false, motor: false, debugLed: false });
   const [commandError, setCommandError] = useState('');
 
   const [confirmCmd, setConfirmCmd] = useState(null);
@@ -50,6 +51,7 @@ export default function Commandes() {
         const data = await execute(() => apiClient.getIncubator(selectedIncubatorId));
         if (data) {
           if (Date.now() > overrideUntil.current.pump) setPumpState(data.etat_pompe === 'on');
+          setDebugLedState(data.etat_led_debug === 'on');
         }
       } catch (err) {
         console.error('Erreur chargement statut:', err);
@@ -65,6 +67,9 @@ export default function Commandes() {
     const d = dernierMessage.data;
     if (d.etat_pompe !== undefined && Date.now() > overrideUntil.current.pump) {
       setPumpState(d.etat_pompe === 'on');
+    }
+    if (d.etat_led_debug !== undefined) {
+      setDebugLedState(d.etat_led_debug === 'on');
     }
   }, [dernierMessage]);
 
@@ -111,6 +116,18 @@ export default function Commandes() {
   };
 
   const commands = [
+    {
+      id: 'debugLed',
+      name: 'LED debug GPIO 2',
+      description: 'Allume ou éteint la LED de diagnostic',
+      state: debugLedState,
+      critical: false,
+      setState: setDebugLedState,
+      apiCall: (next) => selectedIncubatorId
+        ? apiClient.postIncubatorDebugLedCommand(selectedIncubatorId, { state: next ? 'on' : 'off' })
+        : Promise.reject('Aucune couveuse sélectionnée'),
+      icon: Power,
+    },
     {
       id: 'pump',
       name: 'Pompe à eau',

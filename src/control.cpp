@@ -8,6 +8,7 @@ namespace Control {
 float pidOut = 0, effTemp = 37.8f, effHum = 55.0f;
 bool effTurn = true;
 bool heaterOn = false, fanOn = false, humOn = false, pumpOn = false;
+bool ledOn = false;
 bool safety = false, critHigh = false, critLow = false;
 Water water = WTR_OK;
 uint8_t phase = 2;
@@ -22,6 +23,9 @@ static uint32_t manualPumpUntil = 0;
 static inline void out(uint8_t pin, bool on) { digitalWrite(pin, on ? OUT_ON : OUT_OFF); }
 
 void begin() {
+  pinMode(PIN_LED, OUTPUT);
+  ledOn = false;
+  out(PIN_LED, ledOn);
 #if FEATURE_PUMP
   const uint8_t outs[] = {PIN_HEATER, PIN_FAN, PIN_HUMIDIFIER, PIN_PUMP};
 #else
@@ -30,6 +34,12 @@ void begin() {
   for (uint8_t p : outs) { pinMode(p, OUTPUT); out(p, false); }
   lastPid = millis();
   winStart = millis();
+}
+
+bool setDebugLed(bool on) {
+  ledOn = on;
+  out(PIN_LED, ledOn);
+  return true;
 }
 
 void pumpPurge(uint16_t sec) {

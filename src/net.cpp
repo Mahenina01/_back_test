@@ -44,6 +44,7 @@ struct CloudReading {
   float heatingPwm;
   bool fanOn;
   bool pumpOn;
+  bool ledOn;
   bool waterLow;
   bool waterEmpty;
   bool endstopLeft;
@@ -96,11 +97,13 @@ static void postReading(ClientType& client, const CloudReading& reading) {
   snprintf(body, sizeof(body),
     "{\"temperature\":%.2f,\"humidity\":%.2f,\"heating_pwm\":%.1f,"
     "\"mixing_fan_on\":%s,\"extraction_fan_on\":false,\"pump_on\":%s,"
+    "\"debug_led_on\":%s,"
     "\"water_level_low\":%s,\"water_level_empty\":%s,"
     "\"motor_endstop_left\":%s,\"motor_endstop_right\":%s,"
     "\"motor_fault\":%s,\"sensor_fault\":%s}",
     reading.temperature, reading.humidity, reading.heatingPwm,
     reading.fanOn ? "true" : "false", reading.pumpOn ? "true" : "false",
+    reading.ledOn ? "true" : "false",
     reading.waterLow ? "true" : "false", reading.waterEmpty ? "true" : "false",
     reading.endstopLeft ? "true" : "false", reading.endstopRight ? "true" : "false",
     reading.motorFault ? "true" : "false", reading.sensorFault ? "true" : "false");
@@ -271,6 +274,10 @@ static void cloudTask(void*) {
 }
 
 static bool applyCloudCommand(const CloudCommand& command) {
+  if (strcmp(command.actuator, "debug_led") == 0
+      && (strcmp(command.action, "on") == 0 || strcmp(command.action, "off") == 0)) {
+    return Control::setDebugLed(strcmp(command.action, "on") == 0);
+  }
   if (strcmp(command.actuator, "turning_motor") == 0 && strcmp(command.action, "trigger") == 0) {
     if (Turner::fault || Turner::state != Turner::T_IDLE) return false;
     Turner::requestTurn();
@@ -291,10 +298,12 @@ static bool applyCloudCommand(const CloudCommand& command) {
 
 static const char PAGE[] PROGMEM = R"HTML(<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Couveuse</title>
 <body style="font-family:sans-serif;background:#111;color:#eee"><h2>Couveuse intelligente</h2><pre id=d style="font-size:18px">connexion...</pre>
+<p><button id=led onclick="fetch(location.pathname+'led/'+(this.dataset.on==='1'?'off':'on')).then(()=>{})">LED debug: OFF</button></p>
 <script>
 var w=new WebSocket('ws://'+location.hostname+':81');
 w.onmessage=function(e){var j=JSON.parse(e.data);document.getElementById('d').textContent=
-'Temp: '+j.t+' C (cons '+j.ts+')\nHum: '+j.h+' % (cons '+j.hs+')\nChauffage: '+j.pid+' %\nVentilateur: '+(j.fan?'ON':'OFF')+'\nHumidificateur: '+(j.hum?'ON':'OFF')+'\nEau: '+j.eau+'\nAlarme: '+j.al+'\nJour: '+j.day;};
+'Temp: '+j.t+' C (cons '+j.ts+')\nHum: '+j.h+' % (cons '+j.hs+')\nChauffage: '+j.pid+' %\nVentilateur: '+(j.fan?'ON':'OFF')+'\nHumidificateur: '+(j.hum?'ON':'OFF')+'\nLED debug: '+(j.led?'ON':'OFF')+'\nEau: '+j.eau+'\nAlarme: '+j.al+'\nJour: '+j.day;
+var b=document.getElementById('led');b.dataset.on=j.led?'1':'0';b.textContent='LED debug: '+(j.led?'ON':'OFF');};
 w.onclose=function(){document.getElementById('d').textContent='deconnecte';};
 </script>)HTML";
 
@@ -304,6 +313,8 @@ static void startAp() {
   if (!handlersSet) {
     handlersSet = true;
     server.on("/", []() { server.send_P(200, "text/html", PAGE); });
+    server.on("/led/on", []() { Control::setDebugLed(true); server.send(200, "text/plain", "ON"); });
+    server.on("/led/off", []() { Control::setDebugLed(false); server.send(200, "text/plain", "OFF"); });
     ArduinoOTA.setHostname("couveuse");
     ArduinoOTA.onStart([]() { Core::wdtPause(); });
     ArduinoOTA.onEnd([]() { Core::wdtResume(); });
@@ -378,11 +389,11 @@ void update() {
     const char* eau = Control::water == Control::WTR_OK ? "OK" : Control::water == Control::WTR_LOW ? "BASSE" : "VIDE";
     char buf[220];
     snprintf(buf, sizeof buf,
-             "{\"t\":%.1f,\"ts\":%.1f,\"h\":%.1f,\"hs\":%.0f,\"pid\":%.0f,\"fan\":%d,\"hum\":%d,\"pump\":%d,\"eau\":\"%s\",\"al\":\"%s\",\"day\":%d,\"sensor_fault\":%s}",
+             "{\"t\":%.1f,\"ts\":%.1f,\"h\":%.1f,\"hs\":%.0f,\"pid\":%.0f,\"fan\":%d,\"hum\":%d,\"pump\":%d,\"led\":%d,\"eau\":\"%s\",\"al\":\"%s\",\"day\":%d,\"sensor_fault\":%s}",
              isnan(Sensors::temp) ? 0.0f : Sensors::temp, Control::effTemp,
              isnan(Sensors::hum) ? 0.0f : Sensors::hum, Control::effHum,
              Control::pidOut, Control::fanOn ? 1 : 0, Control::humOn ? 1 : 0,
-             Control::pumpOn ? 1 : 0, eau, Alarms::name(Alarms::top()), Control::day,
+             Control::pumpOn ? 1 : 0, Control::ledOn ? 1 : 0, eau, Alarms::name(Alarms::top()), Control::day,
              Sensors::dhtOk ? "false" : "true");
     ws.broadcastTXT(buf);
   }
@@ -412,6 +423,7 @@ void update() {
       Control::pidOut,
       Control::fanOn,
       Control::pumpOn,
+      Control::ledOn,
       Control::water == Control::WTR_LOW,
       Control::water == Control::WTR_EMPTY,
       Sensors::limL,

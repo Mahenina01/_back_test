@@ -27,6 +27,7 @@ function normalizeEsp32Message(message) {
       etat_ventilateur_brassage: message.fan ? "on" : "off",
       etat_ventilateur_extraction: null,
       etat_pompe: message.pump ? "on" : "off",
+      etat_led_debug: message.led ? "on" : "off",
       etat_humidificateur: message.hum ? "on" : "off",
       niveau_eau: message.eau === "OK" ? "ok" : message.eau === "BASSE" ? "bas"
         : message.eau === "VIDE" ? "vide" : null,

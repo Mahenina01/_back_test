@@ -8,6 +8,7 @@ extern float pidOut;
 extern float effTemp, effHum;
 extern bool effTurn;
 extern bool heaterOn, fanOn, humOn, pumpOn;
+extern bool ledOn;
 extern bool safety;
 extern bool critHigh, critLow;
 extern Water water;
@@ -18,4 +19,5 @@ void begin();
 void update();
 void pumpPurge(uint16_t sec);
 bool setManualPump(bool on);
+bool setDebugLed(bool on);
 }
