@@ -363,7 +363,18 @@ static void stopAp() {
 
 void begin() {
   if (S.apEnabled) startAp();
-  if (!cloudConfigured()) return;
+  if (!cloudConfigured()) {
+    Serial.println("Cloud: API distante desactivee; configuration incomplete.");
+    if (!CLOUD_WIFI_SSID[0]) Serial.println("Cloud: CLOUD_WIFI_SSID manquant.");
+    if (!CLOUD_WIFI_PASSWORD[0]) Serial.println("Cloud: CLOUD_WIFI_PASSWORD manquant.");
+    if (!CLOUD_API_URL[0]) Serial.println("Cloud: CLOUD_API_URL manquant.");
+    if (!CLOUD_INCUBATOR_ID[0]) Serial.println("Cloud: CLOUD_INCUBATOR_ID manquant.");
+    if (!CLOUD_DEVICE_KEY[0]) Serial.println("Cloud: CLOUD_DEVICE_KEY manquant.");
+    return;
+  }
+  if (String(CLOUD_API_URL).startsWith("https://") && !CLOUD_ROOT_CA[0]) {
+    Serial.println("Cloud: CLOUD_ROOT_CA manquant; les requetes HTTPS echoueront.");
+  }
 
   if (!S.apEnabled) WiFi.mode(WIFI_STA);
   WiFi.begin(CLOUD_WIFI_SSID, CLOUD_WIFI_PASSWORD);
