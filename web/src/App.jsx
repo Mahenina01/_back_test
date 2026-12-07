@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 
 import {
   BrowserRouter,
@@ -12,14 +12,15 @@ import { AuthProvider } from './context/AuthContext';
 import { IncubatorProvider } from './context/IncubatorContext';
 import { LiveDataProvider } from './context/LiveDataContext';
 import { MqttProvider } from './context/MqttContext';
-import Alarmes from './pages/Alarmes';
-import Commandes from './pages/Commandes';
-import Dashboard from './pages/Dashboard';
-import Historique from './pages/Historique';
-import Login from './pages/Login';
-import Parametres from './pages/parametres';
-import Profils from './pages/Profils';
-import Synoptique from './pages/Synoptique';
+
+const Alarmes = lazy(() => import('./pages/Alarmes'));
+const Commandes = lazy(() => import('./pages/Commandes'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Historique = lazy(() => import('./pages/Historique'));
+const Login = lazy(() => import('./pages/Login'));
+const Parametres = lazy(() => import('./pages/parametres'));
+const Profils = lazy(() => import('./pages/Profils'));
+const Synoptique = lazy(() => import('./pages/Synoptique'));
 
 function App() {
   return (
@@ -28,19 +29,29 @@ function App() {
         <AuthProvider>
           <IncubatorProvider>
             <LiveDataProvider>
-              <Routes>
-                <Route path="/login" element={<Login />} />
-                <Route path="/" element={<Layout />}>
-                  <Route index element={<Navigate to="/dashboard" replace />} />
-                  <Route path="dashboard" element={<Dashboard />} />
-                  <Route path="synoptique" element={<Synoptique />} />
-                  <Route path="historique" element={<Historique />} />
-                  <Route path="commandes" element={<Commandes />} />
-                  <Route path="profils" element={<Profils />} />
-                  <Route path="alarmes" element={<Alarmes />} />
-                  <Route path="parametres" element={<Parametres />} />
-                </Route>
-              </Routes>
+              <Suspense fallback={
+                <div
+                  className="flex min-h-screen items-center justify-center text-sm text-[var(--color-ink-soft)]"
+                  role="status"
+                  aria-live="polite"
+                >
+                  Chargement de la page…
+                </div>
+              }>
+                <Routes>
+                  <Route path="/login" element={<Login />} />
+                  <Route path="/" element={<Layout />}>
+                    <Route index element={<Navigate to="/dashboard" replace />} />
+                    <Route path="dashboard" element={<Dashboard />} />
+                    <Route path="synoptique" element={<Synoptique />} />
+                    <Route path="historique" element={<Historique />} />
+                    <Route path="commandes" element={<Commandes />} />
+                    <Route path="profils" element={<Profils />} />
+                    <Route path="alarmes" element={<Alarmes />} />
+                    <Route path="parametres" element={<Parametres />} />
+                  </Route>
+                </Routes>
+              </Suspense>
             </LiveDataProvider>
           </IncubatorProvider>
         </AuthProvider>
