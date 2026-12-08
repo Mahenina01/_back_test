@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <PubSubClient.h>
+#include <ArduinoJson.h>
 #include "config.h"
 #include "settings.h"
 #include "sensors.h"
@@ -62,11 +63,41 @@ static void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
 }
 
 constexpr char STATUS_TOPIC[] = "esp32-devkit-v1/status";
+constexpr char DEBUG_LED_COMMAND_TOPIC[] = "esp32-devkit-v1/commands/gpio2";
+constexpr char DEBUG_LED_STATE_TOPIC[] = "esp32-devkit-v1/state/gpio2";
 constexpr unsigned long RECONNECT_INTERVAL_MS = 5000;
 
 WiFiClientSecure tlsClient;
 PubSubClient mqtt(tlsClient);
 unsigned long lastReconnectAttempt = 0;
+
+void publishDebugLedState(const char* commandId, bool success) {
+  StaticJsonDocument<128> document;
+  if (commandId && commandId[0]) document["command_id"] = commandId;
+  document["state"] = Control::ledOn ? "on" : "off";
+  document["success"] = success;
+  char payload[128];
+  const size_t length = serializeJson(document, payload, sizeof(payload));
+  if (!mqtt.publish(DEBUG_LED_STATE_TOPIC, reinterpret_cast<const uint8_t*>(payload), length, true)) {
+    Serial.println("Publication MQTT de l'etat GPIO2 echouee.");
+  }
+}
+
+void onMqttMessage(char* topic, byte* payload, unsigned int length) {
+  if (strcmp(topic, DEBUG_LED_COMMAND_TOPIC) != 0 || length == 0 || length > 128) return;
+
+  StaticJsonDocument<192> document;
+  if (deserializeJson(document, payload, length)) return;
+  const char* commandId = document["command_id"] | "";
+  const char* state = document["state"] | "";
+  if (!commandId[0] || strlen(commandId) >= 37
+      || (strcmp(state, "on") != 0 && strcmp(state, "off") != 0)) {
+    return;
+  }
+
+  const bool success = Control::setDebugLed(strcmp(state, "on") == 0);
+  publishDebugLedState(commandId, success);
+}
 
 bool configurationIsComplete() {
   return WIFI_SSID[0] != '\0' &&
@@ -90,6 +121,12 @@ bool connectMqtt() {
   }
 
   mqtt.publish(STATUS_TOPIC, "online", true);
+  if (!mqtt.subscribe(DEBUG_LED_COMMAND_TOPIC, 1)) {
+    Serial.println("Abonnement MQTT GPIO2 echoue.");
+    mqtt.disconnect();
+    return false;
+  }
+  publishDebugLedState(nullptr, true);
   Serial.println("Connecte au broker MQTT.");
   return true;
 }
@@ -114,6 +151,7 @@ void setup() {
 
   tlsClient.setCACert(MQTT_ROOT_CA);
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  mqtt.setCallback(onMqttMessage);
   mqtt.setSocketTimeout(2);
   WiFi.persistent(false);
   WiFi.onEvent(onWifiEvent);

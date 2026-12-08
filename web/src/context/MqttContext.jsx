@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import mqtt from 'mqtt';
 
 const statusTopic = 'esp32-devkit-v1/status';
+const debugLedCommandTopic = 'esp32-devkit-v1/commands/gpio2';
+const debugLedStateTopic = 'esp32-devkit-v1/state/gpio2';
 const mqttUrl = import.meta.env.VITE_MQTT_URL;
 const mqttUsername = import.meta.env.VITE_MQTT_USERNAME;
 const mqttPassword = import.meta.env.VITE_MQTT_PASSWORD;
@@ -13,6 +15,36 @@ export function MqttProvider({ children }) {
   const [connection, setConnection] = useState('Connexion en cours');
   const [connected, setConnected] = useState(false);
   const [deviceStatus, setDeviceStatus] = useState('inconnu');
+  const [debugLedState, setDebugLedState] = useState(null);
+  const pendingCommandsRef = useRef(new Map());
+
+  const publishDebugLed = useCallback((state) => new Promise((resolve, reject) => {
+    const client = clientRef.current;
+    if (!client?.connected) {
+      reject(new Error('Connexion au broker MQTT indisponible.'));
+      return;
+    }
+
+    const commandId = globalThis.crypto?.randomUUID?.()
+      ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const timeoutId = setTimeout(() => {
+      pendingCommandsRef.current.delete(commandId);
+      reject(new Error('Aucune confirmation de l’ESP32 pour la commande GPIO2.'));
+    }, 10000);
+    pendingCommandsRef.current.set(commandId, { resolve, reject, timeoutId });
+
+    client.publish(
+      debugLedCommandTopic,
+      JSON.stringify({ command_id: commandId, state }),
+      { qos: 1 },
+      (error) => {
+        if (!error) return;
+        clearTimeout(timeoutId);
+        pendingCommandsRef.current.delete(commandId);
+        reject(error);
+      },
+    );
+  }), []);
 
   useEffect(() => {
     if (!mqttUrl || !mqttUsername || !mqttPassword) {
@@ -32,7 +64,7 @@ export function MqttProvider({ children }) {
     clientRef.current = client;
 
     client.on('connect', () => {
-      client.subscribe([statusTopic], (error) => {
+      client.subscribe([statusTopic, debugLedStateTopic], (error) => {
         if (error) {
           setConnection('Échec de l’abonnement MQTT');
           setConnected(false);
@@ -62,17 +94,40 @@ export function MqttProvider({ children }) {
       const value = message.toString();
       if (topic === statusTopic) {
         setDeviceStatus(value);
+        return;
+      }
+      if (topic === debugLedStateTopic) {
+        try {
+          const response = JSON.parse(value);
+          if (response.state === 'on' || response.state === 'off') {
+            setDebugLedState(response.state === 'on');
+          }
+          const pending = pendingCommandsRef.current.get(response.command_id);
+          if (pending) {
+            clearTimeout(pending.timeoutId);
+            pendingCommandsRef.current.delete(response.command_id);
+            if (response.success) pending.resolve(response);
+            else pending.reject(new Error('L’ESP32 a refusé la commande GPIO2.'));
+          }
+        } catch (error) {
+          console.error('Réponse MQTT GPIO2 invalide :', error);
+        }
       }
     });
 
     return () => {
       clientRef.current = null;
+      for (const pending of pendingCommandsRef.current.values()) {
+        clearTimeout(pending.timeoutId);
+        pending.reject(new Error('Connexion MQTT fermée.'));
+      }
+      pendingCommandsRef.current.clear();
       client.end(true);
     };
   }, []);
 
   return (
-    <MqttContext.Provider value={{ connection, connected, deviceStatus }}>
+    <MqttContext.Provider value={{ connection, connected, deviceStatus, debugLedState, publishDebugLed }}>
       {children}
     </MqttContext.Provider>
   );

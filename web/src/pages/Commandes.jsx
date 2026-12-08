@@ -18,6 +18,7 @@ import Card from '../components/Card';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useIncubator } from '../context/IncubatorContext';
 import { useLiveData } from '../context/LiveDataContext';
+import { useMqtt } from '../context/MqttContext';
 import { useApi } from '../hooks/useApi';
 import { apiClient } from '../services/apiClient';
 
@@ -27,6 +28,7 @@ const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'tru
 export default function Commandes() {
   const { dernierMessage, directEsp32 } = useLiveData();
   const { selectedIncubatorId } = useIncubator();
+  const { connected: mqttConnected, debugLedState: mqttLedState, publishDebugLed } = useMqtt();
   const { execute } = useApi();
 
   const [pumpState, setPumpState] = useState(false);
@@ -51,7 +53,7 @@ export default function Commandes() {
         const data = await execute(() => apiClient.getIncubator(selectedIncubatorId));
         if (data) {
           if (Date.now() > overrideUntil.current.pump) setPumpState(data.etat_pompe === 'on');
-          setDebugLedState(data.etat_led_debug === 'on');
+          if (mqttLedState === null) setDebugLedState(data.etat_led_debug === 'on');
         }
       } catch (err) {
         console.error('Erreur chargement statut:', err);
@@ -60,7 +62,7 @@ export default function Commandes() {
       }
     };
     fetchStatus();
-  }, [selectedIncubatorId]);
+  }, [selectedIncubatorId, mqttLedState]);
 
   useEffect(() => {
     if (!dernierMessage?.data) return;
@@ -68,10 +70,14 @@ export default function Commandes() {
     if (d.etat_pompe !== undefined && Date.now() > overrideUntil.current.pump) {
       setPumpState(d.etat_pompe === 'on');
     }
-    if (d.etat_led_debug !== undefined) {
+    if (mqttLedState === null && d.etat_led_debug !== undefined) {
       setDebugLedState(d.etat_led_debug === 'on');
     }
-  }, [dernierMessage]);
+  }, [dernierMessage, mqttLedState]);
+
+  useEffect(() => {
+    if (mqttLedState !== null) setDebugLedState(mqttLedState);
+  }, [mqttLedState]);
 
   useEffect(() => {
     let active = true;
@@ -123,9 +129,7 @@ export default function Commandes() {
       state: debugLedState,
       critical: false,
       setState: setDebugLedState,
-      apiCall: (next) => selectedIncubatorId
-        ? apiClient.postIncubatorDebugLedCommand(selectedIncubatorId, { state: next ? 'on' : 'off' })
-        : Promise.reject('Aucune couveuse sélectionnée'),
+      apiCall: (next) => publishDebugLed(next ? 'on' : 'off'),
       icon: Power,
     },
     {
@@ -233,7 +237,7 @@ export default function Commandes() {
 
       {directEsp32 && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-[var(--color-ink)]">
-          Connexion directe à l’ESP32 en lecture seule : les commandes matérielles ne sont pas encore prises en charge.
+          La connexion directe fournit les mesures en lecture seule; la LED GPIO2 reste pilotée directement par MQTT.
         </div>
       )}
 
@@ -252,7 +256,9 @@ export default function Commandes() {
             <div className="mt-4 flex items-center gap-3">
               <button
                 onClick={() => requestCommand(cmd)}
-                disabled={directEsp32 || statusLoading || pending[cmd.id] || !selectedIncubatorId}
+                disabled={(directEsp32 && cmd.id !== 'debugLed') || statusLoading
+                  || pending[cmd.id] || !selectedIncubatorId
+                  || (cmd.id === 'debugLed' && !mqttConnected)}
                 className={`${cmd.state ? 'btn-secondary' : 'btn-primary'} flex-1 py-2 px-4 text-sm disabled:opacity-50`}
               >
                 {pending[cmd.id] ? 'Envoi…' : cmd.id === 'motor' ? 'Déclencher' : cmd.state ? 'Désactiver' : 'Activer'}

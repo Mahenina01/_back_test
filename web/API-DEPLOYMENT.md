@@ -28,4 +28,6 @@ Créez une couveuse après connexion admin. Son identifiant, affiché dans le s�
 
 Pour HTTPS, `CLOUD_ROOT_CA` doit contenir le certificat PEM de l’autorité racine qui valide le certificat TLS du domaine Vercel. Le firmware refuse volontairement la connexion HTTPS si ce certificat manque; ne désactivez pas la validation TLS. Après configuration, recompilez et téléversez le firmware.
 
-Le firmware transmet les mesures et récupère les commandes par HTTPS. Le navigateur interroge ensuite l’API pour afficher les mesures récentes. Le MQTT EMQX reste utilisé séparément pour l’état en ligne de l’ESP32.
+La LED de diagnostic GPIO2 est commandée directement par MQTT, sans passer par l’API : l’interface publie une commande JSON sur `esp32-devkit-v1/commands/gpio2`, et l’ESP32 publie l’état confirmé sur `esp32-devkit-v1/state/gpio2`. Le navigateur s’abonne aussi à `esp32-devkit-v1/status` pour l’état de connexion.
+
+Les autres données cloud et commandes applicatives utilisent l’API HTTPS. `CLOUD_ROOT_CA` sert à vérifier le certificat TLS de Vercel pour ce lien; elle n’est pas nécessaire à la commande GPIO2 via MQTT. Dans EMQX, limitez les permissions du compte navigateur à publier la commande GPIO2 et à lire l’état GPIO2 ainsi que le statut. N’utilisez pas de compte administrateur EMQX dans les variables `VITE_*`, car elles sont visibles depuis le navigateur.
