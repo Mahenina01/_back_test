@@ -1,5 +1,6 @@
 #include <TFT_eSPI.h>
 #include <Preferences.h>
+#include <WiFi.h>
 #include <math.h>
 #include "ui.h"
 #include "config.h"
@@ -28,6 +29,10 @@
 #define C_WARN     COL(153, 27, 27)
 #define C_GRAY     COL(51, 65, 85)
 #define C_BTN      COL(30, 41, 59)
+#define C_NAVY     COL(8, 42, 96)
+#define C_PANEL    COL(17, 26, 44)
+#define C_PANEL_HI COL(24, 38, 62)
+#define C_SKY      COL(20, 130, 235)
 
 namespace Ui {
 
@@ -58,8 +63,8 @@ static void drawBtn(const Btn& b, const char* label = nullptr) {
   tft.drawString(l, b.x + b.w / 2, b.y + b.h / 2, font);
 }
 
-static const Btn B_MENU  = {242, 3, 72, 22, "MENU", C_BTN, TFT_WHITE};
-static const Btn B_ALARM = {242, 27, 72, 22, "ALARMES", C_BTN, TFT_WHITE};
+static const Btn B_MENU  = {6, 210, 150, 26, "ACCUEIL / MENU", C_BLUE_DIM, TFT_WHITE};
+static const Btn B_ALARM = {164, 210, 150, 26, "ALARMES", C_BTN, TFT_WHITE};
 static const Btn B_BACK  = {8, 204, 304, 32, "Retour", C_GRAY, TFT_WHITE};
 
 struct MItem { Btn b; Scr s; };
@@ -293,29 +298,44 @@ static void drawDash() {
   cacheClear();
   memset(icCol, 0, sizeof icCol);
   lastBarT = lastBarH = -1;
+
+  tft.fillRect(0, 0, 320, 36, C_NAVY);
+  tft.drawFastHLine(0, 35, 320, C_SKY);
   tft.setTextPadding(0);
   tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(TFT_WHITE, C_NAVY);
+  tft.drawString("INCUBATEUR", 8, 5, 4);
+  tft.setTextColor(C_DIM, C_NAVY);
+  tft.drawString("SURVEILLANCE & CONTROLE", 9, 22, 1);
+  tft.setTextDatum(TL_DATUM);
   tft.setTextColor(C_DIM, TFT_BLACK);
-  tft.drawString("TEMPERATURE", 8, 54, 2);
-  tft.drawString("HUMIDITE", 168, 54, 2);
-  tft.drawCircle(127, 80, 3, C_RED);
-  tft.drawCircle(127, 80, 2, C_RED);
-  tft.setTextColor(C_RED, TFT_BLACK);
-  tft.drawString("C", 133, 75, 4);
-  tft.setTextColor(C_BLUE, TFT_BLACK);
-  tft.drawString("%", 240, 82, 4);
-  tft.drawFastVLine(160, 56, 90, C_LINE);
-  tft.drawFastHLine(8, 150, 304, C_LINE);
-  static const char* lab[4] = {"CHAUFF", "VENTIL", "EAU", "RETOUR"};
+
+  tft.fillRoundRect(6, 41, 151, 91, 8, C_PANEL);
+  tft.drawRoundRect(6, 41, 151, 91, 8, C_RED);
+  tft.fillRoundRect(163, 41, 151, 91, 8, C_PANEL);
+  tft.drawRoundRect(163, 41, 151, 91, 8, C_SKY);
+  tft.setTextColor(C_DIM, C_PANEL);
+  tft.drawString("TEMPERATURE", 14, 46, 2);
+  tft.drawString("HUMIDITE", 171, 46, 2);
+  tft.setTextColor(C_RED, C_PANEL);
+  tft.drawString("C", 127, 70, 4);
+  tft.setTextColor(C_BLUE, C_PANEL);
+  tft.drawString("%", 245, 70, 4);
+
+  static const char* labels[4] = {"CHAUFFAGE", "VENTIL.", "EAU", "RETOUR"};
+  for (int i = 0; i < 4; i++) {
+    int x = 6 + i * 78;
+    tft.fillRoundRect(x, 140, 72, 46, 6, C_PANEL_HI);
+    tft.drawRoundRect(x, 140, 72, 46, 6, C_BORDER);
+    tft.setTextDatum(TC_DATUM);
+    tft.setTextColor(C_DIM, C_PANEL_HI);
+    tft.drawString(labels[i], x + 36, 144, 1);
+  }
   tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(C_DIM, TFT_BLACK);
-  for (int i = 0; i < 4; i++) tft.drawString(lab[i], 40 + i * 80, 154, 2);
+  tft.drawFastHLine(8, 192, 304, C_LINE);
   drawBtn(B_MENU);
   drawBtn(B_ALARM);
 }
-
-static const char* DOW[7] = {"DIM", "LUN", "MAR", "MER", "JEU", "VEN", "SAM"};
-static const char* MON3[12] = {"JAN", "FEV", "MAR", "AVR", "MAI", "JUN", "JUL", "AOU", "SEP", "OCT", "NOV", "DEC"};
 
 static void refreshDash() {
   char b[48];
@@ -323,61 +343,58 @@ static void refreshDash() {
   Sensors::getTime(y, mo, d, h, mi);
 
   snprintf(b, sizeof b, "%02d:%02d", h, mi);
-  txt(0, b, 8, 0, 6, TFT_WHITE, 0, TL_DATUM);
-  snprintf(b, sizeof b, "%s %02d %s", DOW[(Sensors::nowEpoch() / 86400UL + 4) % 7], d, MON3[(mo - 1) % 12]);
-  txt(1, b, 192, 6, 2, TFT_WHITE, 92, TC_DATUM);
-  snprintf(b, sizeof b, "WiFi: %s", Net::apOn ? "AP" : "OFF");
-  txt(2, b, 192, 28, 2, Net::apOn ? C_GREEN : C_DIM, 92, TC_DATUM);
+  txt(0, b, 312, 4, 4, TFT_WHITE, 78, TR_DATUM, C_NAVY);
+  snprintf(b, sizeof b, "%02d/%02d", d, mo);
+  txt(1, b, 312, 23, 1, C_DIM, 48, TR_DATUM, C_NAVY);
+  const bool wifiConnected = WiFi.status() == WL_CONNECTED;
+  snprintf(b, sizeof b, "%s %s", wifiConnected ? "WIFI" : "HORS", wifiConnected ? "OK" : "LIGNE");
+  txt(2, b, 172, 12, 2, wifiConnected ? C_GREEN : C_ORANGE, 72, TL_DATUM, C_NAVY);
 
   if (isnan(Sensors::temp)) snprintf(b, sizeof b, "--.-"); else snprintf(b, sizeof b, "%.1f", Sensors::temp);
-  txt(3, b, 8, 70, 6, C_RED, 112, TL_DATUM);
-  uint16_t heatCol = Control::pidOut > 1 ? C_YELLOW : C_DARK;
-  icon(0, heatCol, icSun, 140, 62, 5);
-  bar(8, 120, 140, Control::pidOut / 100.0f, C_RED, &lastBarT);
-  snprintf(b, sizeof b, "Cons %.1f", Control::effTemp);
-  txt(4, b, 8, 130, 2, C_ORANGE, 80, TL_DATUM);
-  snprintf(b, sizeof b, "PID %.0f%%", Control::pidOut);
-  txt(5, b, 152, 130, 2, C_ORANGE, 64, TR_DATUM);
+  txt(3, b, 13, 65, 6, C_RED, 108, TL_DATUM, C_PANEL);
+  uint16_t heatCol = Control::heaterOn ? C_ORANGE : C_DARK;
+  icon(0, heatCol, icSun, 143, 59, 5);
+  bar(14, 99, 135, constrain((Sensors::temp - 30.0f) / 10.0f, 0.0f, 1.0f), C_RED, &lastBarT);
+  snprintf(b, sizeof b, "Cible %.1f C", Control::effTemp);
+  txt(4, b, 14, 109, 2, C_ORANGE, 135, TL_DATUM, C_PANEL);
 
   if (isnan(Sensors::hum)) snprintf(b, sizeof b, "--"); else snprintf(b, sizeof b, "%.0f", Sensors::hum);
-  txt(6, b, 168, 70, 6, C_BLUE, 64, TL_DATUM);
-  icon(1, Control::humOn ? C_BLUE : C_BLUE_DIM, icDrop, 300, 62, 9);
-  bar(168, 120, 144, Sensors::hum / 100.0f, C_BLUE, &lastBarH);
-  snprintf(b, sizeof b, "Cons %.0f%%", Control::effHum);
-  txt(7, b, 168, 130, 2, C_ORANGE, 80, TL_DATUM);
-  snprintf(b, sizeof b, "Humid %s", Control::humOn ? "ON" : "OFF");
-  txt(8, b, 312, 130, 2, C_ORANGE, 72, TR_DATUM);
+  txt(6, b, 172, 64, 6, C_BLUE, 68, TL_DATUM, C_PANEL);
+  icon(1, Control::humOn ? C_BLUE : C_BLUE_DIM, icDrop, 294, 58, 8);
+  bar(171, 99, 135, Sensors::hum / 100.0f, C_BLUE, &lastBarH);
+  snprintf(b, sizeof b, "Cible %.0f %%", Control::effHum);
+  txt(7, b, 171, 109, 2, C_ORANGE, 135, TL_DATUM, C_PANEL);
 
-  icon(2, heatCol, icSun, 40, 186, 5);
-  snprintf(b, sizeof b, "%.0f%%", Control::pidOut);
-  txt(9, b, 40, 204, 2, Control::pidOut > 1 ? C_YELLOW : C_DIM, 70, TC_DATUM);
-
-  icon(3, Control::fanOn ? C_GREEN : C_DARK, icFan, 120, 186, 9);
-  const char* fm = S.fanMode == 0 ? "AUTO" : S.fanMode == 1 ? "ON" : "OFF";
-  txt(10, fm, 120, 204, 2, Control::fanOn ? C_GREEN : C_DIM, 70, TC_DATUM);
-
-  const char* eau = Control::water == Control::WTR_OK ? "OK" : Control::water == Control::WTR_LOW ? "BASSE" : "VIDE";
-  uint16_t ec = Control::water == Control::WTR_OK ? C_BLUE : Control::water == Control::WTR_LOW ? C_ORANGE : C_RED;
-  icon(4, ec, icDrop, 200, 186, 9);
-  txt(11, eau, 200, 204, 2, ec, 70, TC_DATUM);
-
-  uint16_t eggCol = Turner::fault ? C_RED : Turner::state == Turner::T_RUN ? C_ORANGE
-                   : (Control::effTurn && S.turnAuto) ? C_CREAM : C_DARK;
-  icon(5, eggCol, icEgg, 280, 186, 9);
+  const uint16_t statusColors[] = {
+    static_cast<uint16_t>(Control::heaterOn ? C_GREEN : C_DIM),
+    static_cast<uint16_t>(Control::fanOn ? C_GREEN : C_DIM),
+    static_cast<uint16_t>(Control::water == Control::WTR_OK ? C_GREEN
+      : Control::water == Control::WTR_LOW ? C_ORANGE : C_RED),
+    static_cast<uint16_t>(Turner::fault ? C_RED : Turner::state == Turner::T_RUN ? C_ORANGE
+      : (Control::effTurn && S.turnAuto) ? C_CREAM : C_DIM),
+  };
+  const char* water = Control::water == Control::WTR_OK ? "OK"
+    : Control::water == Control::WTR_LOW ? "BASSE" : "VIDE";
+  const char* fanMode = Control::fanOn ? "ON" : S.fanMode == 0 ? "AUTO" : "OFF";
   long s = Turner::secondsToNext();
-  if (Turner::state == Turner::T_RUN) snprintf(b, sizeof b, "TOURNE");
-  else if (Turner::fault) snprintf(b, sizeof b, "DEFAUT");
-  else if (s < 0) snprintf(b, sizeof b, "OFF");
-  else snprintf(b, sizeof b, "%ldh%02ld", s / 3600, (s % 3600) / 60);
-  txt(12, b, 280, 204, 2, eggCol == C_DARK ? C_DIM : eggCol, 70, TC_DATUM);
+  const char* turnState = Turner::state == Turner::T_RUN ? "TOURNE"
+    : Turner::fault ? "DEFAUT" : s < 0 ? "OFF" : "AUTO";
+  const char* values[] = {Control::heaterOn ? "ON" : "OFF", fanMode, water, turnState};
+  for (uint8_t i = 0; i < 4; i++) {
+    int x = 6 + i * 78 + 36;
+    txt(8 + i, values[i], x, 161, 2, statusColors[i], 68, TC_DATUM, C_PANEL_HI);
+  }
 
   AlarmId a = Alarms::top();
-  if (a != AL_NONE) txt(13, Alarms::name(a), 160, 224, 2, TFT_WHITE, 316, TC_DATUM, TFT_RED);
+  if (a != AL_NONE) {
+    snprintf(b, sizeof b, "ALARME: %s", Alarms::shortName(a));
+    txt(13, b, 160, 191, 2, C_RED, 304, TC_DATUM, TFT_BLACK);
+  }
   else {
     const char* ph = Control::phase == 0 ? "PHASE 1" : Control::phase == 1 ? "PHASE 2" : "PROFIL PERSO";
-    if (Control::day > 0) snprintf(b, sizeof b, "%s - JOUR %d   |   Aucune alarme", ph, Control::day);
-    else snprintf(b, sizeof b, "%s   |   Aucune alarme", ph);
-    txt(13, b, 160, 224, 2, C_DIM, 316, TC_DATUM);
+    if (Control::day > 0) snprintf(b, sizeof b, "%s - JOUR %d", ph, Control::day);
+    else snprintf(b, sizeof b, "%s - AUCUNE ALARME", ph);
+    txt(13, b, 160, 191, 2, C_DIM, 304, TC_DATUM, TFT_BLACK);
   }
 }
 
