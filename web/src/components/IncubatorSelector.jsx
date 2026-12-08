@@ -15,7 +15,7 @@ import {
 
 import { useIncubator } from '../context/IncubatorContext';
 import { useApi } from '../hooks/useApi';
-import { apiClient } from '../services/apiClient';
+import { apiClient, LINK_LABELS } from '../services/apiClient';
 import ConfirmDialog from './ConfirmDialog';
 
 export default function IncubatorSelector() {
@@ -82,6 +82,7 @@ export default function IncubatorSelector() {
 
   const getStatusColor = (statut) => {
     switch (statut) {
+      case "online":
       case "en_cours":
         return "bg-emerald-500";
       case "termine":
@@ -93,8 +94,15 @@ export default function IncubatorSelector() {
     }
   };
 
-  const getStatusLabel = (statut) => {
+  // Libellé précis de la liaison (MASTER hors ligne, module hors ligne...).
+  const getStatusLabel = (incubator) => {
+    if (incubator?.link && LINK_LABELS[incubator.link]) return LINK_LABELS[incubator.link];
+    const statut = incubator?.statut;
     switch (statut) {
+      case "online":
+        return "En ligne";
+      case "offline":
+        return "Hors ligne";
       case "en_cours":
         return "En cours";
       case "termine":
@@ -133,8 +141,14 @@ export default function IncubatorSelector() {
                   {selected.nom}
                 </span>
                 <span
+                  title={getStatusLabel(selected)}
                   className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${getStatusColor(selected.statut)}`}
                 />
+                {selected.link && selected.link !== 'online' && (
+                  <span className="text-[10px] text-[var(--color-ink-soft)] whitespace-nowrap">
+                    {getStatusLabel(selected)}
+                  </span>
+                )}
               </>
             ) : (
               <span className="text-[var(--color-ink-soft)]">Sélectionner</span>
@@ -190,7 +204,9 @@ export default function IncubatorSelector() {
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 flex-shrink-0">
+                        <span className="text-[10px] text-[var(--color-ink-soft)]">{getStatusLabel(inc)}</span>
                         <span
+                          title={getStatusLabel(inc)}
                           className={`w-1.5 h-1.5 rounded-full ${getStatusColor(inc.statut)}`}
                         />
                         {selectedIncubatorId === inc.id && (

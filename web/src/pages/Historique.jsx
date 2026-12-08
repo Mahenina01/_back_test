@@ -34,7 +34,7 @@ const RANGES = [
 
 function toCsv(rows) {
   const header = ['timestamp', 'temperature', 'humidite', 'pwm_chauffage'];
-  const lines = rows.map(r => [r.timestamp, r.temperature, r.humidite, r.pwm_chauffage].join(','));
+  const lines = rows.map(r => [r.timestamp, r.temperature ?? '', r.humidite ?? '', r.pwm_chauffage ?? ''].join(','));
   return [header.join(','), ...lines].join('\n');
 }
 
@@ -281,8 +281,8 @@ export default function Historique() {
                   <td className="py-2.5 data-value text-[var(--color-ink)]">
                     {new Date(m.timestamp).toLocaleString('fr-FR')}
                   </td>
-                  <td className="py-2.5 data-value text-[var(--color-ink)]">{m.temperature}°C</td>
-                  <td className="py-2.5 data-value text-[var(--color-ink)]">{m.humidite}%</td>
+                  <td className="py-2.5 data-value text-[var(--color-ink)]">{Number.isFinite(m.temperature) ? `${m.temperature}°C` : 'Défaut sonde'}</td>
+                  <td className="py-2.5 data-value text-[var(--color-ink)]">{Number.isFinite(m.humidite) ? `${m.humidite}%` : '—'}</td>
                   <td className="py-2.5 data-value text-[var(--color-ink)]">{m.pwm_chauffage}%</td>
                 </tr>
               ))}

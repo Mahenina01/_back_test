@@ -16,6 +16,7 @@ import { MqttProvider } from './context/MqttContext';
 const Alarmes = lazy(() => import('./pages/Alarmes'));
 const Commandes = lazy(() => import('./pages/Commandes'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Equipements = lazy(() => import('./pages/Equipements'));
 const Historique = lazy(() => import('./pages/Historique'));
 const Login = lazy(() => import('./pages/Login'));
 const Parametres = lazy(() => import('./pages/parametres'));
@@ -49,6 +50,7 @@ function App() {
                     <Route path="profils" element={<Profils />} />
                     <Route path="alarmes" element={<Alarmes />} />
                     <Route path="parametres" element={<Parametres />} />
+                    <Route path="equipements" element={<Equipements />} />
                   </Route>
                 </Routes>
               </Suspense>

@@ -60,8 +60,10 @@ export function readAccessToken(authorization) {
     if (!header || !payload || !signature) return null;
 
     const content = `${header}.${payload}`;
-    const expected = createHmac('sha256', getJwtSecret()).update(content).digest();
-    const actual = Buffer.from(signature, 'base64url');
+    // Comparaison sur la forme base64url canonique : un décodage tolérant
+    // accepterait des signatures modifiées dans les bits de remplissage.
+    const expected = Buffer.from(createHmac('sha256', getJwtSecret()).update(content).digest('base64url'));
+    const actual = Buffer.from(signature);
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
 
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));

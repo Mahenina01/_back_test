@@ -138,7 +138,7 @@ static const Row ROWS_HUM[] = {
   {"Ventilation",    &S.fanMode, R_FAN, 0, 2, 1, 0},
 };
 static const Row ROWS_TURN[] = {
-  {"Intervalle (h)", &S.turnIntervalH, R_U8, 1, 12, 1, 0},
+  {"Intervalle (h)", &S.turnIntervalH, R_U8, 1, 24, 1, 0},  // meme plage que l'API (turn_interval)
 };
 static const Row ROWS_RTC[] = {
   {"Jour",   &edDay,  R_I, 1, 31, 1, 0},

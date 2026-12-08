@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { hashPassword } from './security.js';
+import { BASE_SCHEMA, MIGRATIONS } from './schema.js';
 
 let pool;
 let schemaPromise;
+let tenantRoleAvailable = false;
+const MIGRATION_LOCK_KEY = 727274001;
 
 function getPool() {
   if (!process.env.DATABASE_URL) {
@@ -22,106 +25,42 @@ function getPool() {
   return pool;
 }
 
+async function applyMigrations(database) {
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    // Un seul démarrage à la fois : plusieurs instances serverless démarrant en
+    // même temps sur une base neuve feraient échouer les CREATE IF NOT EXISTS
+    // concurrents (conflit sur le catalogue PostgreSQL).
+    await client.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+    await client.query(BASE_SCHEMA);
+    await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    const applied = new Set((await client.query('SELECT version FROM schema_migrations')).rows
+      .map((row) => row.version));
+    for (const migration of MIGRATIONS) {
+      if (applied.has(migration.version)) continue;
+      await client.query(migration.sql);
+      await client.query('INSERT INTO schema_migrations (version, name) VALUES ($1, $2)',
+        [migration.version, migration.name]);
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+  const role = await database.query(
+    "SELECT pg_has_role(current_user, 'couveuse_tenant', 'MEMBER') AS member "
+    + "FROM pg_roles WHERE rolname = 'couveuse_tenant'",
+  );
+  tenantRoleAvailable = Boolean(role.rows[0]?.member);
+}
+
 async function initializeSchema() {
   const database = getPool();
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS app_users (
-      id UUID PRIMARY KEY,
-      name TEXT NOT NULL,
-      email TEXT NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE TABLE IF NOT EXISTS auth_rate_limits (
-      bucket_key TEXT PRIMARY KEY,
-      window_started_at TIMESTAMPTZ NOT NULL,
-      attempt_count INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS incubators (
-      id TEXT PRIMARY KEY,
-      owner_user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'inactif',
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE TABLE IF NOT EXISTS species_profiles (
-      id UUID PRIMARY KEY,
-      owner_user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
-      payload JSONB NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE TABLE IF NOT EXISTS incubation_cycles (
-      id UUID PRIMARY KEY,
-      incubator_id TEXT NOT NULL REFERENCES incubators(id) ON DELETE CASCADE,
-      profile_id UUID NOT NULL REFERENCES species_profiles(id),
-      start_date DATE NOT NULL,
-      end_date DATE NOT NULL,
-      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'stopped', 'cancelled')),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS one_active_cycle_per_incubator
-      ON incubation_cycles (incubator_id) WHERE status = 'active';
-    CREATE TABLE IF NOT EXISTS telemetry_readings (
-      id BIGSERIAL PRIMARY KEY,
-      incubator_id TEXT NOT NULL REFERENCES incubators(id) ON DELETE CASCADE,
-      recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      payload JSONB NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS telemetry_readings_recent
-      ON telemetry_readings (incubator_id, recorded_at DESC);
-    CREATE TABLE IF NOT EXISTS incubator_latest_readings (
-      incubator_id TEXT PRIMARY KEY REFERENCES incubators(id) ON DELETE CASCADE,
-      recorded_at TIMESTAMPTZ NOT NULL,
-      payload JSONB NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS device_commands (
-      id UUID PRIMARY KEY,
-      incubator_id TEXT NOT NULL REFERENCES incubators(id) ON DELETE CASCADE,
-      actuator TEXT NOT NULL,
-      action TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'delivered', 'acknowledged', 'failed')),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      acknowledged_at TIMESTAMPTZ
-    );
-    CREATE INDEX IF NOT EXISTS device_commands_pending
-      ON device_commands (incubator_id, status, created_at);
-    CREATE TABLE IF NOT EXISTS incubator_alarms (
-      id UUID PRIMARY KEY,
-      incubator_id TEXT NOT NULL REFERENCES incubators(id) ON DELETE CASCADE,
-      code TEXT NOT NULL,
-      message TEXT NOT NULL,
-      severity TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'resolved')),
-      triggered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      resolved_at TIMESTAMPTZ
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS one_active_alarm_per_code
-      ON incubator_alarms (incubator_id, code) WHERE status = 'active';
-    CREATE TABLE IF NOT EXISTS turning_schedules (
-      id UUID PRIMARY KEY,
-      incubator_id TEXT NOT NULL REFERENCES incubators(id) ON DELETE CASCADE,
-      scheduled_at TIMESTAMPTZ NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'queued', 'completed', 'cancelled')),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE TABLE IF NOT EXISTS incubator_settings (
-      incubator_id TEXT PRIMARY KEY REFERENCES incubators(id) ON DELETE CASCADE,
-      settings JSONB NOT NULL DEFAULT '{}'::jsonb,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE TABLE IF NOT EXISTS incubator_events (
-      id UUID PRIMARY KEY,
-      incubator_id TEXT NOT NULL REFERENCES incubators(id) ON DELETE CASCADE,
-      type TEXT NOT NULL,
-      message TEXT NOT NULL,
-      actor TEXT NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-  `);
+  await applyMigrations(database);
 
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
@@ -180,4 +119,25 @@ export async function transaction(callback) {
   } finally {
     client.release();
   }
+}
+
+// Exécute fn dans une transaction limitée aux données d'un seul compte.
+// La RLS PostgreSQL filtre toutes les tables métier : même une requête
+// applicative oubliant un filtre ne peut ni lire ni modifier un autre compte.
+export async function withTenant(userId, fn) {
+  if (!userId) throw new Error('Contexte locataire manquant.');
+  return transaction(async (client) => {
+    if (tenantRoleAvailable) await client.query('SET LOCAL ROLE couveuse_tenant');
+    await client.query("SELECT set_config('app.user_id', $1, true)", [userId]);
+    return fn(client);
+  });
+}
+
+export async function rlsStatus() {
+  await ensureDatabase();
+  const result = await getPool().query(
+    'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+  );
+  const bypass = Boolean(result.rows[0]?.rolsuper || result.rows[0]?.rolbypassrls);
+  return tenantRoleAvailable ? 'enforced' : bypass ? 'bypassed' : 'enforced';
 }

@@ -1,10 +1,10 @@
 #pragma once
 
-#define CLOUD_WIFI_SSID "ANONYME"
-#define CLOUD_WIFI_PASSWORD "12121212"
+#define CLOUD_WIFI_SSID "NGEVA"
+#define CLOUD_WIFI_PASSWORD "11111111"
 // #define CLOUD_API_URL "http://192.168.137.1:8000"
 #define CLOUD_API_URL "https://esp32-led-control-sage.vercel.app/api"
-#define CLOUD_INCUBATOR_ID "176d6561-8d4a-8d4a-48fc-aea7-3d3256143cf7"
+#define CLOUD_INCUBATOR_ID "6f233a97-67ce-4c74-af1b-8c79fe37877a"
 #define CLOUD_DEVICE_KEY "ARoEUyrcQvSrfTDWdZLkFpz0EdY1GUVMsNnWdxPNg12iRq46mowYES-oITJXc0mI"
 #define CLOUD_ROOT_CA \
   "-----BEGIN CERTIFICATE-----\n" \
@@ -13,7 +13,7 @@
   "MBIGA1UEAxMLR1RTIFJvb3QgUjEwHhcNMTYwNjIyMDAwMDAwWhcNMzYwNjIyMDAw\n" \
   "MDAwWjBHMQswCQYDVQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZp\n" \
   "Y2VzIExMQzEUMBIGA1UEAxMLR1RTIFJvb3QgUjEwggIiMA0GCSqGSIb3DQEBAQUA\n" \
-  "AcbXX3KgvqD7B8Y4WjCu6yNx1Prfu5cNHz+UPreVp0A8of2C+X0yBoJx9vaMf/vo\n" \
+  "A4ICDwAwggIKAoICAQC2EQKLHuOhd5s73L+UPreVp0A8of2C+X0yBoJx9vaMf/vo\n" \
   "27xqLpeXo4xL+Sv2sfnOhB2x+cWX3u+58qPpvBKJXqeqUqv4IyfLpLGcY9vXmX7w\n" \
   "Cl7raKb0xlpHDU0QM+NOsROjyBhsS+z8CZDfnWQpJSMHobTSPS5g4M/SCYe7zUjw\n" \
   "TcLCeoiKu7rPWRnWr4+wB7CeMfGCwcDfLqZtbBkOtdh+JhpFAz2weaSUKK0Pfybl\n" \
@@ -28,7 +28,7 @@
   "FgQU5K8rJnEaK0gnhS9SZizv8IkTcT4wDQYJKoZIhvcNAQEMBQADggIBAJ+qQibb\n" \
   "C5u+/x6Wki4+omVKapi6Ist9wTrYggoGxval3sBOh2Z5ofmmWJyq+bXmYOfg6LEe\n" \
   "QkEzCzc9zolwFcq1JKjPa7XSQCGYzyI0zzvFIoTgxQ6KfF2I5DUkzps+GlQebtuy\n" \
-  "h6f88/qqs43fx570zvp04qu6mcjf70v4xjfh0pxynf52dq46+gnoot7TiYaelpkttGsN/H9oPM4\n" \
+  "h6f88/qBVRRiClmpIgUxPoLW7ttXNLwzldMXG+gnoot7TiYaelpkttGsN/H9oPM4\n" \
   "7HLwEXWdyzRSjeZ2axfG34arJ45JK3VmgRAhpuo+9K4l/3wV3s6MJT/KYnAK9y8J\n" \
   "ZgfIPxz88NtFMN9iiMG1D53Dn0reWVlHxYciNuaCp+0KueIHoI17eko8cdLiA6Ef\n" \
   "MgfdG+RCzgwARWGAtQsgWSl4vflVy2PFPEz0tv/bal8xa5meLMFrUKTX5hgUvYU/\n" \

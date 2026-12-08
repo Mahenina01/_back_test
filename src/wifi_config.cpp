@@ -1,5 +1,6 @@
 #include <Preferences.h>
 #include <WiFi.h>
+#include "node_role.h"
 #include <string.h>
 
 #if __has_include("secrets.h")
@@ -111,6 +112,12 @@ bool save(const char* networkName, const char* networkPassword) {
 }
 
 void connect() {
+#if !NODE_ROLE_MASTER
+  // Un SLAVE ne rejoint jamais le Wi-Fi Internet : sa radio doit rester sur le
+  // canal du MASTER (ESP-NOW). Seul le MASTER relaie vers le serveur.
+  Serial.println("Wi-Fi: module SLAVE, connexion Internet geree par le MASTER.");
+  return;
+#endif
   const wifi_mode_t mode = WiFi.getMode();
   if (mode == WIFI_OFF) WiFi.mode(WIFI_STA);
   else if (mode == WIFI_AP) WiFi.mode(WIFI_AP_STA);

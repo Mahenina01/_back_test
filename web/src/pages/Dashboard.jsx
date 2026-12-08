@@ -35,7 +35,7 @@ import StatCard from '../components/StatCard';
 import { useIncubator } from '../context/IncubatorContext';
 import { useLiveData } from '../context/LiveDataContext';
 import { useApi } from '../hooks/useApi';
-import { apiClient } from '../services/apiClient';
+import { apiClient, LINK_LABELS } from '../services/apiClient';
 
 
 const parseDate = (date) => {
@@ -73,7 +73,7 @@ const calculerJourIncubation = (dateDebut, dateFin) => {
 
 
 export default function Dashboard() {
-  const { dernierMessage, derniereMesure, enLigne } = useLiveData();
+  const { dernierMessage, derniereMesure, enLigne, link } = useLiveData();
   const { execute, loading: apiLoading } = useApi();
   const { selectedIncubatorId, selectedIncubator } = useIncubator();
   const navigate = useNavigate();
@@ -128,9 +128,9 @@ export default function Dashboard() {
     if (dernierMessage?.event === 'mesure' && dernierMessage.data) {
       setStatus(prev => ({
         ...prev,
-        temperature: dernierMessage.data.temperature,
-        humidite: dernierMessage.data.humidite,
-        pwm_chauffage: dernierMessage.data.pwm_chauffage,
+        // Toutes les grandeurs temps réel (actionneurs, consignes, alarmes...),
+        // pas seulement température/humidité : sinon les états restent figés.
+        ...dernierMessage.data,
         sensor_fault: dernierMessage.data.sensor_fault ?? prev?.sensor_fault,
         en_ligne: true,
         date_debut_incubation: dernierMessage.data.date_debut_incubation ?? prev?.date_debut_incubation,
@@ -305,7 +305,7 @@ export default function Dashboard() {
 
   const actuators = [
     { label: 'Ventilateur brassage', icon: Fan, state: hasLiveTelemetry ? data.etat_ventilateur_brassage : null },
-    { label: 'Ventilateur extraction', icon: Fan, state: hasLiveTelemetry ? data.etat_ventilateur_extraction : null },
+    { label: 'Humidificateur', icon: Power, state: hasLiveTelemetry ? data.etat_humidificateur : null },
     { label: 'Pompe à eau', icon: Power, state: hasLiveTelemetry ? data.etat_pompe : null },
   ];
 
@@ -321,6 +321,19 @@ export default function Dashboard() {
             <p className="mt-1">
               Ouvre le sélecteur « Sélectionner » en haut de la page, puis « Ajouter une couveuse ».
               Elle sera sélectionnée automatiquement ; tu pourras ensuite démarrer une incubation.
+            </p>
+          </div>
+        </div>
+      )}
+      {selectedIncubatorId && link && link !== 'online' && (
+        <div role="status" className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-5 w-5 flex-shrink-0" />
+          <div>
+            <p className="font-semibold">{LINK_LABELS[link] ?? 'Liaison interrompue'}</p>
+            <p className="mt-1">
+              {link === 'no_device'
+                ? 'Associez un module à cette couveuse dans la page Équipements.'
+                : 'La couveuse continue de réguler seule et enregistre ses mesures ; elles seront transmises au retour de la liaison. Les commandes restent en attente ou expirent.'}
             </p>
           </div>
         </div>

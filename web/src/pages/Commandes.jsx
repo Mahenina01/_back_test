@@ -20,7 +20,7 @@ import { useIncubator } from '../context/IncubatorContext';
 import { useLiveData } from '../context/LiveDataContext';
 import { useMqtt } from '../context/MqttContext';
 import { useApi } from '../hooks/useApi';
-import { apiClient } from '../services/apiClient';
+import { apiClient, COMMAND_STATUS_LABELS } from '../services/apiClient';
 
 const OVERRIDE_MS = 4000;
 const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'true';
@@ -37,6 +37,7 @@ export default function Commandes() {
   const [statusLoading, setStatusLoading] = useState(true);
   const [pending, setPending] = useState({ pump: false, motor: false, debugLed: false });
   const [commandError, setCommandError] = useState('');
+  const [commandProgress, setCommandProgress] = useState({});
 
   const [confirmCmd, setConfirmCmd] = useState(null);
 
@@ -106,7 +107,8 @@ export default function Commandes() {
     setCommandError('');
     setState(nextState);
     if (id === 'pump') {
-      overrideUntil.current[id] = Date.now() + OVERRIDE_MS;
+      // Ignore la télémétrie pendant l'attente de l'accusé de l'ESP32.
+      overrideUntil.current[id] = Number.POSITIVE_INFINITY;
     }
     setPending(p => ({ ...p, [id]: true }));
     try {
@@ -117,8 +119,27 @@ export default function Commandes() {
       setCommandError(err.message || 'Impossible d’envoyer la commande.');
     } finally {
       setPending(p => ({ ...p, [id]: false }));
+      if (id === 'pump') overrideUntil.current[id] = Date.now() + OVERRIDE_MS;
       if (id === 'motor') setState(false);
     }
+  };
+
+  // Crée la commande puis attend l'accusé réel de l'ESP32 (acknowledged/failed).
+  // Crée la commande puis suit ses états jusqu'à la confirmation réelle du
+  // module : en attente -> transmise au MASTER -> reçue -> en cours -> exécutée.
+  const sendDeviceCommand = async (key, create) => {
+    if (!selectedIncubatorId) throw new Error('Aucune couveuse sélectionnée');
+    const command = await create();
+    if (!USE_MOCKS) {
+      try {
+        await apiClient.waitForCommand(selectedIncubatorId, command, {
+          onProgress: (current) => setCommandProgress((p) => ({ ...p, [key]: current.status })),
+        });
+      } finally {
+        setTimeout(() => setCommandProgress((p) => ({ ...p, [key]: undefined })), 4000);
+      }
+    }
+    return command;
   };
 
   const commands = [
@@ -139,9 +160,8 @@ export default function Commandes() {
       state: pumpState,
       critical: true,
       setState: setPumpState,
-      apiCall: (next) => selectedIncubatorId 
-        ? apiClient.postIncubatorPumpCommand(selectedIncubatorId, { state: next ? 'on' : 'off' })
-        : Promise.reject('Aucune couveuse sélectionnée'),
+      apiCall: (next) => sendDeviceCommand('pump', () =>
+        apiClient.postIncubatorPumpCommand(selectedIncubatorId, { state: next ? 'on' : 'off' })),
       icon: Power,
     },
     {
@@ -151,9 +171,7 @@ export default function Commandes() {
       state: motorState,
       critical: true,
       setState: setMotorState,
-      apiCall: () => selectedIncubatorId
-        ? apiClient.postIncubatorMotorCommand(selectedIncubatorId)
-        : Promise.reject('Aucune couveuse sélectionnée'),
+      apiCall: () => sendDeviceCommand('motor', () => apiClient.postIncubatorMotorCommand(selectedIncubatorId)),
       icon: RefreshCw,
     },
   ];
@@ -251,6 +269,11 @@ export default function Commandes() {
               <div>
                 <h3 className="font-medium text-[var(--color-ink)]">{cmd.name}</h3>
                 <p className="text-sm text-[var(--color-ink-soft)]">{cmd.description}</p>
+                {commandProgress[cmd.id] && (
+                  <p className="text-xs mt-1 text-[var(--color-accent)]">
+                    {COMMAND_STATUS_LABELS[commandProgress[cmd.id]] ?? commandProgress[cmd.id]}
+                  </p>
+                )}
               </div>
             </div>
             <div className="mt-4 flex items-center gap-3">

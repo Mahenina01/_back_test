@@ -1,0 +1,186 @@
+#include "commands.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <string.h>
+
+#include "config.h"
+#include "control.h"
+#include "sensors.h"
+#include "settings.h"
+#include "turner.h"
+
+using core::Actuator;
+using core::CmdResult;
+
+namespace Commands {
+
+LocalIncubator incubator;
+
+static bool isOnOff(const char* action) { return strcmp(action, "on") == 0 || strcmp(action, "off") == 0; }
+
+static bool allDigits(const char* s, size_t minLen, size_t maxLen) {
+  const size_t n = strlen(s);
+  if (n < minLen || n > maxLen) return false;
+  for (size_t i = 0; i < n; i++) {
+    if (!isdigit((unsigned char)s[i])) return false;
+  }
+  return true;
+}
+
+// ^\d{2}(\.\d)?$ -> dixiemes de degre
+static bool parseTenths(const char* s, int& tenths) {
+  if (!isdigit((unsigned char)s[0]) || !isdigit((unsigned char)s[1])) return false;
+  tenths = ((s[0] - '0') * 10 + (s[1] - '0')) * 10;
+  if (s[2] == '\0') return true;
+  if (s[2] != '.' || !isdigit((unsigned char)s[3]) || s[4] != '\0') return false;
+  tenths += s[3] - '0';
+  return true;
+}
+
+static CmdResult fail(uint8_t& detail, uint8_t why) {
+  detail = why;
+  return CmdResult::Failed;
+}
+
+CmdResult LocalIncubator::execute(Actuator actuator, const char* action, uint8_t& detail) {
+  detail = core::CD_NONE;
+  if (!action) return fail(detail, core::CD_INVALID_VALUE);
+  switch (actuator) {
+    case Actuator::SetTime: {
+      if (!allDigits(action, 10, 10)) return fail(detail, core::CD_INVALID_VALUE);
+      const unsigned long epoch = strtoul(action, nullptr, 10);
+      if (epoch < 1577836800UL || epoch > 4102444800UL) return fail(detail, core::CD_INVALID_VALUE);
+      Sensors::setEpoch((uint32_t)epoch);
+      return CmdResult::Succeeded;
+    }
+    case Actuator::TurnInterval: {
+      if (!allDigits(action, 1, 2)) return fail(detail, core::CD_INVALID_VALUE);
+      const int hours = atoi(action);
+      if (hours < 1 || hours > 24) return fail(detail, core::CD_INVALID_VALUE);
+      S.turnIntervalH = (uint8_t)hours;
+      settingsSave();
+      return CmdResult::Succeeded;
+    }
+    case Actuator::TurnAuto:
+    case Actuator::PhaseAuto: {
+      if (!isOnOff(action)) return fail(detail, core::CD_INVALID_VALUE);
+      const bool on = strcmp(action, "on") == 0;
+      if (actuator == Actuator::TurnAuto) S.turnAuto = on;
+      else S.phaseAuto = on;
+      settingsSave();
+      return CmdResult::Succeeded;
+    }
+    case Actuator::TempSetpoint: {
+      int tenths = 0;
+      if (!parseTenths(action, tenths) || tenths < 300 || tenths > 400) return fail(detail, core::CD_INVALID_VALUE);
+      // En phase automatique la consigne vient du programme d'incubation :
+      // accepter en silence ferait croire a un changement sans effet.
+      if (S.phaseAuto && Control::day > 0) return fail(detail, core::CD_PHASE_AUTO);
+      S.tempSet = tenths / 10.0f;
+      settingsSave();
+      return CmdResult::Succeeded;
+    }
+    case Actuator::HumSetpoint: {
+      if (!allDigits(action, 2, 2)) return fail(detail, core::CD_INVALID_VALUE);
+      const int percent = atoi(action);
+      if (percent < 30 || percent > 90) return fail(detail, core::CD_INVALID_VALUE);
+      if (S.phaseAuto && Control::day > 0) return fail(detail, core::CD_PHASE_AUTO);
+      S.humSet = (float)percent;
+      settingsSave();
+      return CmdResult::Succeeded;
+    }
+    case Actuator::MixingFan: {
+      uint8_t mode;
+      if (strcmp(action, "auto") == 0) mode = 0;
+      else if (strcmp(action, "on") == 0) mode = 1;
+      else if (strcmp(action, "off") == 0) mode = 2;
+      else return fail(detail, core::CD_INVALID_VALUE);
+      S.fanMode = mode;
+      settingsSave();
+      return CmdResult::Succeeded;
+    }
+    case Actuator::DebugLed:
+      if (!isOnOff(action)) return fail(detail, core::CD_INVALID_VALUE);
+      return Control::setDebugLed(strcmp(action, "on") == 0) ? CmdResult::Succeeded : fail(detail, core::CD_FAULT);
+    case Actuator::Pump:
+      if (!isOnOff(action)) return fail(detail, core::CD_INVALID_VALUE);
+#if FEATURE_PUMP
+      return Control::setManualPump(strcmp(action, "on") == 0) ? CmdResult::Succeeded
+                                                                 : fail(detail, core::CD_FAULT);
+#else
+      return fail(detail, core::CD_UNAVAILABLE);
+#endif
+    case Actuator::TurningMotor:
+      if (strcmp(action, "trigger") != 0) return fail(detail, core::CD_INVALID_VALUE);
+      if (turnPending_ || Turner::fault || Turner::state != Turner::T_IDLE) return fail(detail, core::CD_BUSY);
+      turnPending_ = true;
+      turnStarted_ = false;
+      turnRequestedMs_ = millis();
+      turnEpochBefore_ = S.lastTurnEpoch;
+      turnDirBefore_ = S.lastDir;
+      Turner::requestTurn();
+      return CmdResult::Executing;  // resultat reel apres la butee de fin de course
+    default:
+      return fail(detail, core::CD_UNSUPPORTED);
+  }
+}
+
+CmdResult LocalIncubator::poll(uint8_t& detail) {
+  detail = core::CD_NONE;
+  if (!turnPending_) return CmdResult::None;
+  if (Turner::state == Turner::T_RUN) turnStarted_ = true;
+  if (Turner::fault || Turner::state == Turner::T_FAULT) {
+    turnPending_ = false;
+    return fail(detail, core::CD_FAULT);  // butee non atteinte (MOTOR_TIMEOUT_MS)
+  }
+  // Retournement termine : butee atteinte (ou deja en butee) -> sens memorise.
+  if (Turner::state == Turner::T_IDLE && (S.lastDir != turnDirBefore_ || S.lastTurnEpoch != turnEpochBefore_)) {
+    turnPending_ = false;
+    return CmdResult::Succeeded;
+  }
+  if (millis() - turnRequestedMs_ > MOTOR_TIMEOUT_MS + 10000UL) {
+    turnPending_ = false;
+    return fail(detail, turnStarted_ ? core::CD_TIMEOUT : core::CD_BUSY);
+  }
+  return CmdResult::Executing;
+}
+
+core::CompactReading LocalIncubator::reading() {
+  core::CompactReading r = {};
+  const bool sensorOk = Sensors::dhtOk && !isnan(Sensors::temp) && !isnan(Sensors::hum);
+  r.epoch = Sensors::nowEpoch();
+  r.tempC100 = sensorOk ? (int16_t)lroundf(Sensors::temp * 100.0f) : core::kInvalidTemp;
+  r.humC10 = sensorOk ? (uint16_t)lroundf(Sensors::hum * 10.0f) : core::kInvalidHum;
+  r.targetTempC100 = (int16_t)lroundf(Control::effTemp * 100.0f);
+  r.targetHum = (uint8_t)constrain(lroundf(Control::effHum), 0L, 100L);
+  r.pwm = (uint8_t)constrain(lroundf(Control::pidOut), 0L, 100L);
+  uint32_t f = 0;
+  if (Control::heaterOn) f |= core::RF_HEATER;
+  if (Control::fanOn) f |= core::RF_FAN;
+  if (Control::humOn) f |= core::RF_HUMIDIFIER;
+  if (Control::pumpOn) f |= core::RF_PUMP;
+  if (Control::ledOn) f |= core::RF_LED;
+  if (Control::water == Control::WTR_LOW) f |= core::RF_WATER_LOW;
+  if (Control::water == Control::WTR_EMPTY) f |= core::RF_WATER_EMPTY;
+  if (Turner::state == Turner::T_RUN) f |= core::RF_MOTOR_RUNNING;
+  if (Turner::fault) f |= core::RF_MOTOR_FAULT;
+  if (!sensorOk) f |= core::RF_SENSOR_FAULT;
+  if (Control::critHigh) f |= core::RF_TEMP_HIGH;
+  if (Control::critLow) f |= core::RF_TEMP_LOW;
+  if (Sensors::timeValid) f |= core::RF_TIME_VALID;
+  if (S.turnAuto) f |= core::RF_TURN_AUTO;
+  if (S.phaseAuto) f |= core::RF_PHASE_AUTO;
+  if (Sensors::limL) f |= core::RF_ENDSTOP_LEFT;
+  if (Sensors::limR) f |= core::RF_ENDSTOP_RIGHT;
+  r.flags = f;
+  r.turnIntervalH = S.turnIntervalH;
+  r.phase = Control::phase;
+  r.day = (uint16_t)constrain(Control::day, 0, 1000);
+  const long next = Turner::secondsToNext();
+  const long maxNext = (long)S.turnIntervalH * 3600L;
+  r.nextTurnS = next < 0 ? -1 : (int32_t)(next > maxNext ? maxNext : next);
+  return r;
+}
+
+}  // namespace Commands

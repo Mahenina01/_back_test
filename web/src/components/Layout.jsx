@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Router,
   Settings,
   X,
 } from 'lucide-react';
@@ -35,6 +36,7 @@ const navItems = [
   { path: '/profils', icon: Activity, label: 'Profils' },
   { path: '/alarmes', icon: AlertTriangle, label: 'Alarmes' },
   { path: '/parametres', icon: Cog, label: 'Paramètres' },
+  { path: '/equipements', icon: Router, label: 'Équipements' },
 ];
 
 export default function Layout() {

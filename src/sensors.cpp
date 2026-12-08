@@ -8,6 +8,7 @@ namespace Sensors {
 
 float temp = NAN, hum = NAN;
 bool dhtOk = false, rtcOk = false, limL = false, limR = false, waterOk = true;
+bool timeValid = false;
 
 static DHT dht(PIN_DHT22, DHT22);
 static RTC_DS3231 rtc;
@@ -19,6 +20,9 @@ static Deb dL, dR, dW;
 
 static bool rdL() { return digitalRead(PIN_LIMIT_L) == LOW; }
 static bool rdR() { return digitalRead(PIN_LIMIT_R) == LOW; }
+#if FEATURE_WATER_LEVEL
+static bool rdW() { return digitalRead(PIN_WATER_LEVEL) == HIGH; }
+#endif
 
 static bool debounce(Deb& d, bool raw, uint32_t now) {
   if (raw != d.raw) { d.raw = raw; d.t = now; }
@@ -34,8 +38,7 @@ void begin() {
   limL = dL.state; limR = dR.state;
 #if FEATURE_WATER_LEVEL
   pinMode(PIN_WATER_LEVEL, INPUT);
-  dW = {digitalRead(PIN_WATER_LEVEL) == HIGH,
-        digitalRead(PIN_WATER_LEVEL) == HIGH, 0};
+  dW = {rdW(), rdW(), 0};
   waterOk = dW.state;
 #else
   waterOk = true;
@@ -46,7 +49,11 @@ void begin() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   rtcOk = rtc.begin();
   if (rtcOk) {
-    if (rtc.lostPower()) rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
+    if (rtc.lostPower()) {
+      rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
+    } else {
+      timeValid = true;
+    }
     epoch0 = rtc.now().unixtime();
   }
   ms0 = millis();
@@ -97,6 +104,15 @@ void setTime(int y, int mo, int d, int h, int mi) {
   epoch0 = dt.unixtime();
   ms0 = millis();
   lastRtc = ms0;
+  timeValid = true;
+}
+
+void setEpoch(uint32_t epoch) {
+  if (rtcOk) rtc.adjust(DateTime(epoch));
+  epoch0 = epoch;
+  ms0 = millis();
+  lastRtc = ms0;
+  timeValid = true;
 }
 
 }

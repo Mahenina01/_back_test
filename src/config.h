@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "0.3.0"
+#define FW_VERSION "0.5.0"
 
 #define PIN_DHT22        16
 
@@ -21,6 +21,18 @@
 
 #define FEATURE_PUMP        0
 #define FEATURE_WATER_LEVEL 0
+
+// Capteur de niveau d'eau : GPIO39 (entree uniquement), niveau HAUT = eau presente.
+#define PIN_WATER_LEVEL  39
+
+// La pompe n'a pas de broche attribuee : GPIO17 est utilise par la LED de diagnostic.
+// Definir PIN_PUMP sur une broche libre avant d'activer FEATURE_PUMP.
+#if FEATURE_PUMP && !defined(PIN_PUMP)
+#error "FEATURE_PUMP=1 exige de definir PIN_PUMP sur une broche libre (GPIO17 = LED)."
+#endif
+#if FEATURE_PUMP && defined(PIN_PUMP) && (PIN_PUMP == PIN_LED)
+#error "PIN_PUMP et PIN_LED ne peuvent pas partager la meme broche."
+#endif
 
 #define PIN_TFT_BL       -1
 

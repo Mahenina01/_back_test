@@ -3,10 +3,25 @@
 #define WIFI_SSID "ANONYME"
 #define WIFI_PASSWORD "12121212"
 
+// Mot de passe du televersement OTA (point d'acces local). Vide = OTA desactive.
+#define OTA_PASSWORD ""
+
+// Cle reseau MASTER/SLAVE (ESP-NOW) : 64 caracteres hexadecimaux, IDENTIQUE sur
+// le MASTER et ses SLAVES, DIFFERENTE pour chaque installation.
+// Generer : openssl rand -hex 32     Vide = liaison radio desactivee
+// (la couveuse fonctionne seule, aucun module ne peut s'y connecter).
+#define MESH_KEY_HEX ""
+
+// Optionnel (SLAVE) : n'accepter que ce MASTER (adresse affichee a son demarrage).
+#define MESH_MASTER_MAC ""
+
+// Mot de passe WPA2 du point d'acces local de chaque module (8 caracteres min.).
+#define LOCAL_AP_PASSWORD "changez-moi-123"
+
 #define MQTT_HOST "yd5017f1.ala.eu-central-1.emqxsl.com"
 #define MQTT_PORT 8883
 #define MQTT_USERNAME "Fortico"
-#define MQTT_PASSWORD "F0rt1c0"
+  #define MQTT_PASSWORD "F0rt1c0"
 
 #define MQTT_ROOT_CA \
   "-----BEGIN CERTIFICATE-----\n" \

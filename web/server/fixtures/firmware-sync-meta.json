@@ -1,0 +1,1 @@
+{"master":"24D7EB000010","slaves":["24D7EB000020","24D7EB000021"],"records":18,"commands":[{"id":"4b2a0c6e-0d8f-4b8e-9a59-1f6f5b7e2a01","hw":"24D7EB000020","actuator":"hum_setpoint","action":"57","expect":"acknowledged"},{"id":"4b2a0c6e-0d8f-4b8e-9a59-1f6f5b7e2a02","hw":"24D7EB000021","actuator":"pump","action":"on","expect":"failed"}]}

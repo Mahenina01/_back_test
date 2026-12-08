@@ -43,6 +43,8 @@ export function useLiveSocket() {
   const [dernierMessage, setDernierMessage] = useState(null);
   const [derniereMesure, setDerniereMesure] = useState(null);
   const [enLigne, setEnLigne] = useState(false);
+  // Chaîne serveur -> MASTER -> module : online | gateway_offline | module_offline | no_device
+  const [link, setLink] = useState(null);
   const indexRef = useRef(0);
   const readingTimeoutRef = useRef(null);
 
@@ -122,6 +124,7 @@ export function useLiveSocket() {
         const status = await apiClient.getLiveStatus(selectedIncubatorId);
         if (!active) return;
         setEnLigne(status.en_ligne);
+        setLink(status.link ?? null);
         if (status.en_ligne && status.data) {
           acceptMessage({ event: "mesure", data: status.data });
         } else {
@@ -146,5 +149,5 @@ export function useLiveSocket() {
     };
   }, [selectedIncubatorId, user]);
 
-  return { dernierMessage, derniereMesure, enLigne, directEsp32: Boolean(ESP32_WS_URL) };
+  return { dernierMessage, derniereMesure, enLigne, link, directEsp32: Boolean(ESP32_WS_URL) };
 }

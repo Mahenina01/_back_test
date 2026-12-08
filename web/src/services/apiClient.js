@@ -14,22 +14,38 @@ function getToken() {
   }
 }
 
+const onOff = (value) => (typeof value === "boolean" ? (value ? "on" : "off") : null);
+const finiteOrNull = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+
+// Convertit une mesure de l'API (champs envoyés par src/net.cpp) vers le
+// vocabulaire de l'interface. Un champ absent donne null (« inconnu »), jamais
+// un faux « off » ou un faux 0.
 export function normalizeReading(reading) {
   if (!reading) return null;
   const sensorFault = reading.sensor_fault !== false;
+  const temperature = sensorFault ? null : finiteOrNull(reading.temperature);
+  const humidity = sensorFault ? null : finiteOrNull(reading.humidity ?? reading.humidite);
   return {
     ...reading,
     sensor_fault: sensorFault,
-    humidite: reading.humidity ?? reading.humidite,
+    temperature,
+    humidite: humidity,
     pwm_chauffage: reading.heating_pwm ?? reading.pwm_chauffage,
-    etat_ventilateur_brassage: reading.mixing_fan_on ? "on" : "off",
-    etat_ventilateur_extraction: reading.extraction_fan_on ? "on" : "off",
-    etat_pompe: reading.pump_on ? "on" : "off",
-    etat_led_debug: reading.debug_led_on ? "on" : "off",
+    consigne_temperature: finiteOrNull(reading.target_temperature) ?? reading.consigne_temperature,
+    consigne_humidite: finiteOrNull(reading.target_humidity) ?? reading.consigne_humidite,
+    etat_chauffage: onOff(reading.heater_on),
+    etat_ventilateur_brassage: onOff(reading.mixing_fan_on),
+    etat_ventilateur_extraction: onOff(reading.extraction_fan_on),
+    etat_humidificateur: onOff(reading.humidifier_on),
+    etat_pompe: onOff(reading.pump_on),
+    etat_led_debug: onOff(reading.debug_led_on),
     niveau_eau_bas: Boolean(reading.water_level_low),
     niveau_eau_vide: Boolean(reading.water_level_empty),
     niveau_eau: reading.water_level_empty ? "vide" : reading.water_level_low ? "bas" : "ok",
     defaut_moteur: Boolean(reading.motor_fault),
+    moteur_en_marche: Boolean(reading.motor_running),
+    alarme_temperature_haute: Boolean(reading.temp_high_alarm),
+    alarme_temperature_basse: Boolean(reading.temp_low_alarm),
     defaut_sonde: sensorFault,
   };
 }
@@ -120,6 +136,25 @@ function normalizeIncubator(incubator) {
   };
 }
 
+// État de la chaîne serveur -> MASTER -> module (champ `link` de l'API).
+export const LINK_LABELS = {
+  online: "En ligne",
+  gateway_offline: "MASTER hors ligne",
+  module_offline: "Module hors ligne",
+  no_device: "Aucun module associé",
+};
+
+// États d'une commande (web/server/validation.js COMMAND_STATES).
+export const COMMAND_STATUS_LABELS = {
+  pending: "En attente",
+  delivered: "Transmise au MASTER",
+  received: "Reçue par le module",
+  executing: "En cours d’exécution",
+  acknowledged: "Exécutée",
+  failed: "Échec",
+  expired: "Expirée",
+};
+
 function normalizeLive(live) {
   const reading = normalizeReading(live?.latest_reading);
   return {
@@ -160,6 +195,41 @@ async function request(path, options = {}) {
     throw new Error(detail || `Erreur API (${response.status})`);
   }
   return payload;
+}
+
+const COMMAND_FINAL_STATES = new Set(["acknowledged", "failed", "expired"]);
+
+// Suit une commande jusqu'à son état final. Une commande n'est « exécutée »
+// que lorsque le module l'a confirmé (acknowledged), jamais parce que l'API
+// l'a acceptée. onProgress reçoit chaque état intermédiaire.
+export async function waitForCommand(
+  incubatorId,
+  command,
+  {
+    timeoutMs = 60000,
+    intervalMs = 1500,
+    getCommand = (id, commandId) => apiClient.getCommand(id, commandId),
+    onProgress = () => {},
+  } = {},
+) {
+  if (!command?.id) throw new Error("Commande non créée par l’API.");
+  const deadline = Date.now() + timeoutMs;
+  let current = command;
+  onProgress(current);
+  while (!COMMAND_FINAL_STATES.has(current.status)) {
+    if (Date.now() >= deadline) {
+      const state = COMMAND_STATUS_LABELS[current.status] ?? current.status;
+      throw new Error(`Pas encore de confirmation du module (dernier état : ${state}). `
+        + "Elle sera exécutée ou expirée automatiquement ; vérifiez l’état plus tard.");
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    current = await getCommand(incubatorId, command.id);
+    onProgress(current);
+  }
+  const detail = current.status_detail ? ` : ${current.status_detail}` : "";
+  if (current.status === "failed") throw new Error(`Le module n’a pas exécuté la commande${detail}.`);
+  if (current.status === "expired") throw new Error(`Commande expirée${detail}.`);
+  return current;
 }
 
 const json = (method, body) => ({ method, body: JSON.stringify(body) });
@@ -240,12 +310,23 @@ export const apiClient = {
   getAlarmSummary: (id) => request(`/incubators/${id}/alarms/summary`),
   resolveAlarm: (id, alarmId) => request(`/incubators/${id}/alarms/${alarmId}/resolve`, { method: "POST" }),
 
+  // Équipements (MASTER / SLAVE) du compte.
+  getDevices: () => request("/devices"),
+  // La clé du MASTER n'est renvoyée qu'une seule fois : à afficher immédiatement.
+  registerMaster: (payload) => request("/devices", json("POST", payload)),
+  updateDevice: (deviceId, payload) => request(`/devices/${deviceId}`, json("PUT", payload)),
+  rotateDeviceKey: (deviceId) => request(`/devices/${deviceId}/rotate-key`, { method: "POST" }),
+  deleteDevice: (deviceId) => request(`/devices/${deviceId}`, { method: "DELETE" }),
+
   postCommand: (id, actuator, action) => request(`/incubators/${id}/commands`, json("POST", { actuator, action })),
+  getCommand: (id, commandId) => request(`/incubators/${id}/commands/${commandId}`),
+  // Attend l'accusé de l'ESP32 : une commande « acceptée » par l'API (202) n'est
+  // qu'en file d'attente, elle n'est pas encore exécutée.
+  waitForCommand: (id, command, options) => waitForCommand(id, command, options),
   postIncubatorPumpCommand: (id, payload) => apiClient.postCommand(id, "pump", payload.state),
   postIncubatorMotorCommand: (id) => apiClient.postCommand(id, "turning_motor", "trigger"),
   postIncubatorMixingFanCommand: (id, payload) => apiClient.postCommand(id, "mixing_fan", payload.state),
   postIncubatorDebugLedCommand: (id, payload) => apiClient.postCommand(id, "debug_led", payload.state),
-  postIncubatorExtractionCommand: (id, payload) => apiClient.postCommand(id, "extraction_fan", payload.state),
   getTurningSchedules: (id) => request(`/incubators/${id}/turning-schedules`),
   postTurningSchedule: (id, scheduledAt) => request(`/incubators/${id}/turning-schedules`, json("POST", { scheduled_at: scheduledAt })),
   deleteTurningSchedule: (id, scheduleId) => request(`/incubators/${id}/turning-schedules/${scheduleId}`, { method: "DELETE" }),
@@ -254,14 +335,6 @@ export const apiClient = {
 
   getAutoTurnSettings: (id) => request(`/incubators/${id}/settings/auto-turn`),
   updateAutoTurnSettings: (id, payload) => request(`/incubators/${id}/settings/auto-turn`, json("PUT", payload)),
-  postSetpoint: async (payload) => {
-    const id = localStorage.getItem("selectedIncubatorId");
-    if (!id) throw new Error("Aucun incubateur sélectionné");
-    return apiClient.updateAutoTurnSettings(id, {
-      frequency_hours: Math.max(1, Math.round(Number(payload.valeur_heures || 2))),
-      enabled: true,
-    });
-  },
   syncNtp: (id) => request(`/incubators/${id}/settings/sync-ntp`, { method: "POST" }),
   getEvents: (id) => request(`/incubators/${id}/settings/events`),
   getFirmwareConfig: (id) => request(`/incubators/${id}/settings/firmware-config`),

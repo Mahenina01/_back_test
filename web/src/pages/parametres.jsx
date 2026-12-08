@@ -107,7 +107,9 @@ export default function Parametres() {
     setSyncError('');
     try {
       if (!selectedIncubatorId) throw new Error('Sélectionnez une couveuse avant de synchroniser son horloge.');
-      await execute(() => apiClient.syncNtp(selectedIncubatorId));
+      const command = await execute(() => apiClient.syncNtp(selectedIncubatorId));
+      // Succès seulement quand l'ESP32 a réellement appliqué l'heure.
+      if (!USE_MOCKS) await apiClient.waitForCommand(selectedIncubatorId, command);
       setLastSync(new Date().toISOString());
       setSyncOk(true);
     } catch (err) {
@@ -121,6 +123,9 @@ export default function Parametres() {
 
   const [freqHours, setFreqHours] = useState(3);
   const [savedFreq, setSavedFreq] = useState(3);
+  // État actuel du retournement automatique : changer la fréquence ne doit pas
+  // le réactiver à l'insu de l'utilisateur.
+  const [autoTurnEnabled, setAutoTurnEnabled] = useState(true);
   const [savingFreq, setSavingFreq] = useState(false);
   const [freqSaved, setFreqSaved] = useState(false);
   const [events, setEvents] = useState([]);
@@ -136,6 +141,7 @@ export default function Parametres() {
           setFreqHours(frequency);
           setSavedFreq(frequency);
         }
+        if (active && typeof settings.enabled === 'boolean') setAutoTurnEnabled(settings.enabled);
       })
       .catch((error) => console.error('Erreur chargement fréquence:', error));
     return () => { active = false; };
@@ -171,7 +177,11 @@ export default function Parametres() {
     setSavingFreq(true);
     setFreqSaved(false);
     try {
-      await execute(() => apiClient.postSetpoint({ type: 'retournement_frequence', valeur_heures: freqHours }));
+      if (!selectedIncubatorId) throw new Error('Aucune couveuse sélectionnée');
+      await execute(() => apiClient.updateAutoTurnSettings(selectedIncubatorId, {
+        frequency_hours: Math.max(1, Math.min(24, Math.round(Number(freqHours) || 3))),
+        enabled: autoTurnEnabled,
+      }));
       setSavedFreq(freqHours);
       setFreqSaved(true);
       setTimeout(() => setFreqSaved(false), 2500);

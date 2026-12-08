@@ -57,6 +57,14 @@ static void startTurn(uint32_t ne) {
 
 void update() {
   uint32_t ne = Sensors::nowEpoch();
+  // Horloge revenue en arriere (RTC absente -> FALLBACK_EPOCH au demarrage,
+  // reglage manuel, synchro cloud) : sans ce garde-fou, aucun retournement
+  // n'aurait lieu tant que l'heure n'a pas rattrape lastTurnEpoch (jusqu'a
+  // plusieurs mois). On redemarre l'intervalle a partir de maintenant.
+  if (state == T_IDLE && ne < S.lastTurnEpoch) {
+    S.lastTurnEpoch = ne;
+    settingsSave();
+  }
   switch (state) {
     case T_IDLE: {
       bool due = Control::effTurn && S.turnAuto && ne >= S.lastTurnEpoch &&

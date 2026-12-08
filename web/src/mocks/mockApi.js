@@ -364,6 +364,21 @@ export async function getMockResponse(path, options = {}) {
   await new Promise((r) => setTimeout(r, 150));
 
 
+  // Équipements de démonstration : un MASTER et un SLAVE.
+  if (path === "/devices" && (!options.method || options.method === "GET")) {
+    const recent = new Date(Date.now() - 4000).toISOString();
+    return [
+      { id: "mock-master", hardware_id: "24D7EB0A1B2C", role: "master", name: "Démo", gateway_id: null,
+        incubator_id: INCUBATORS[0]?.id ?? null, incubator_name: INCUBATORS[0]?.nom ?? null,
+        fw_version: "0.5.0", last_seen_at: recent, online: true },
+      { id: "mock-slave", hardware_id: "24D7EB0A1B3D", role: "slave", name: null, gateway_id: "mock-master",
+        incubator_id: null, incubator_name: null, fw_version: "0.5.0", last_seen_at: recent, online: true },
+    ];
+  }
+  if (path.startsWith("/devices")) {
+    throw new Error("Mode démonstration : la gestion des équipements nécessite l’API réelle.");
+  }
+
   if (path === "/incubators") {
     return INCUBATORS.map(inc => ({
       id: inc.id,

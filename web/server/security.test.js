@@ -31,4 +31,14 @@ describe('access tokens', () => {
     expect(readAccessToken(`Bearer ${token}`).sub).toBe('user-id');
     expect(readAccessToken(`Bearer ${token.slice(0, -1)}x`)).toBeNull();
   });
+
+  it('rejects every non-canonical variant of the signature', () => {
+    process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-characters';
+    const token = createAccessToken({ id: 'user-id', email: 'user@example.com' });
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    for (const character of alphabet) {
+      if (character === token.at(-1)) continue;
+      expect(readAccessToken(`Bearer ${token.slice(0, -1)}${character}`)).toBeNull();
+    }
+  });
 });
