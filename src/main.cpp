@@ -63,8 +63,8 @@ static void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
 }
 
 constexpr char STATUS_TOPIC[] = "esp32-devkit-v1/status";
-constexpr char DEBUG_LED_COMMAND_TOPIC[] = "esp32-devkit-v1/commands/gpio2";
-constexpr char DEBUG_LED_STATE_TOPIC[] = "esp32-devkit-v1/state/gpio2";
+constexpr char DEBUG_LED_COMMAND_TOPIC[] = "esp32-devkit-v1/commands/debug-led";
+constexpr char DEBUG_LED_STATE_TOPIC[] = "esp32-devkit-v1/state/debug-led";
 constexpr unsigned long RECONNECT_INTERVAL_MS = 5000;
 
 WiFiClientSecure tlsClient;
@@ -79,7 +79,7 @@ void publishDebugLedState(const char* commandId, bool success) {
   char payload[128];
   const size_t length = serializeJson(document, payload, sizeof(payload));
   if (!mqtt.publish(DEBUG_LED_STATE_TOPIC, reinterpret_cast<const uint8_t*>(payload), length, true)) {
-    Serial.println("Publication MQTT de l'etat GPIO2 echouee.");
+    Serial.println("Publication MQTT de l'etat de la LED echouee.");
   }
 }
 
@@ -122,7 +122,7 @@ bool connectMqtt() {
 
   mqtt.publish(STATUS_TOPIC, "online", true);
   if (!mqtt.subscribe(DEBUG_LED_COMMAND_TOPIC, 1)) {
-    Serial.println("Abonnement MQTT GPIO2 echoue.");
+    Serial.println("Abonnement MQTT de la commande LED echoue.");
     mqtt.disconnect();
     return false;
   }

@@ -11,7 +11,7 @@
 #define PIN_MOTOR_IN1    32
 #define PIN_MOTOR_IN2    33
 #define PIN_BUZZER       14
-#define PIN_LED          2
+#define PIN_LED          17
 
 #define PIN_LIMIT_L      34
 #define PIN_LIMIT_R      35

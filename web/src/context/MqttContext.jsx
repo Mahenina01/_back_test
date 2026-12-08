@@ -2,8 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import mqtt from 'mqtt';
 
 const statusTopic = 'esp32-devkit-v1/status';
-const debugLedCommandTopic = 'esp32-devkit-v1/commands/gpio2';
-const debugLedStateTopic = 'esp32-devkit-v1/state/gpio2';
+const debugLedCommandTopic = 'esp32-devkit-v1/commands/debug-led';
+const debugLedStateTopic = 'esp32-devkit-v1/state/debug-led';
 const mqttUrl = import.meta.env.VITE_MQTT_URL;
 const mqttUsername = import.meta.env.VITE_MQTT_USERNAME;
 const mqttPassword = import.meta.env.VITE_MQTT_PASSWORD;
@@ -29,7 +29,7 @@ export function MqttProvider({ children }) {
       ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const timeoutId = setTimeout(() => {
       pendingCommandsRef.current.delete(commandId);
-      reject(new Error('Aucune confirmation de l’ESP32 pour la commande GPIO2.'));
+      reject(new Error('Aucune confirmation de l’ESP32 pour la LED de diagnostic.'));
     }, 10000);
     pendingCommandsRef.current.set(commandId, { resolve, reject, timeoutId });
 
@@ -107,10 +107,10 @@ export function MqttProvider({ children }) {
             clearTimeout(pending.timeoutId);
             pendingCommandsRef.current.delete(response.command_id);
             if (response.success) pending.resolve(response);
-            else pending.reject(new Error('L’ESP32 a refusé la commande GPIO2.'));
+            else pending.reject(new Error('L’ESP32 a refusé la commande de la LED.'));
           }
         } catch (error) {
-          console.error('Réponse MQTT GPIO2 invalide :', error);
+          console.error('Réponse MQTT de la LED invalide :', error);
         }
       }
     });

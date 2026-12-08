@@ -124,8 +124,8 @@ export default function Commandes() {
   const commands = [
     {
       id: 'debugLed',
-      name: 'LED debug GPIO 2',
-      description: 'Allume ou éteint la LED de diagnostic',
+      name: 'LED de diagnostic GPIO 17',
+      description: 'Allume ou éteint la LED de diagnostic via EMQX',
       state: debugLedState,
       critical: false,
       setState: setDebugLedState,
@@ -237,7 +237,7 @@ export default function Commandes() {
 
       {directEsp32 && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-[var(--color-ink)]">
-          La connexion directe fournit les mesures en lecture seule; la LED GPIO2 reste pilotée directement par MQTT.
+          La connexion directe fournit les mesures en lecture seule; la LED de diagnostic reste pilotée directement par MQTT.
         </div>
       )}
 
