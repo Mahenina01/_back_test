@@ -11,6 +11,7 @@
 #include "turner.h"
 #include "alarms.h"
 #include "net.h"
+#include "wifi_config.h"
 
 #define COL(r, g, b) ((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
 #define C_RED      COL(255, 59, 48)
@@ -38,13 +39,18 @@ namespace Ui {
 
 static TFT_eSPI tft;
 
-enum Scr : uint8_t { S_DASH, S_MENU, S_TEMP, S_HUM, S_TURN, S_WATER, S_RTC, S_WIFI, S_ALARM, S_INFO, S_SLEEP };
+enum Scr : uint8_t { S_DASH, S_MENU, S_TEMP, S_HUM, S_TURN, S_WATER, S_RTC, S_WIFI, S_WIFI_SETUP, S_ALARM, S_INFO, S_SLEEP };
 static Scr scr = S_DASH;
 
 static uint32_t lastActivity = 0, lastTick = 0, lastPoll = 0, pressMs = 0, repMs = 0, confirmUntil = 0;
 static bool wasT = false, repeatable = false, dirty = false;
 static uint16_t tx = 0, ty = 0;
 static uint16_t cal[5];
+static char wifiEditSsid[33];
+static char wifiEditPassword[64];
+static bool wifiPasswordSelected = false;
+static uint8_t wifiKeyboardMode = 0;
+static const char* wifiSaveError = nullptr;
 
 struct Btn { int16_t x, y, w, h; const char* label; uint16_t bg, fg; };
 
@@ -488,25 +494,144 @@ static void refreshRtc() {
   dynBtn(10, B_RSTART, l);
 }
 
-static const Btn B_WTOG = {8, 150, 304, 40, "Wi-Fi", C_BTN, TFT_WHITE};
+static const Btn B_WTOG = {8, 176, 304, 26, "Wi-Fi", C_BTN, TFT_WHITE};
+static const Btn B_WIFI_CONFIG = {8, 144, 304, 30, "Configurer le reseau", C_BLUE_DIM, TFT_WHITE};
+static const Btn B_WIFI_MODE = {6, 198, 60, 34, "abc", C_GRAY, TFT_WHITE};
+static const Btn B_WIFI_SPACE = {70, 198, 70, 34, "Espace", C_GRAY, TFT_WHITE};
+static const Btn B_WIFI_DELETE = {144, 198, 58, 34, "<-", C_GRAY, TFT_WHITE};
+static const Btn B_WIFI_SAVE = {206, 198, 108, 34, "Sauver", C_OK, TFT_WHITE};
+static const Btn B_WIFI_CANCEL = {250, 3, 62, 27, "Annuler", C_GRAY, TFT_WHITE};
 
 static void drawWifi() {
   title("Wi-Fi");
   tft.setTextDatum(TL_DATUM);
   tft.setTextPadding(0);
   tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  tft.drawString("SSID: " AP_SSID, 8, 46, 2);
-  tft.drawString("Mot de passe: " AP_PASS, 8, 66, 2);
-  tft.drawString("WebSocket: port 81    OTA: couveuse.local", 8, 126, 2);
+  tft.drawString("Acces local: " AP_SSID, 8, 65, 1);
+  tft.drawString("Mot de passe AP: " AP_PASS, 8, 81, 1);
+  tft.drawString("WebSocket: 81  OTA: couveuse.local", 8, 97, 1);
+  drawBtn(B_WIFI_CONFIG);
   drawBtn(B_BACK);
 }
 static void refreshWifi() {
   char b[48];
-  snprintf(b, sizeof b, "IP: %s", Net::ip().c_str());
-  txt(8, b, 8, 86, 2, TFT_WHITE, 304);
+  const char* activeSsid = WifiConfig::configured() ? WifiConfig::ssid() : "non configure";
+  snprintf(b, sizeof b, "Reseau: %.34s", activeSsid);
+  txt(11, b, 8, 43, 1, TFT_WHITE, 304);
+  snprintf(b, sizeof b, "Etat Wi-Fi: %s", WiFi.status() == WL_CONNECTED ? "connecte" : "deconnecte");
+  txt(12, b, 8, 53, 1, WiFi.status() == WL_CONNECTED ? C_GREEN : C_ORANGE, 304);
+  snprintf(b, sizeof b, "IP de l'acces local: %s", Net::ip().c_str());
+  txt(8, b, 8, 113, 1, TFT_WHITE, 304);
   snprintf(b, sizeof b, "Clients connectes: %d", Net::clients());
-  txt(9, b, 8, 106, 2, TFT_WHITE, 304);
-  dynBtn(10, B_WTOG, Net::apOn ? "Point d'acces: ON" : "Point d'acces: OFF");
+  txt(9, b, 8, 128, 1, TFT_WHITE, 304);
+  dynBtn(10, B_WTOG, Net::apOn ? "Point d'acces local: ON" : "Point d'acces local: OFF");
+}
+
+static void initWifiEditor() {
+  strlcpy(wifiEditSsid, WifiConfig::ssid(), sizeof(wifiEditSsid));
+  strlcpy(wifiEditPassword, WifiConfig::password(), sizeof(wifiEditPassword));
+  wifiPasswordSelected = false;
+  wifiKeyboardMode = 0;
+  wifiSaveError = nullptr;
+}
+
+static void drawWifiField(int y, const char* label, const char* value, bool selected, bool mask) {
+  tft.fillRoundRect(8, y, 304, 22, 4, C_PANEL);
+  tft.drawRoundRect(8, y, 304, 22, 4, selected ? C_SKY : C_BORDER);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(C_DIM, C_PANEL);
+  tft.drawString(label, 13, y + 6, 1);
+
+  char shown[42];
+  size_t length = strlen(value);
+  if (length > 40) {
+    memset(shown, '*', 40);
+    shown[40] = '\0';
+  } else if (mask) {
+    memset(shown, '*', length);
+    shown[length] = '\0';
+  } else {
+    strlcpy(shown, value, sizeof(shown));
+  }
+  tft.setTextColor(TFT_WHITE, C_PANEL);
+  tft.drawString(shown, 58, y + 6, 1);
+}
+
+static const char* wifiKeys(uint8_t row) {
+  static const char* lower[] = {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm-._"};
+  static const char* upper[] = {"1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM-._"};
+  static const char* symbols[] = {"!@#$%^&*()", "-_=+[]{}<>", ";:'\",/?\\|", "~`%&*+-_."};
+  if (wifiKeyboardMode == 1) return upper[row];
+  if (wifiKeyboardMode == 2) return symbols[row];
+  return lower[row];
+}
+
+static void drawWifiEditor() {
+  title("Configurer Wi-Fi");
+  drawBtn(B_WIFI_CANCEL);
+  drawWifiField(40, "SSID", wifiEditSsid, !wifiPasswordSelected, false);
+  drawWifiField(65, "Mot de passe", wifiEditPassword, wifiPasswordSelected, true);
+
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(wifiSaveError ? C_ORANGE : C_DIM, TFT_BLACK);
+  tft.drawString(wifiSaveError ? wifiSaveError : "Choisissez un champ puis saisissez le reseau.", 8, 89, 1);
+
+  for (uint8_t row = 0; row < 4; ++row) {
+    const char* keys = wifiKeys(row);
+    const int count = strlen(keys);
+    const int keyWidth = 28;
+    const int gap = 2;
+    const int totalWidth = count * keyWidth + (count - 1) * gap;
+    const int startX = (320 - totalWidth) / 2;
+    for (int i = 0; i < count; ++i) {
+      char label[2] = {keys[i], '\0'};
+      Btn key = {static_cast<int16_t>(startX + i * (keyWidth + gap)),
+                 static_cast<int16_t>(101 + row * 23), keyWidth, 21, label, C_BTN, TFT_WHITE};
+      drawBtn(key);
+    }
+  }
+
+  const char* modeLabel = wifiKeyboardMode == 0 ? "abc" : wifiKeyboardMode == 1 ? "ABC" : "#+=";
+  drawBtn(B_WIFI_MODE, modeLabel);
+  drawBtn(B_WIFI_SPACE);
+  drawBtn(B_WIFI_DELETE);
+  drawBtn(B_WIFI_SAVE);
+}
+
+static void addWifiCharacter(char value) {
+  char* field = wifiPasswordSelected ? wifiEditPassword : wifiEditSsid;
+  const size_t capacity = wifiPasswordSelected ? sizeof(wifiEditPassword) : sizeof(wifiEditSsid);
+  const size_t length = strlen(field);
+  if (length + 1 < capacity) {
+    field[length] = value;
+    field[length + 1] = '\0';
+  }
+  drawWifiEditor();
+}
+
+static void deleteWifiCharacter() {
+  char* field = wifiPasswordSelected ? wifiEditPassword : wifiEditSsid;
+  const size_t length = strlen(field);
+  if (length > 0) field[length - 1] = '\0';
+  drawWifiEditor();
+}
+
+static bool wifiKeyboardTouch(int x, int y) {
+  if (y < 101 || y >= 193) return false;
+  const uint8_t row = static_cast<uint8_t>((y - 101) / 23);
+  if (row >= 4) return false;
+  const char* keys = wifiKeys(row);
+  const int count = strlen(keys);
+  const int keyWidth = 28;
+  const int gap = 2;
+  const int totalWidth = count * keyWidth + (count - 1) * gap;
+  const int startX = (320 - totalWidth) / 2;
+  const int offset = x - startX;
+  if (offset < 0) return false;
+  const int index = offset / (keyWidth + gap);
+  if (index >= count || offset % (keyWidth + gap) >= keyWidth) return false;
+  addWifiCharacter(keys[index]);
+  return true;
 }
 
 static const Btn B_ACK   = {8, 204, 148, 32, "Acquitter", C_WARN, TFT_WHITE};
@@ -588,6 +713,7 @@ static void refresh() {
     case S_WATER: refreshWater(); break;
     case S_RTC:   refreshRows(); refreshRtc(); break;
     case S_WIFI:  refreshWifi(); break;
+    case S_WIFI_SETUP: break;
     case S_ALARM: refreshAlarm(); break;
     case S_INFO:  refreshInfo(); break;
     case S_SLEEP: refreshSleep(); break;
@@ -609,6 +735,7 @@ static void go(Scr s) {
     case S_WATER: drawWater(); break;
     case S_RTC:   drawRtc(); break;
     case S_WIFI:  drawWifi(); break;
+    case S_WIFI_SETUP: drawWifiEditor(); break;
     case S_ALARM: drawAlarm(); break;
     case S_INFO:  drawInfo(); break;
     case S_SLEEP: drawSleep(); break;
@@ -660,8 +787,33 @@ static bool onTouch(int x, int y) {
       } else if (hit(B_BACK, x, y)) go(S_MENU);
       break;
     case S_WIFI:
-      if (hit(B_WTOG, x, y)) { Net::setAp(!Net::apOn); refreshWifi(); }
+      if (hit(B_WIFI_CONFIG, x, y)) { initWifiEditor(); go(S_WIFI_SETUP); }
+      else if (hit(B_WTOG, x, y)) { Net::setAp(!Net::apOn); refreshWifi(); }
       else if (hit(B_BACK, x, y)) go(S_MENU);
+      break;
+    case S_WIFI_SETUP:
+      if (hit(B_WIFI_CANCEL, x, y)) go(S_WIFI);
+      else if (y >= 40 && y <= 62) { wifiPasswordSelected = false; drawWifiEditor(); }
+      else if (y >= 65 && y <= 87) { wifiPasswordSelected = true; drawWifiEditor(); }
+      else if (hit(B_WIFI_MODE, x, y)) {
+        wifiKeyboardMode = (wifiKeyboardMode + 1) % 3;
+        drawWifiEditor();
+      } else if (hit(B_WIFI_SPACE, x, y)) addWifiCharacter(' ');
+      else if (hit(B_WIFI_DELETE, x, y)) {
+        deleteWifiCharacter();
+        return true;
+      } else if (hit(B_WIFI_SAVE, x, y)) {
+        if (!WifiConfig::save(wifiEditSsid, wifiEditPassword)) {
+          wifiSaveError = "SSID: 1-32 caracteres; mot de passe: vide ou 8-63.";
+          drawWifiEditor();
+        } else {
+          wifiSaveError = nullptr;
+          WifiConfig::connect();
+          go(S_WIFI);
+        }
+      } else if (wifiKeyboardTouch(x, y)) {
+        return false;
+      }
       break;
     case S_ALARM:
       if (hit(B_ACK, x, y)) Alarms::ack();

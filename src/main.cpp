@@ -12,16 +12,11 @@
 #include "ui.h"
 #include "net.h"
 #include "core.h"
+#include "wifi_config.h"
 #if __has_include("secrets.h")
 #include "secrets.h"
 #endif
 
-#ifndef WIFI_SSID
-#define WIFI_SSID ""
-#endif
-#ifndef WIFI_PASSWORD
-#define WIFI_PASSWORD ""
-#endif
 #ifndef MQTT_HOST
 #define MQTT_HOST ""
 #endif
@@ -99,10 +94,8 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
   publishDebugLedState(commandId, success);
 }
 
-bool configurationIsComplete() {
-  return WIFI_SSID[0] != '\0' &&
-         WIFI_PASSWORD[0] != '\0' &&
-         MQTT_HOST[0] != '\0' &&
+bool mqttConfigurationIsComplete() {
+  return MQTT_HOST[0] != '\0' &&
          MQTT_USERNAME[0] != '\0' &&
          MQTT_PASSWORD[0] != '\0' &&
          MQTT_ROOT_CA[0] != '\0';
@@ -135,6 +128,7 @@ void setup() {
   Serial.begin(115200);
 
   settingsBegin();
+  WifiConfig::begin();
   Sensors::begin();
   Control::begin();
   Turner::begin();
@@ -144,22 +138,26 @@ void setup() {
   Core::wdtBegin();
   Serial.println("Couveuse v" FW_VERSION " demarree");
 
-  if (!configurationIsComplete()) {
+  if (mqttConfigurationIsComplete()) {
+    tlsClient.setCACert(MQTT_ROOT_CA);
+    mqtt.setServer(MQTT_HOST, MQTT_PORT);
+    mqtt.setCallback(onMqttMessage);
+    mqtt.setSocketTimeout(2);
+  } else {
     Serial.println("Configuration MQTT manquante : supervision distante desactivee.");
-    return;
   }
 
-  tlsClient.setCACert(MQTT_ROOT_CA);
-  mqtt.setServer(MQTT_HOST, MQTT_PORT);
-  mqtt.setCallback(onMqttMessage);
-  mqtt.setSocketTimeout(2);
   WiFi.persistent(false);
   WiFi.onEvent(onWifiEvent);
   WiFi.mode(Net::apOn ? WIFI_AP_STA : WIFI_STA);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   WiFi.setSleep(false);
-  Serial.println("Connexion au Wi-Fi...");
+  if (WifiConfig::configured()) {
+    WifiConfig::connect();
+    Serial.println("Connexion au Wi-Fi...");
+  } else {
+    Serial.println("Wi-Fi: configurez le reseau depuis le menu tactile.");
+  }
 }
 
 void loop() {
@@ -170,7 +168,13 @@ void loop() {
   Ui::update();
   Net::update();
 
-  if (configurationIsComplete()) {
+  static unsigned long lastJoinTry = 0;
+  static bool hadWifiConfiguration = false;
+  if (WifiConfig::configured()) {
+    if (!hadWifiConfiguration) {
+      hadWifiConfiguration = true;
+      lastJoinTry = millis();
+    }
     const wl_status_t wifiStatus = WiFi.status();
     static int lastWifiStatus = -1;
     if (static_cast<int>(wifiStatus) != lastWifiStatus) {
@@ -182,15 +186,13 @@ void loop() {
       }
     }
 
-    static unsigned long lastJoinTry = 0;
     if (wifiStatus != WL_CONNECTED && millis() - lastJoinTry >= 20000UL) {
       lastJoinTry = millis();
       Serial.println("Wi-Fi: nouvelle tentative de connexion...");
-      WiFi.disconnect(false, false);            // coupe la station seulement, le point d'acces reste actif
-      WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+      WifiConfig::connect();
     }
 
-    if (wifiStatus == WL_CONNECTED) {
+    if (wifiStatus == WL_CONNECTED && mqttConfigurationIsComplete()) {
       if (mqtt.connected()) {
         mqtt.loop();
       } else {
@@ -206,6 +208,8 @@ void loop() {
         }
       }
     }
+  } else {
+    hadWifiConfiguration = false;
   }
 
   Core::wdtFeed();
