@@ -23,9 +23,9 @@ export default function Card({
     >
       {hasHeader && (
         <header className={cx('flex flex-wrap items-start justify-between gap-3', padding === 'none' ? 'p-4 sm:p-5 pb-0 sm:pb-0' : cx(pad, 'pb-0 sm:pb-0'))}>
-          <div className="flex min-w-0 items-start gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             {Icon && (
-              <span className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-control bg-surface-muted text-ink-soft">
+              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-control bg-brand-soft/70 text-brand-strong">
                 <Icon className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
               </span>
             )}

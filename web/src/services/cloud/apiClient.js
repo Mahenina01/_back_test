@@ -296,6 +296,7 @@ export const apiClient = {
   getLiveStatus: async (id) => normalizeLive(await request(`/incubators/${id}/telemetry/live`)),
   getIncubatorMesures: async (id, period = "24h") =>
     (await request(`/incubators/${id}/telemetry/history?period=${normalizeHistoryPeriod(period)}`)).map(normalizeReading),
+  getIncubatorTrend: (id) => request(`/incubators/${id}/telemetry/trend`),
   exportHistory: (id, period = "24h") => request(`/incubators/${id}/telemetry/history/export?period=${normalizeHistoryPeriod(period)}`),
 
   getCycle: async (id) => {

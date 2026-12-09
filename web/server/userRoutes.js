@@ -478,7 +478,7 @@ async function incubatorRoutes(ctx) {
     }
   }
 
-  const telemetryMatch = sub.match(/^\/telemetry\/(live|history|history\/export|tilt|hatch)$/);
+  const telemetryMatch = sub.match(/^\/telemetry\/(live|history|history\/export|trend|tilt|hatch)$/);
   if (telemetryMatch) {
     const action = telemetryMatch[1];
     if (action === 'live' && method === 'GET') {
@@ -506,6 +506,32 @@ async function incubatorRoutes(ctx) {
           ? new Date(new Date(timestamp).getTime() + nextTurnSeconds * 1000).toISOString()
           : null,
       }];
+    }
+    // Tendance des 12 dernières heures pour les petites courbes du tableau de
+    // bord : moyennes par tranche de 15 min (48 points au plus), mesures
+    // valides uniquement (sonde sans défaut).
+    if (action === 'trend' && method === 'GET') {
+      const result = await db.query(
+        `SELECT to_timestamp(floor(extract(epoch FROM recorded_at) / 900) * 900) AS bucket,
+                avg(CASE WHEN jsonb_typeof(payload->'temperature') = 'number'
+                         THEN (payload->>'temperature')::float END) AS temperature,
+                avg(CASE WHEN jsonb_typeof(payload->'humidity') = 'number'
+                         THEN (payload->>'humidity')::float
+                         WHEN jsonb_typeof(payload->'humidite') = 'number'
+                         THEN (payload->>'humidite')::float END) AS humidity
+           FROM telemetry_readings
+          WHERE incubator_id = $1 AND recorded_at >= NOW() - INTERVAL '12 hours'
+            AND payload->>'sensor_fault' = 'false'
+          GROUP BY bucket
+          ORDER BY bucket`,
+        [incubatorId],
+      );
+      const round = (value) => (value === null || value === undefined ? null : Math.round(Number(value) * 10) / 10);
+      return [200, result.rows.map((row) => ({
+        timestamp: row.bucket,
+        temperature: round(row.temperature),
+        humidity: round(row.humidity),
+      }))];
     }
     if ((action === 'history' || action === 'history/export') && method === 'GET') {
       const period = searchParams.get('period') || '24h';

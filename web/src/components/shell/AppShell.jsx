@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-import { ChevronsLeft, ChevronsRight, Menu, X } from 'lucide-react';
+import { ChevronsLeft, ChevronsRight, Home, Menu, X } from 'lucide-react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 
 import { cx } from '../../lib/format';
@@ -27,13 +27,13 @@ function NavItem({ item, collapsed, onNavigate }) {
       className={({ isActive }) => cx(
         'group relative flex items-center gap-3 rounded-control px-3 py-2 text-body transition-colors',
         collapsed && 'justify-center px-0',
-        isActive ? 'bg-brand-soft font-medium text-ink' : 'text-ink-soft hover:bg-surface-muted hover:text-ink',
+        isActive ? 'bg-brand-soft/70 font-medium text-brand-ink' : 'text-ink-soft hover:bg-surface-muted hover:text-ink',
       )}
     >
       {({ isActive }) => (
         <>
-          {isActive && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-brand-strong" aria-hidden="true" />}
-          <item.icon className={cx('h-[18px] w-[18px] flex-shrink-0', isActive ? 'text-brand-ink' : '')} strokeWidth={1.8} aria-hidden="true" />
+          {isActive && <span className="absolute inset-y-1 left-0 w-[3px] rounded-full bg-brand-strong" aria-hidden="true" />}
+          <item.icon className={cx('h-[18px] w-[18px] flex-shrink-0', isActive ? 'text-brand-strong' : '')} strokeWidth={1.8} aria-hidden="true" />
           {!collapsed && <span className="truncate">{item.label}</span>}
           {!collapsed && item.badge ? (
             <span className="num ml-auto rounded-full bg-crit px-1.5 text-[11px] font-medium leading-5 text-ink-inverse">{item.badge}</span>
@@ -45,18 +45,18 @@ function NavItem({ item, collapsed, onNavigate }) {
   );
 }
 
-function SidebarContent({ navGroups, collapsed, onNavigate, subtitle, sidebarTop, sidebarBottom }) {
+function SidebarContent({ navGroups, collapsed, onNavigate, subtitle, sidebarTop, sidebarBottom, onToggleCollapse }) {
   return (
     <div className="flex h-full flex-col">
-      <div className={cx('flex h-16 items-center border-b border-line', collapsed ? 'justify-center px-2' : 'px-4')}>
+      <div className={cx('flex h-16 flex-shrink-0 items-center border-b border-line', collapsed ? 'justify-center px-2' : 'px-4')}>
         <Brand subtitle={subtitle} collapsed={collapsed} />
       </div>
       {sidebarTop && !collapsed && <div className="px-3 pt-3">{sidebarTop}</div>}
-      <nav aria-label="Navigation principale" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+      <nav aria-label="Navigation principale" className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
         {navGroups.map((group) => (
           <div key={group.label}>
             {!collapsed ? (
-              <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-faint">{group.label}</p>
+              <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">{group.label}</p>
             ) : <div className="mx-3 mb-2 border-t border-line" aria-hidden="true" />}
             <div className="space-y-0.5">
               {group.items.map((item) => <NavItem key={item.path} item={item} collapsed={collapsed} onNavigate={onNavigate} />)}
@@ -65,6 +65,19 @@ function SidebarContent({ navGroups, collapsed, onNavigate, subtitle, sidebarTop
         ))}
       </nav>
       {sidebarBottom && <div className="border-t border-line p-3">{sidebarBottom({ collapsed })}</div>}
+      {onToggleCollapse && (
+        <div className="flex flex-shrink-0 justify-center border-t border-line p-2">
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? 'Déplier le menu' : 'Replier le menu'}
+            title={collapsed ? 'Déplier le menu' : 'Replier le menu'}
+            className="flex h-8 w-8 items-center justify-center rounded-control text-ink-soft hover:bg-surface-muted hover:text-ink"
+          >
+            {collapsed ? <ChevronsRight className="h-4 w-4" /> : <ChevronsLeft className="h-4 w-4" />}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -94,15 +107,14 @@ export default function AppShell({
 
       {/* Sidebar ordinateur (rétractable) */}
       <aside className={cx('fixed inset-y-0 left-0 z-40 hidden border-r border-line bg-surface transition-[width] duration-200 lg:block', collapsed ? 'w-sidebar-collapsed' : 'w-sidebar')}>
-        <SidebarContent navGroups={navGroups} collapsed={collapsed} subtitle={subtitle} sidebarTop={sidebarTop} sidebarBottom={sidebarBottom} />
-        <button
-          type="button"
-          onClick={() => setCollapsed((value) => !value)}
-          aria-label={collapsed ? 'Déplier le menu' : 'Replier le menu'}
-          className="absolute -right-3 top-[4.5rem] flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface text-ink-soft shadow-card hover:text-ink"
-        >
-          {collapsed ? <ChevronsRight className="h-3.5 w-3.5" /> : <ChevronsLeft className="h-3.5 w-3.5" />}
-        </button>
+        <SidebarContent
+          navGroups={navGroups}
+          collapsed={collapsed}
+          subtitle={subtitle}
+          sidebarTop={sidebarTop}
+          sidebarBottom={sidebarBottom}
+          onToggleCollapse={() => setCollapsed((value) => !value)}
+        />
       </aside>
 
       {/* Tiroir mobile / tablette */}
@@ -127,11 +139,17 @@ export default function AppShell({
             </button>
             <div className="min-w-0 flex-1">
               {current && (
-                <nav aria-label="Fil d'Ariane" className="hidden text-caption text-ink-soft sm:block">
-                  <ol className="flex items-center gap-1.5">
-                    <li>{current.group.label}</li>
-                    <li aria-hidden="true">/</li>
-                    <li aria-current="page" className="truncate font-medium text-ink">{current.item.label}</li>
+                <nav aria-label="Fil d'Ariane" className="hidden text-body text-ink-soft sm:block">
+                  <ol className="flex min-w-0 items-center gap-2">
+                    <li className="flex items-center gap-1.5">
+                      <Home className="h-4 w-4 flex-shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                      {current.group.label}
+                    </li>
+                    <li aria-hidden="true" className="text-ink-faint">/</li>
+                    <li aria-current="page" className="flex min-w-0 items-center gap-1.5 font-medium text-ink">
+                      <current.item.icon className="h-4 w-4 flex-shrink-0 text-ink-soft" strokeWidth={1.8} aria-hidden="true" />
+                      <span className="truncate">{current.item.label}</span>
+                    </li>
                   </ol>
                 </nav>
               )}
@@ -145,7 +163,7 @@ export default function AppShell({
 
         {banner}
 
-        <main id="contenu" className="mx-auto w-full max-w-[1400px] flex-1 px-3 pb-24 pt-5 sm:px-6 sm:pt-6 lg:px-8 lg:pb-10">
+        <main id="contenu" className="mx-auto w-full max-w-[1240px] flex-1 px-3 pb-24 pt-5 sm:px-6 sm:pt-8 lg:px-10 lg:pb-10">
           {children ?? <Outlet />}
         </main>
       </div>

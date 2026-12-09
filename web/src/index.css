@@ -50,7 +50,7 @@
 
 @layer components {
   /* Valeurs numériques : chiffres tabulaires, lisibles. */
-  .num { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  .num { font-variant-numeric: tabular-nums; }
 
   .card { @apply bg-surface border border-line rounded-card shadow-card p-5; }
 

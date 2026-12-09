@@ -12,6 +12,7 @@ import Spinner from '../ui/Spinner';
 import { AlertsProvider, useAlerts } from './AlertsContext';
 import IncubatorSwitcher from './IncubatorSwitcher';
 import NotificationsMenu from './NotificationsMenu';
+import TopbarSearch from './TopbarSearch';
 import UserMenu from './UserMenu';
 
 const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'true';
@@ -55,20 +56,25 @@ function Shell() {
   const { pathname } = useLocation();
   const showContext = CONTEXT_PAGES.some((path) => pathname.startsWith(path));
   const online = incubators.filter((incubator) => incubator.link === 'online').length;
+  const navGroups = buildNav(active.length);
   return (
     <AppShell
-      navGroups={buildNav(active.length)}
+      navGroups={navGroups}
       subtitle="Plateforme en ligne"
       topbarContext={showContext ? <IncubatorSwitcher /> : null}
       topbarActions={(
         <>
           {incubators.length > 0 && (
-            <span className="mr-1 hidden items-center gap-1.5 text-caption text-ink-soft md:inline-flex" title="Couveuses dont les données arrivent en temps réel">
+            <span
+              className={`mr-2 hidden items-center gap-1.5 text-caption font-medium md:inline-flex ${online === incubators.length ? 'text-ok' : online ? 'text-warn' : 'text-crit'}`}
+              title="Couveuses dont les données arrivent en temps réel"
+            >
               <span className={`status-dot ${online === incubators.length ? 'bg-ok' : online ? 'bg-warn' : 'bg-crit'}`} />
               <span className="num">{online}/{incubators.length}</span> en ligne
             </span>
           )}
           <NotificationsMenu />
+          <TopbarSearch navGroups={navGroups} />
           <UserMenu />
         </>
       )}

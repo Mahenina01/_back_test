@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react';
 import { cx } from '../../lib/format';
 
 const VARIANTS = {
-  primary: 'bg-primary text-ink-inverse hover:bg-primary-hover shadow-card',
+  primary: 'bg-primary text-ink-inverse hover:bg-primary-hover shadow-card ring-1 ring-inset ring-brand/70',
   secondary: 'border border-line-strong bg-surface text-ink hover:bg-surface-muted',
   ghost: 'text-ink-soft hover:bg-surface-muted hover:text-ink',
   danger: 'bg-crit text-ink-inverse hover:brightness-95',

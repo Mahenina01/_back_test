@@ -27,7 +27,7 @@ export default function UserMenu() {
       trigger={({ toggle, props }) => (
         <button type="button" onClick={toggle} {...props} className="flex items-center gap-2 rounded-full p-0.5 hover:bg-surface-muted sm:rounded-control sm:py-1 sm:pl-1 sm:pr-2">
           <Avatar name={user?.name} />
-          <span className="hidden max-w-[9rem] truncate text-body font-medium text-ink md:block">{user?.name}</span>
+          <span className="hidden max-w-[9rem] truncate text-body font-semibold text-ink md:block">{user?.name}</span>
         </button>
       )}
     >

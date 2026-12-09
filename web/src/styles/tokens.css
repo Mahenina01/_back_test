@@ -1,26 +1,26 @@
 /*
  * Charte graphique Smart Incubator : source unique des couleurs.
- * Thème « canard » : jaune canard #FFD60A, orange bec #FF9F1C, jaune poussin
- * #FFE766, crème canard #FFF1A8, fond de page #FFFBEB, texte sur badge #684F00,
- * brun texte #282118 ; états vert / orange / rouge existants, IBM Plex.
+ * Fond neutre gris clair, cartes blanches, bordures grises ; accents « canard » :
+ * jaune canard #FFD60A, orange bec #FF9F1C, jaune poussin #FFE766,
+ * crème canard #FFF1A8, texte sur badge #684F00 ; états vert / orange / rouge.
  * Valeurs au format « R G B » pour permettre l'opacité Tailwind (bg-ok/10).
  */
 :root {
   /* Fonds et surfaces */
-  --canvas: 255 251 235;          /* fond de page (#FFFBEB) */
+  --canvas: 249 249 250;          /* fond de page gris très clair (#F9F9FA) */
   --surface: 255 255 255;         /* cartes, panneaux */
-  --surface-muted: 255 247 214;   /* #FFF7D6 zones secondaires, survols */
-  --surface-sunken: 252 240 196;  /* #FCF0C4 pistes de jauges, champs désactivés */
+  --surface-muted: 244 244 246;   /* #F4F4F6 zones secondaires, survols */
+  --surface-sunken: 236 236 240;  /* #ECECF0 pistes de jauges, champs désactivés */
 
   /* Textes */
-  --ink: 40 33 24;                /* #282118 brun texte */
-  --ink-soft: 111 98 85;          /* #6F6255 texte secondaire (5,6:1 sur blanc) */
-  --ink-faint: 132 120 107;       /* informations tertiaires (4,5:1 sur blanc) */
+  --ink: 28 28 32;                /* #1C1C20 texte principal */
+  --ink-soft: 95 98 108;          /* #5F626C texte secondaire (6:1 sur blanc) */
+  --ink-faint: 118 121 131;       /* informations tertiaires (4,5:1 sur blanc) */
   --ink-inverse: 255 255 255;
 
   /* Bordures */
-  --line: 245 232 178;            /* #F5E8B2 */
-  --line-strong: 226 207 130;     /* #E2CF82 */
+  --line: 231 232 236;            /* #E7E8EC */
+  --line-strong: 212 214 221;     /* #D4D6DD */
 
   /* Identité : canard */
   --brand: 255 214 10;            /* #FFD60A jaune canard */
@@ -30,25 +30,25 @@
   --brand-ink: 104 79 0;          /* #684F00 texte sur badge / sur jaune */
 
   /* Actions principales : encre */
-  --primary: 40 33 24;            /* #282118 */
-  --primary-hover: 70 58 42;
+  --primary: 34 34 38;            /* #222226 bouton principal sombre */
+  --primary-hover: 58 58 64;
 
   /* Couleur secondaire : informations, humidité */
   --info: 47 93 124;              /* #2F5D7C */
   --info-soft: 230 239 245;
 
   /* États */
-  --ok: 57 112 74;                /* #39704A fonctionnement normal */
-  --ok-soft: 234 244 232;
+  --ok: 22 128 84;                /* #168054 fonctionnement normal (4,9:1) */
+  --ok-soft: 228 246 237;
   --warn: 178 94 18;              /* #B25E12 avertissement (4,6:1) */
   --warn-soft: 255 240 216;
   --crit: 179 58 46;              /* #B33A2E danger */
   --crit-soft: 246 231 228;
   --idle: 125 115 104;            /* équipement inactif / inconnu */
-  --idle-soft: 241 238 233;
+  --idle-soft: 241 241 244;
 
   /* Graphiques */
-  --chart-temp: 194 87 26;        /* température */
-  --chart-hum: 47 93 124;         /* humidité */
-  --chart-target: 163 151 136;    /* consignes */
+  --chart-temp: 230 167 0;        /* température (jaune doré) */
+  --chart-hum: 22 160 103;        /* humidité (vert) */
+  --chart-target: 160 163 172;    /* consignes */
 }

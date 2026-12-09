@@ -1,24 +1,62 @@
 import React from 'react';
 
-import { AlertTriangle, ChevronRight, Clock, Droplets, Thermometer } from 'lucide-react';
+import {
+  AlertTriangle, ChevronRight, Clock, Droplets, Thermometer, TrendingDown, TrendingUp,
+} from 'lucide-react';
 
 import {
   cx, displayNumber, formatNumber, formatRelative, isNum,
 } from '../../lib/format';
+import Sparkline, { Ring } from '../charts/Sparkline';
 import Badge from '../ui/Badge';
 import ConnectionBadge from '../ui/ConnectionBadge';
 
-function Reading({ icon: Icon, label, value, unit, target, stale }) {
+// Sens de variation sur la dernière heure (4 tranches de 15 min), et s'il
+// rapproche la mesure de la consigne (vert) ou l'en éloigne (orange).
+function trendOf(series, value, target, threshold) {
+  const clean = series.filter(isNum);
+  if (!isNum(value) || clean.length < 5) return null;
+  const before = clean[clean.length - 5];
+  const delta = value - before;
+  if (Math.abs(delta) < threshold) return null;
+  const towardTarget = isNum(target) ? Math.abs(value - target) < Math.abs(before - target) : true;
+  return { up: delta > 0, good: towardTarget };
+}
+
+function MetricPanel({
+  icon: Icon, label, value, unit, target, stale, series, color, digits, threshold,
+}) {
+  const shown = isNum(value) && !stale;
+  const trend = shown ? trendOf(series, value, target, threshold) : null;
+  const TrendIcon = trend?.up ? TrendingUp : TrendingDown;
+  const ratio = shown && isNum(target) && target > 0 ? value / target : null;
   return (
-    <div className="min-w-0">
-      <p className="flex items-center gap-1.5 text-caption text-ink-soft">
-        <Icon className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" /> {label}
-      </p>
-      <p className={cx('num mt-1 text-[1.625rem] font-medium leading-8 tracking-tight', stale || !isNum(value) ? 'text-ink-faint' : 'text-ink')}>
-        {isNum(value) ? formatNumber(value, unit === '%' ? 0 : 1) : '—'}
-        {isNum(value) && <span className="ml-0.5 text-body font-normal text-ink-soft">{unit}</span>}
-      </p>
-      <p className="text-caption text-ink-soft">{isNum(target) ? `Consigne ${formatNumber(target, unit === '%' ? 0 : 1)} ${unit}` : ' '}</p>
+    <div className="flex min-w-0 flex-col rounded-card border border-line p-3.5 sm:p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 text-body text-ink-soft">
+            <Icon className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" /> {label}
+          </p>
+          <p className={cx('num mt-1.5 flex items-baseline gap-1 text-[1.5rem] font-semibold leading-8 tracking-tight sm:text-[1.75rem]', shown ? 'text-ink' : 'text-ink-faint')}>
+            {isNum(value) ? formatNumber(value, digits) : '—'}
+            {isNum(value) && <span className="text-lead font-normal text-ink-soft">{unit}</span>}
+            {trend && (
+              <TrendIcon
+                className={cx('ml-1 h-4 w-4 self-center', trend.good ? 'text-ok' : 'text-crit')}
+                strokeWidth={2}
+                aria-label={trend.up ? 'en hausse' : 'en baisse'}
+              />
+            )}
+          </p>
+          <p className="mt-0.5 text-caption text-ink-soft">
+            {isNum(target) ? `Consigne ${formatNumber(target, digits)} ${unit}` : 'Aucune consigne reçue'}
+          </p>
+        </div>
+        {ratio !== null && (
+          <span className="hidden sm:block"><Ring ratio={ratio} color={color} size={44} stroke={5} label={`${Math.round(ratio * 100)} % de la consigne`} /></span>
+        )}
+      </div>
+      {series.filter(isNum).length > 1 && <Sparkline values={series} color={color} height={40} className="mt-3 w-full" />}
     </div>
   );
 }
@@ -30,7 +68,8 @@ export function RoleBadge({ role, size = 'sm' }) {
 }
 
 // Carte de synthèse d'une couveuse : uniquement des données réellement reçues.
-export default function IncubatorCard({ incubator, onOpen }) {
+// `trend` : points moyennés des dernières heures ({ temperature, humidity }).
+export default function IncubatorCard({ incubator, onOpen, trend = [] }) {
   const { latest, cycle } = incubator;
   const stale = !['online', 'local_ok'].includes(incubator.link);
   const alarms = incubator.active_alarms || 0;
@@ -42,8 +81,8 @@ export default function IncubatorCard({ incubator, onOpen }) {
       <button type="button" onClick={onOpen} className="flex flex-1 flex-col p-4 text-left sm:p-5" aria-label={`Superviser ${incubator.nom}`}>
         <div className="flex w-full items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="truncate text-title text-ink">{incubator.nom}</h3>
-            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-caption text-ink-soft">
+            <h3 className="truncate text-title font-semibold uppercase tracking-wide text-ink">{incubator.nom}</h3>
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-caption text-ink-soft">
               <RoleBadge role={incubator.device_role} />
               <span className="num">{incubator.device_role ? `N° ${displayNumber(incubator.hardware_id, incubator.id)}` : 'Aucune couveuse reliée'}</span>
             </p>
@@ -51,32 +90,54 @@ export default function IncubatorCard({ incubator, onOpen }) {
           <ConnectionBadge link={incubator.link} size="sm" />
         </div>
 
-        <div className="mt-4 grid w-full grid-cols-2 gap-4">
-          <Reading icon={Thermometer} label="Température" value={latest?.temperature} unit="°C" target={latest?.target_temperature} stale={stale} />
-          <Reading icon={Droplets} label="Humidité" value={latest?.humidity} unit="%" target={latest?.target_humidity} stale={stale} />
+        <div className="mt-4 grid w-full grid-cols-2 gap-2.5 sm:gap-4">
+          <MetricPanel
+            icon={Thermometer}
+            label="Température"
+            value={latest?.temperature}
+            unit="°C"
+            target={latest?.target_temperature}
+            stale={stale}
+            series={trend.map((point) => point.temperature)}
+            color="chart-temp"
+            digits={1}
+            threshold={0.1}
+          />
+          <MetricPanel
+            icon={Droplets}
+            label="Humidité"
+            value={latest?.humidity}
+            unit="%"
+            target={latest?.target_humidity}
+            stale={stale}
+            series={trend.map((point) => point.humidity)}
+            color="chart-hum"
+            digits={0}
+            threshold={1}
+          />
         </div>
 
         {latest?.sensor_fault && (
           <p className="mt-3 flex items-center gap-1.5 text-caption font-medium text-crit"><AlertTriangle className="h-3.5 w-3.5" /> Sonde en défaut</p>
         )}
 
-        <div className="mt-4 w-full">
+        <div className="mt-4 flex w-full items-center justify-between gap-3 text-body">
           {cycle ? (
             <>
-              <div className="flex items-center justify-between text-caption">
-                <span className="truncate text-ink">{cycle.species || 'Incubation'} · jour <span className="num">{cycle.current_day}</span></span>
-                {progress !== null && <span className="num text-ink-soft">{Math.round(progress)} %</span>}
-              </div>
+              <span className="truncate text-ink">{cycle.species || 'Incubation'} • Jour <span className="num">{cycle.current_day}</span></span>
               {progress !== null && (
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100} aria-label="Progression de l'incubation">
-                  <div className="h-full rounded-full bg-brand-strong" style={{ width: `${progress}%` }} />
-                </div>
+                <span className="flex flex-shrink-0 items-center gap-2 text-caption text-ink-soft">
+                  <span className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-sunken" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100} aria-label="Progression de l'incubation">
+                    <span className="block h-full rounded-full bg-brand-strong" style={{ width: `${progress}%` }} />
+                  </span>
+                  <span className="num">{Math.round(progress)} %</span>
+                </span>
               )}
             </>
-          ) : <p className="text-caption text-ink-soft">Aucune incubation en cours</p>}
+          ) : <span className="text-ink-soft">Aucune incubation en cours</span>}
         </div>
       </button>
-      <footer className="flex items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-caption text-ink-soft sm:px-5">
+      <footer className="mx-4 flex items-center justify-between gap-2 border-t border-line py-3 text-caption text-ink-soft sm:mx-5">
         <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
           <Clock className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
           {latest?.recorded_at ? `Dernière mesure ${formatRelative(latest.recorded_at)}` : 'Aucune mesure reçue'}

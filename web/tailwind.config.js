@@ -31,13 +31,13 @@ export default {
         lead: ['0.9375rem', { lineHeight: '1.5rem' }],
         title: ['1.0625rem', { lineHeight: '1.5rem', fontWeight: '600' }],
         heading: ['1.5rem', { lineHeight: '2rem', fontWeight: '600', letterSpacing: '-0.01em' }],
-        metric: ['2rem', { lineHeight: '2.25rem', fontWeight: '500', letterSpacing: '-0.02em' }],
+        metric: ['2rem', { lineHeight: '2.25rem', fontWeight: '600', letterSpacing: '-0.02em' }],
         'metric-lg': ['2.75rem', { lineHeight: '3rem', fontWeight: '500', letterSpacing: '-0.03em' }],
       },
       borderRadius: { card: '12px', control: '8px' },
       boxShadow: {
-        card: '0 1px 2px rgb(43 33 24 / 0.04)',
-        pop: '0 12px 32px -8px rgb(43 33 24 / 0.18), 0 2px 6px rgb(43 33 24 / 0.06)',
+        card: '0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.03)',
+        pop: '0 12px 32px -8px rgb(16 24 40 / 0.18), 0 2px 6px rgb(16 24 40 / 0.06)',
       },
       spacing: { sidebar: '15.5rem', 'sidebar-collapsed': '4.5rem' },
       keyframes: {

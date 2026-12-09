@@ -18,17 +18,23 @@ import { apiClient } from '../../services/cloud/apiClient';
 import { eventMessage, eventTypeLabel } from '../../lib/activity';
 
 function Kpi({ label, value, icon: Icon, tone = 'idle', hint, to }) {
-  const tones = { ok: 'text-ok bg-ok-soft', warn: 'text-warn bg-warn-soft', crit: 'text-crit bg-crit-soft', idle: 'text-ink-soft bg-surface-muted' };
+  const tones = {
+    brand: 'text-brand-strong bg-brand-soft/70',
+    ok: 'text-ok bg-ok-soft',
+    warn: 'text-warn bg-warn-soft',
+    crit: 'text-crit bg-crit-soft',
+    idle: 'text-ink-soft bg-surface-muted',
+  };
   const content = (
     <>
       <div className="flex items-center justify-between">
-        <p className="text-body font-medium text-ink-soft">{label}</p>
-        <span className={cx('flex h-8 w-8 items-center justify-center rounded-control', tones[tone])}>
-          <Icon className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" />
+        <p className="text-body font-medium text-ink">{label}</p>
+        <span className={cx('flex h-9 w-9 items-center justify-center rounded-control', tones[tone])}>
+          <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
         </span>
       </div>
-      <p className="num mt-2 text-metric text-ink">{value}</p>
-      <p className="mt-0.5 truncate text-caption text-ink-soft">{hint}</p>
+      <p className="num mt-3 text-metric text-ink">{value}</p>
+      <p className="mt-1 truncate text-caption text-ink-soft">{hint}</p>
     </>
   );
   const className = 'block rounded-card border border-line bg-surface p-4 shadow-card sm:p-5';
@@ -67,6 +73,8 @@ export default function Dashboard() {
   const { active: activeAlarms, loaded: alarmsLoaded } = useAlerts();
   const navigate = useNavigate();
   const [events, setEvents] = useState(null);
+  const [trends, setTrends] = useState({});
+  const ids = incubators.map((incubator) => incubator.id).join(',');
 
   useEffect(() => {
     let alive = true;
@@ -77,6 +85,20 @@ export default function Dashboard() {
     const timer = setInterval(load, 60000);
     return () => { alive = false; clearInterval(timer); };
   }, []);
+
+  // Petites courbes des cartes : tendance des dernières heures, rafraîchie toutes les 5 min.
+  useEffect(() => {
+    if (!ids) return undefined;
+    let alive = true;
+    const load = () => ids.split(',').forEach((id) => {
+      apiClient.getIncubatorTrend(id)
+        .then((points) => { if (alive) setTrends((current) => ({ ...current, [id]: points })); })
+        .catch(() => {});
+    });
+    load();
+    const timer = setInterval(load, 300000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [ids]);
 
   const total = incubators.length;
   const online = incubators.filter((incubator) => incubator.link === 'online').length;
@@ -100,10 +122,10 @@ export default function Dashboard() {
       ) : !total ? <Onboarding /> : (
         <>
           <section aria-label="Indicateurs clés" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            <Kpi label="Couveuses" value={total} icon={Egg} hint={running ? `${running} incubation${running > 1 ? 's' : ''} en cours` : 'Aucune incubation en cours'} to="/couveuses" />
+            <Kpi label="Couveuses" value={total} icon={Egg} tone="brand" hint={running ? `${running} incubation${running > 1 ? 's' : ''} en cours` : 'Aucune incubation en cours'} to="/couveuses" />
             <Kpi label="En ligne" value={online} icon={CheckCircle2} tone={online === total ? 'ok' : online ? 'warn' : 'crit'} hint={online === total ? 'Toutes les données arrivent' : `${total - online} sans données temps réel`} />
-            <Kpi label="Hors ligne" value={disconnected.length} icon={WifiOff} tone={disconnected.length ? 'crit' : 'ok'} hint={disconnected.length ? disconnected.map((incubator) => incubator.nom).join(', ') : withoutModule ? `${withoutModule} sans module associé` : 'Aucune coupure'} to={disconnected.length ? '/equipements' : undefined} />
-            <Kpi label="Alertes actives" value={alarmsLoaded ? activeAlarms.length : '…'} icon={Bell} tone={activeAlarms.length ? 'crit' : 'ok'} hint={activeAlarms.length ? 'À traiter' : 'Tout est normal'} to="/alertes" />
+            <Kpi label="Hors ligne" value={disconnected.length} icon={WifiOff} tone={disconnected.length ? 'crit' : 'idle'} hint={disconnected.length ? disconnected.map((incubator) => incubator.nom).join(', ') : withoutModule ? `${withoutModule} sans module associé` : 'Aucune coupure'} to={disconnected.length ? '/equipements' : undefined} />
+            <Kpi label="Alertes actives" value={alarmsLoaded ? activeAlarms.length : '…'} icon={Bell} tone={activeAlarms.length ? 'crit' : 'idle'} hint={activeAlarms.length ? 'À traiter' : 'Tout est normal'} to="/alertes" />
           </section>
 
           {disconnected.length > 0 && (
@@ -122,15 +144,20 @@ export default function Dashboard() {
                 <h2 id="fleet-title" className="text-title text-ink">Mes couveuses</h2>
                 <Link to="/couveuses" className="text-body font-medium text-ink-soft hover:text-ink">Tout gérer</Link>
               </div>
-              <div className="grid gap-4 md:grid-cols-2">
-                {incubators.map((incubator) => <IncubatorCard key={incubator.id} incubator={incubator} onOpen={() => open(incubator)} />)}
+              <div className="grid gap-4 2xl:grid-cols-2">
+                {incubators.map((incubator) => (
+                  <IncubatorCard key={incubator.id} incubator={incubator} trend={trends[incubator.id]} onOpen={() => open(incubator)} />
+                ))}
               </div>
             </section>
 
             <aside className="space-y-6">
               <Card title="Alertes actives" icon={AlertTriangle} padding="none" actions={<Link to="/alertes" className="text-caption font-medium text-ink-soft hover:text-ink">Tout voir</Link>}>
                 {activeAlarms.length === 0 ? (
-                  <p className="flex items-center gap-2 px-4 py-4 text-body text-ink-soft sm:px-5"><CheckCircle2 className="h-4 w-4 text-ok" /> Aucune alerte active.</p>
+                  <div className="px-4 pb-4 pt-3 sm:px-5 sm:pb-5">
+                    <p className="text-body text-ink-soft">Aucune alerte active.</p>
+                    <Badge tone="ok" className="mt-2">Tout fonctionne normalement</Badge>
+                  </div>
                 ) : (
                   <ul className="divide-y divide-line">
                     {activeAlarms.slice(0, 5).map((alarm) => (
@@ -152,12 +179,14 @@ export default function Dashboard() {
                 ) : events.length === 0 ? (
                   <p className="px-4 py-4 text-body text-ink-soft sm:px-5">Aucune activité enregistrée.</p>
                 ) : (
-                  <ol className="divide-y divide-line">
-                    {events.slice(0, 8).map((event) => (
-                      <li key={event.id} className="px-4 py-2.5 sm:px-5">
-                        <p className="text-body text-ink">{eventMessage(event)}</p>
+                  <ol className="px-4 pb-4 pt-3 sm:px-5 sm:pb-5">
+                    {events.slice(0, 8).map((event, index, list) => (
+                      <li key={event.id} className="relative pb-4 pl-5 last:pb-0">
+                        {index < list.length - 1 && <span className="absolute bottom-0 left-[4px] top-3 w-px bg-line" aria-hidden="true" />}
+                        <span className="absolute left-0 top-[7px] h-[9px] w-[9px] rounded-full border-2 border-surface bg-line-strong ring-1 ring-line-strong" aria-hidden="true" />
+                        <p className="text-body font-medium text-ink">{eventMessage(event)}</p>
                         <p className="mt-0.5 text-caption text-ink-soft">
-                          {eventTypeLabel(event.type)} · {event.incubator_name} · {formatRelative(event.timestamp)}
+                          {eventTypeLabel(event.type)} • {event.incubator_name} • {formatRelative(event.timestamp)}
                         </p>
                       </li>
                     ))}

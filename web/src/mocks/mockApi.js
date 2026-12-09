@@ -385,15 +385,55 @@ export async function getMockResponse(path, options = {}) {
   }
 
   if (path === "/incubators") {
-    return INCUBATORS.map(inc => ({
-      id: inc.id,
-      nom: inc.nom,
-      espece_active: inc.espece_active,
-      active: inc.active,
-      statut: inc.statut,
-      date_debut_incubation: inc.date_debut_incubation,
-      date_fin_incubation: inc.date_fin_incubation,
+    // Même forme que la liste du serveur (server/userRoutes.js).
+    return INCUBATORS.map((inc, index) => {
+      const status = getUpdatedStatusForIncubator(inc.id) || inc;
+      const start = inc.date_debut_incubation ? new Date(inc.date_debut_incubation) : null;
+      return {
+        id: inc.id,
+        nom: inc.nom,
+        status: "online",
+        link: "online",
+        hardware_id: `ESP32-24DCC3${(0xC1B2A8 + index * 0x111).toString(16).toUpperCase()}`,
+        device_role: index === 0 ? "master" : "slave",
+        latest: {
+          recorded_at: new Date(Date.now() - 5000).toISOString(),
+          temperature: status.temperature,
+          humidity: status.humidite,
+          target_temperature: inc.consigne_temperature ?? 37.5,
+          target_humidity: inc.consigne_humidite_min ?? 55,
+          sensor_fault: false,
+        },
+        active_alarms: 0,
+        cycle: start ? {
+          start_date: start.toISOString(),
+          end_date: new Date(start.getTime() + (inc.duree_jours || 21) * 86400000).toISOString(),
+          species: inc.espece_active,
+          current_day: calculerJourActuel(inc.date_debut_incubation),
+        } : null,
+      };
+    });
+  }
+
+  const trendMatch = path.match(/^\/incubators\/(\d+)\/telemetry\/trend$/);
+  if (trendMatch) {
+    const inc = INCUBATORS.find((item) => item.id === Number(trendMatch[1]));
+    if (!inc) throw new Error("Couveuse non trouvée");
+    const now = Date.now();
+    return Array.from({ length: 48 }, (_, i) => ({
+      timestamp: new Date(now - (47 - i) * 900000).toISOString(),
+      temperature: Math.round(((inc.temperature || 37.5) + Math.sin(i / 6) * 0.25 + (i / 48) * 0.2) * 10) / 10,
+      humidity: Math.round(((inc.humidite || 58) + Math.sin(i / 5 + 1) * 1.5) * 10) / 10,
     }));
+  }
+
+  if (path === "/events") {
+    const now = Date.now();
+    return [
+      { id: 1, type: "cycle", message: "Cycle démarré : Poule", incubator_name: INCUBATORS[0]?.nom, timestamp: new Date(now - 9 * 60000).toISOString() },
+      { id: 2, type: "commande", message: "Retournement des œufs lancé", incubator_name: INCUBATORS[0]?.nom, timestamp: new Date(now - 2 * 3600000).toISOString() },
+      { id: 3, type: "commande", message: "Voyant de la couveuse allumé", incubator_name: INCUBATORS[1]?.nom, timestamp: new Date(now - 3 * 3600000).toISOString() },
+    ];
   }
 
   const incubatorMatch = path.match(/^\/incubators\/(\d+)$/);
