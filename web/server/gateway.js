@@ -510,7 +510,7 @@ export async function gatewaySync(req, body, { beforeRegister } = {}) {
       }
       master.hardware_id = gateway.hardwareId;
       if (master.incubator_id) {
-        await logEvent(db, master.incubator_id, 'module', 'MASTER connecté au Cloud', 'MASTER');
+        await logEvent(db, master.incubator_id, 'module', 'MASTER connecté à votre espace en ligne', 'MASTER');
       }
     }
     if (master.role !== 'master') {
@@ -548,7 +548,7 @@ export async function gatewaySync(req, body, { beforeRegister } = {}) {
       const incubators = [...byHw.values()].map((device) => device.incubator_id).filter(Boolean);
       if (incubators[0]) {
         await logEvent(db, incubators[0], 'securite',
-          `Module(s) refusé(s) : enregistré(s) dans un autre compte ou CLOUD_INCUBATOR_ID déjà utilisé (${rejected.length})`,
+          `${rejected.length} couveuse(s) refusée(s) : déjà enregistrée(s) dans un autre compte`,
           'MASTER');
       }
     }

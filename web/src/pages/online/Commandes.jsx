@@ -17,7 +17,7 @@ import { apiClient, COMMAND_STATUS_LABELS } from '../../services/cloud/apiClient
 
 const ACTUATOR_LABELS = {
   temp_setpoint: 'Consigne de température', hum_setpoint: 'Consigne d’humidité', pump: 'Pompe à eau',
-  mixing_fan: 'Ventilateur de brassage', turning_motor: 'Retournement manuel', debug_led: 'LED de diagnostic',
+  mixing_fan: 'Ventilateur de brassage', turning_motor: 'Retournement manuel', debug_led: 'Voyant de la couveuse',
   turn_auto: 'Retournement automatique', turn_interval: 'Intervalle de retournement', phase_auto: 'Phases automatiques',
   set_time: 'Synchronisation de l’horloge',
 };
@@ -109,9 +109,9 @@ export default function Commandes() {
   };
 
   const toggleLed = async (next) => {
-    if (!mqttConnected) { run('led', 'debug_led', next ? 'on' : 'off', 'LED de diagnostic'); return; }
+    if (!mqttConnected) { run('led', 'debug_led', next ? 'on' : 'off', 'Voyant de la couveuse'); return; }
     setLedBusy(true);
-    try { await publishDebugLed(next ? 'on' : 'off'); notify.success('LED de diagnostic', 'Confirmée par la couveuse.'); } catch (err) { notify.error('LED de diagnostic', err.message); } finally { setLedBusy(false); }
+    try { await publishDebugLed(next ? 'on' : 'off'); notify.success('Voyant de la couveuse', 'Confirmée par la couveuse.'); } catch (err) { notify.error('Voyant de la couveuse', err.message); } finally { setLedBusy(false); }
   };
 
   const ledState = mqttLedState !== null && mqttConnected ? mqttLedState : reading?.debug_led_on;
@@ -176,11 +176,11 @@ export default function Commandes() {
           </li>
           <li className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="flex items-center gap-2 text-body font-medium text-ink"><Lightbulb className="h-4 w-4 text-ink-soft" /> LED de diagnostic</p>
+              <p className="flex items-center gap-2 text-body font-medium text-ink"><Lightbulb className="h-4 w-4 text-ink-soft" /> Voyant de la couveuse</p>
               <p className="text-caption text-ink-soft">{mqttConnected ? 'Commande directe.' : 'Commande transmise par le MASTER.'}</p>
               <CommandStatus command={commands.led} className="mt-2" compact />
             </div>
-            <Toggle label="LED de diagnostic" checked={Boolean(ledState)} pending={ledBusy || isBusy('led')} disabled={disabled && !mqttConnected} onChange={toggleLed} />
+            <Toggle label="Voyant de la couveuse" checked={Boolean(ledState)} pending={ledBusy || isBusy('led')} disabled={disabled && !mqttConnected} onChange={toggleLed} />
           </li>
         </ul>
       </Card>

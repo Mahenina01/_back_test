@@ -3,6 +3,7 @@
 // plus des vérifications explicites ci-dessous (défense en profondeur).
 import { randomUUID } from 'node:crypto';
 import { generateDeviceKey, hashDeviceKey } from './gateway.js';
+import { commandMessage } from '../src/lib/activity.js';
 import {
   ApiError,
   isOnline,
@@ -114,7 +115,7 @@ async function createCommand(db, incubatorId, actuator, action, actor, { require
      RETURNING id, actuator, action, status, created_at`,
     [randomUUID(), incubatorId, actuator, action, device.id],
   );
-  await logEvent(db, incubatorId, 'commande', `${actuator} : ${action}`, actor);
+  await logEvent(db, incubatorId, 'commande', commandMessage(actuator, action), actor);
   return { ...result.rows[0], target_hardware_id: device.hardware_id };
 }
 

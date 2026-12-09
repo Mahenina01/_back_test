@@ -15,6 +15,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { cx, formatRelative } from '../../lib/format';
 import { severityInfo } from '../../lib/severity';
 import { apiClient } from '../../services/cloud/apiClient';
+import { eventMessage, eventTypeLabel } from '../../lib/activity';
 
 function Kpi({ label, value, icon: Icon, tone = 'idle', hint, to }) {
   const tones = { ok: 'text-ok bg-ok-soft', warn: 'text-warn bg-warn-soft', crit: 'text-crit bg-crit-soft', idle: 'text-ink-soft bg-surface-muted' };
@@ -34,7 +35,6 @@ function Kpi({ label, value, icon: Icon, tone = 'idle', hint, to }) {
   return to ? <Link to={to} className={cx(className, 'transition-colors hover:border-line-strong')}>{content}</Link> : <div className={className}>{content}</div>;
 }
 
-const EVENT_LABELS = { cycle: 'Incubation', commande: 'Commande', consigne: 'Consigne', incubateur: 'Couveuse', module: 'Module' };
 
 function Onboarding() {
   const steps = [
@@ -155,9 +155,9 @@ export default function Dashboard() {
                   <ol className="divide-y divide-line">
                     {events.slice(0, 8).map((event) => (
                       <li key={event.id} className="px-4 py-2.5 sm:px-5">
-                        <p className="text-body text-ink">{event.message}</p>
+                        <p className="text-body text-ink">{eventMessage(event)}</p>
                         <p className="mt-0.5 text-caption text-ink-soft">
-                          {EVENT_LABELS[event.type] ?? event.type} · {event.incubator_name} · {formatRelative(event.timestamp)}
+                          {eventTypeLabel(event.type)} · {event.incubator_name} · {formatRelative(event.timestamp)}
                         </p>
                       </li>
                     ))}

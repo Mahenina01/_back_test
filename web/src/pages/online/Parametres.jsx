@@ -13,8 +13,8 @@ import {
   formatDateTime, formatRelative, isNum,
 } from '../../lib/format';
 import { apiClient } from '../../services/cloud/apiClient';
+import { EVENT_TYPES, eventMessage, eventTypeLabel } from '../../lib/activity';
 
-const EVENT_TYPES = { cycle: 'Incubation', commande: 'Commande', consigne: 'Consigne', incubateur: 'Couveuse', module: 'Module' };
 
 function InfoRow({ label, children }) {
   return (
@@ -77,7 +77,7 @@ export default function Parametres() {
 
   const filteredEvents = useMemo(() => (events || []).filter((item) => eventType === 'all' || item.type === eventType), [events, eventType]);
   const exportEvents = () => {
-    const csv = ['date;type;message;auteur', ...filteredEvents.map((item) => [item.timestamp, item.type, `"${String(item.message).replace(/"/g, '""')}"`, item.user].join(';'))].join('\n');
+    const csv = ['date;type;message;auteur', ...filteredEvents.map((item) => [item.timestamp, item.type, `"${eventMessage(item).replace(/"/g, '""')}"`, item.user].join(';'))].join('\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     Object.assign(document.createElement('a'), { href: url, download: `journal_${selectedIncubator?.nom ?? 'couveuse'}.csv` }).click();
     URL.revokeObjectURL(url);
@@ -178,8 +178,8 @@ export default function Parametres() {
             caption="Journal d’événements"
             columns={[
               { key: 'date', header: 'Date', render: (row) => <span className="num whitespace-nowrap">{formatDateTime(row.timestamp)}</span> },
-              { key: 'type', header: 'Type', render: (row) => <Badge tone="outline" size="sm">{EVENT_TYPES[row.type] ?? row.type}</Badge> },
-              { key: 'message', header: 'Événement', render: (row) => row.message },
+              { key: 'type', header: 'Type', render: (row) => <Badge tone="outline" size="sm">{eventTypeLabel(row.type)}</Badge> },
+              { key: 'message', header: 'Événement', render: (row) => eventMessage(row) },
               { key: 'user', header: 'Auteur', render: (row) => <span className="text-ink-soft">{row.user}</span> },
             ]}
             rows={filteredEvents.slice(0, 100)}
