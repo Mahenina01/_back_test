@@ -8,6 +8,17 @@ import { AuthProvider } from './context/AuthContext';
 import { IncubatorProvider } from './context/IncubatorContext';
 import { LiveDataProvider } from './context/LiveDataContext';
 import { MqttProvider } from './context/MqttContext';
+import { LEAVE_PATH } from './platform';
+
+// Page de sortie de l'APK : l'application ferme la fenêtre dès son chargement.
+function LeaveToModeChoice() {
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
+      <Spinner label="Retour au choix du mode…" />
+      <a href="/dashboard" className="text-body font-medium text-ink-soft underline-offset-2 hover:underline">Rester sur le tableau de bord</a>
+    </div>
+  );
+}
 
 // Plateforme ONLINE (Cloud) : site Web et contenu chargé par l'application.
 const Alertes = lazy(() => import('./pages/online/Alertes'));
@@ -33,6 +44,7 @@ export default function App() {
               <Suspense fallback={<Spinner label="Chargement de la page…" className="min-h-[50vh]" />}>
                 <Routes>
                   <Route path="/login" element={<Login />} />
+                  <Route path={LEAVE_PATH} element={<LeaveToModeChoice />} />
                   <Route path="/" element={<OnlineLayout />}>
                     <Route index element={<Navigate to="/dashboard" replace />} />
                     <Route path="dashboard" element={<Dashboard />} />

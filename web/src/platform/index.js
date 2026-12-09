@@ -7,6 +7,25 @@
 const MODE_KEY = 'platform.lastMode';
 const AUTO_KEY = 'platform.autoOpen';
 const IS_APP_BUILD = import.meta.env.VITE_PLATFORM === 'app';
+const IN_APP_KEY = 'platform.inAppWindow';
+
+// Site en ligne affiché DANS l'APK (fenêtre intégrée, sans accès à l'application) :
+// l'APK l'ouvre avec ?app=android. Retenu pour la session, car l'adresse change
+// ensuite (connexion, navigation).
+export const IN_APP_PARAM = 'app';
+// Page dont le chargement ferme la fenêtre intégrée et ramène au choix du mode
+// (voir successUrlPatterns dans capacitorCloud.js).
+export const LEAVE_PATH = '/changer-de-mode';
+
+function detectInAppWindow() {
+  if (typeof window === 'undefined' || IS_APP_BUILD) return false;
+  try {
+    if (new URLSearchParams(window.location.search).get(IN_APP_PARAM) === 'android') sessionStorage.setItem(IN_APP_KEY, '1');
+    return sessionStorage.getItem(IN_APP_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function detectKind() {
   if (typeof window === 'undefined') return 'web';
@@ -20,10 +39,11 @@ export const CLOUD_URL = (import.meta.env.VITE_CLOUD_URL || 'https://esp32-led-c
 export const platform = {
   kind: detectKind(),
   isAppBuild: IS_APP_BUILD,
+  inAppWindow: detectInAppWindow(),
   version: import.meta.env.VITE_APP_VERSION || 'dev',
-  // Application (APK / Desktop) : y compris le site Cloud affiché par le logiciel
-  // Desktop, qui doit proposer le retour au choix de plateforme.
-  get isShell() { return IS_APP_BUILD || this.kind === 'electron'; },
+  // Application (APK / Desktop) : y compris le site en ligne affiché par le
+  // logiciel Desktop ou dans l'APK, qui doit proposer le retour au choix du mode.
+  get isShell() { return IS_APP_BUILD || this.kind === 'electron' || this.inAppWindow; },
 
   getLastMode() {
     try { return localStorage.getItem(MODE_KEY); } catch { return null; }
@@ -80,6 +100,9 @@ export const platform = {
   },
 
   openModeSelection() {
+    // Dans l'APK : charger la page de sortie ; l'application ferme alors la
+    // fenêtre intégrée et affiche le choix du mode.
+    if (this.inAppWindow) { window.location.assign(LEAVE_PATH); return; }
     if (this.kind === 'electron') window.couveuseShell.closeOnline?.();
     if (IS_APP_BUILD) window.location.hash = '#/?choisir=1';
   },

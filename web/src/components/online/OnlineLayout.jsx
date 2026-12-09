@@ -1,13 +1,14 @@
 import React from 'react';
 
 import {
-  Activity, Bell, BookOpen, Egg, LayoutDashboard, LineChart, Router, Settings, SlidersHorizontal, UserRound,
+  Activity, ArrowLeftRight, Bell, BookOpen, Egg, LayoutDashboard, LineChart, Router, Settings, SlidersHorizontal, UserRound,
 } from 'lucide-react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 
 import { useIncubator } from '../../context/IncubatorContext';
 import { useAuth } from '../../hooks/useAuth';
 import { displayNumber } from '../../lib/format';
+import { platform } from '../../platform';
 import AppShell from '../shell/AppShell';
 import TopbarSearch from '../shell/TopbarSearch';
 import Spinner from '../ui/Spinner';
@@ -88,6 +89,17 @@ function Shell() {
           <UserMenu />
         </>
       )}
+      sidebarBottom={platform.isShell ? ({ collapsed }) => (
+        <button
+          type="button"
+          onClick={() => platform.openModeSelection()}
+          className="flex w-full items-center gap-2 rounded-control px-3 py-2 text-left text-body text-ink-soft hover:bg-surface-muted hover:text-ink"
+          title={collapsed ? 'Changer de mode' : undefined}
+        >
+          <ArrowLeftRight className="h-[18px] w-[18px] flex-shrink-0" aria-hidden="true" />
+          {!collapsed && <span>Changer de mode</span>}
+        </button>
+      ) : undefined}
       banner={USE_MOCKS ? (
         <div className="border-b border-warn/30 bg-warn-soft px-4 py-1.5 text-center text-caption font-medium text-warn">
           Mode démonstration : données fictives générées dans le navigateur
