@@ -1,0 +1,93 @@
+import React from 'react';
+
+import {
+  Activity, Bell, BookOpen, Egg, LayoutDashboard, LineChart, Router, Settings, SlidersHorizontal, UserRound,
+} from 'lucide-react';
+import { Navigate, useLocation } from 'react-router-dom';
+
+import { useIncubator } from '../../context/IncubatorContext';
+import { useAuth } from '../../hooks/useAuth';
+import AppShell from '../shell/AppShell';
+import Spinner from '../ui/Spinner';
+import { AlertsProvider, useAlerts } from './AlertsContext';
+import IncubatorSwitcher from './IncubatorSwitcher';
+import NotificationsMenu from './NotificationsMenu';
+import UserMenu from './UserMenu';
+
+const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'true';
+
+// Pages dont le contenu dépend de la couveuse sélectionnée.
+const CONTEXT_PAGES = ['/supervision', '/historique', '/commandes', '/parametres'];
+
+function buildNav(activeAlerts) {
+  return [
+    {
+      label: 'Supervision',
+      items: [
+        { path: '/dashboard', label: 'Tableau de bord', shortLabel: 'Accueil', icon: LayoutDashboard, mobile: true },
+        { path: '/couveuses', label: 'Mes couveuses', shortLabel: 'Couveuses', icon: Egg, mobile: true },
+        { path: '/supervision', label: 'Supervision en direct', shortLabel: 'Direct', icon: Activity, mobile: true },
+        { path: '/historique', label: 'Historique', icon: LineChart },
+        { path: '/alertes', label: 'Alertes', icon: Bell, badge: activeAlerts || undefined, mobile: true },
+      ],
+    },
+    {
+      label: 'Pilotage',
+      items: [
+        { path: '/commandes', label: 'Commandes', icon: SlidersHorizontal },
+        { path: '/profils', label: "Profils d'incubation", icon: BookOpen },
+      ],
+    },
+    {
+      label: 'Administration',
+      items: [
+        { path: '/equipements', label: 'Équipements', icon: Router },
+        { path: '/parametres', label: 'Paramètres', icon: Settings },
+        { path: '/profil', label: 'Mon profil', icon: UserRound },
+      ],
+    },
+  ];
+}
+
+function Shell() {
+  const { active } = useAlerts();
+  const { incubators } = useIncubator();
+  const { pathname } = useLocation();
+  const showContext = CONTEXT_PAGES.some((path) => pathname.startsWith(path));
+  const online = incubators.filter((incubator) => incubator.link === 'online').length;
+  return (
+    <AppShell
+      navGroups={buildNav(active.length)}
+      subtitle="Plateforme Cloud"
+      topbarContext={showContext ? <IncubatorSwitcher /> : null}
+      topbarActions={(
+        <>
+          {incubators.length > 0 && (
+            <span className="mr-1 hidden items-center gap-1.5 text-caption text-ink-soft md:inline-flex" title="Couveuses dont les données arrivent en temps réel">
+              <span className={`status-dot ${online === incubators.length ? 'bg-ok' : online ? 'bg-warn' : 'bg-crit'}`} />
+              <span className="num">{online}/{incubators.length}</span> en ligne
+            </span>
+          )}
+          <NotificationsMenu />
+          <UserMenu />
+        </>
+      )}
+      banner={USE_MOCKS ? (
+        <div className="border-b border-warn/30 bg-warn-soft px-4 py-1.5 text-center text-caption font-medium text-warn">
+          Mode démonstration : données fictives générées dans le navigateur
+        </div>
+      ) : null}
+    />
+  );
+}
+
+export default function OnlineLayout() {
+  const { user, loading } = useAuth();
+  if (loading) return <Spinner label="Chargement de la session…" className="min-h-dvh" />;
+  if (!user) return <Navigate to="/login" replace />;
+  return (
+    <AlertsProvider>
+      <Shell />
+    </AlertsProvider>
+  );
+}

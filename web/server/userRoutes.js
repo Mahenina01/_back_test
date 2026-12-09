@@ -8,6 +8,7 @@ import {
   isOnline,
   isUuid,
   normalizeHardwareId,
+  normalizeIncubatorId,
   requireUuid,
   validateCommand,
 } from './validation.js';
@@ -158,6 +159,9 @@ function deviceView(row) {
     incubator_name: row.incubator_name ?? null,
     fw_version: row.fw_version,
     last_seen_at: row.last_seen_at,
+    // Synchronisation Cloud activée (clé créée) ; en attente du premier contact.
+    has_key: Boolean(row.has_key),
+    awaiting_first_contact: Boolean(row.has_key && !row.hardware_id),
     online: row.role === 'master'
       ? isOnline(row.last_seen_at)
       : Boolean(row.link_online && isOnline(row.last_seen_at) && isOnline(row.gateway_last_seen_at)),
@@ -166,7 +170,8 @@ function deviceView(row) {
 
 async function listDevices(db) {
   const result = await db.query(
-    `SELECT d.*, i.name AS incubator_name, g.last_seen_at AS gateway_last_seen_at
+    `SELECT d.*, i.name AS incubator_name, g.last_seen_at AS gateway_last_seen_at,
+            EXISTS (SELECT 1 FROM device_credentials c WHERE c.device_id = d.id) AS has_key
        FROM devices d
        LEFT JOIN incubators i ON i.id = d.incubator_id
        LEFT JOIN devices g ON g.id = d.gateway_id
@@ -180,31 +185,75 @@ async function deviceRoutes(ctx) {
   if (pathname === '/devices' && method === 'GET') return [200, await listDevices(db)];
 
   if (pathname === '/devices' && method === 'POST') {
-    // Enregistrement d'un MASTER : la clé n'est affichée qu'une seule fois.
-    const hardwareId = normalizeHardwareId(body.hardware_id);
-    if (!hardwareId) throw new ApiError(400, 'Adresse MAC invalide (12 caractères hexadécimaux).');
+    // Activation de la synchronisation Cloud d'une couveuse MASTER, désignée
+    // par son identifiant (CLOUD_INCUBATOR_ID) : aucune adresse MAC à saisir.
+    // La clé n'est affichée qu'une seule fois ; l'adresse interne du module est
+    // relevée à son premier contact.
     const name = body.name === undefined ? null : String(body.name).trim().slice(0, 80) || null;
-    const id = randomUUID();
     const deviceKey = generateDeviceKey();
-    try {
-      await db.query(
-        `INSERT INTO devices (id, owner_user_id, hardware_id, role, name)
-         VALUES ($1, $2, $3, 'master', $4)`,
-        [id, user.id, hardwareId, name],
+    let id;
+    let hardwareId = null;
+    if (body.incubator_id !== undefined && body.incubator_id !== null) {
+      const logicalId = normalizeIncubatorId(String(body.incubator_id).trim());
+      if (!logicalId) throw new ApiError(400, 'CLOUD_INCUBATOR_ID invalide (format UUID).');
+      // Identifiant relevé sur une couveuse configurée localement et encore
+      // inconnue du Cloud : la couveuse est créée dans ce compte.
+      // RLS : une couveuse visible appartient à ce compte ; sinon la clé
+      // primaire révèle seulement qu'elle existe ailleurs (insertion ignorée).
+      const known = await db.query('SELECT id FROM incubators WHERE id = $1', [logicalId]);
+      if (!known.rows[0]) {
+        const created = await db.query(
+          `INSERT INTO incubators (id, owner_user_id, name) VALUES ($1, $2, $3)
+           ON CONFLICT (id) DO NOTHING RETURNING id`,
+          [logicalId, user.id, name && name.length >= 2 ? name : 'Couveuse MASTER']);
+        if (!created.rows[0]) throw new ApiError(409, 'Cet identifiant de couveuse n’est pas disponible.');
+        await logEvent(db, logicalId, 'incubateur', 'Couveuse créée depuis son identifiant local', user.email);
+      }
+      const incubator = await incubatorForUser(db, user, logicalId);
+      const existing = await db.query(
+        `SELECT d.id, d.hardware_id,
+                EXISTS (SELECT 1 FROM device_credentials c WHERE c.device_id = d.id) AS has_key
+           FROM devices d WHERE d.incubator_id = $1`,
+        [incubator.id],
       );
-    } catch (error) {
-      if (error.code === '23505') throw new ApiError(409, 'Ce module est déjà enregistré.');
-      throw error;
+      if (existing.rows[0]?.has_key) {
+        throw new ApiError(409, 'La synchronisation de cette couveuse est déjà activée (régénérez sa clé si besoin).');
+      }
+      if (existing.rows[0]) {
+        // Couveuse déjà connue (ex. SLAVE promue MASTER localement).
+        id = existing.rows[0].id;
+        hardwareId = existing.rows[0].hardware_id;
+      } else {
+        id = randomUUID();
+        await db.query(
+          `INSERT INTO devices (id, owner_user_id, hardware_id, role, name, incubator_id)
+           VALUES ($1, $2, NULL, 'master', $3, $4)`,
+          [id, user.id, name, incubator.id],
+        );
+      }
+    } else if (body.hardware_id !== undefined) {
+      // Ancien enregistrement par adresse MAC (outils existants).
+      hardwareId = normalizeHardwareId(body.hardware_id);
+      if (!hardwareId) throw new ApiError(400, 'Adresse MAC invalide (12 caractères hexadécimaux).');
+      id = randomUUID();
+      try {
+        await db.query(
+          `INSERT INTO devices (id, owner_user_id, hardware_id, role, name)
+           VALUES ($1, $2, $3, 'master', $4)`,
+          [id, user.id, hardwareId, name],
+        );
+      } catch (error) {
+        if (error.code === '23505') throw new ApiError(409, 'Ce module est déjà enregistré.');
+        throw error;
+      }
+    } else {
+      throw new ApiError(400, 'Choisissez la couveuse MASTER à connecter au Cloud.');
     }
     await db.query(
       `INSERT INTO device_credentials (device_id, hardware_id, owner_user_id, key_hash)
        VALUES ($1, $2, $3, $4)`,
       [id, hardwareId, user.id, hashDeviceKey(deviceKey)],
     );
-    if (body.incubator_id !== undefined && body.incubator_id !== null) {
-      await incubatorForUser(db, user, String(body.incubator_id));
-      await db.query('UPDATE devices SET incubator_id = $1 WHERE id = $2', [String(body.incubator_id), id]);
-    }
     const devices = await listDevices(db);
     return [201, { device: devices.find((device) => device.id === id), device_key: deviceKey }];
   }
@@ -229,17 +278,10 @@ async function deviceRoutes(ctx) {
         [String(body.name ?? '').trim().slice(0, 80) || null, deviceId]);
     }
     if (body.incubator_id !== undefined) {
-      const incubatorId = body.incubator_id === null ? null : String(body.incubator_id);
-      if (incubatorId) await incubatorForUser(db, user, incubatorId);
-      try {
-        await db.query('UPDATE devices SET incubator_id = $1 WHERE id = $2', [incubatorId, deviceId]);
-      } catch (error) {
-        if (error.code === '23505') throw new ApiError(409, 'Cette couveuse est déjà associée à un autre module.');
-        throw error;
-      }
-      if (incubatorId) {
-        await logEvent(db, incubatorId, 'module', `Module ${device.hardware_id} associé`, user.email);
-      }
+      // L'association module <-> couveuse suit le CLOUD_INCUBATOR_ID annoncé
+      // par le module ; l'organisation MASTER/SLAVE se fait en local.
+      throw new ApiError(400,
+        'Association automatique : elle suit l’identifiant CLOUD_INCUBATOR_ID de la couveuse (configuration locale).');
     }
     const devices = await listDevices(db);
     return [200, devices.find((item) => item.id === deviceId)];
@@ -255,18 +297,33 @@ async function incubatorRoutes(ctx) {
   const { db, user, pathname, method, body, searchParams } = ctx;
 
   if (pathname === '/incubators' && method === 'GET') {
+    // Vue d'ensemble du parc : liaison, dernière mesure réelle, alarmes actives
+    // et incubation en cours. Rien n'est extrapolé : une couveuse sans mesure
+    // renvoie latest = null.
     const result = await db.query(
-      `SELECT i.id, i.name, d.hardware_id, d.role, d.link_online, d.last_seen_at,
-              g.last_seen_at AS gateway_last_seen_at
+      `SELECT i.id, i.name, d.hardware_id, d.role, d.link_online, d.last_seen_at, d.fw_version,
+              g.last_seen_at AS gateway_last_seen_at, g.hardware_id AS gateway_hardware_id,
+              r.payload AS latest_payload, r.recorded_at AS latest_recorded_at,
+              (SELECT COUNT(*)::int FROM incubator_alarms a
+                WHERE a.incubator_id = i.id AND a.status = 'active') AS active_alarms,
+              c.start_date AS cycle_start, c.end_date AS cycle_end, p.payload->>'name' AS species
          FROM incubators i
          LEFT JOIN devices d ON d.incubator_id = i.id
          LEFT JOIN devices g ON g.id = d.gateway_id
+         LEFT JOIN incubator_latest_readings r ON r.incubator_id = i.id
+         LEFT JOIN LATERAL (
+           SELECT start_date, end_date, profile_id FROM incubation_cycles
+            WHERE incubator_id = i.id AND status = 'active' ORDER BY created_at DESC LIMIT 1
+         ) c ON TRUE
+         LEFT JOIN species_profiles p ON p.id = c.profile_id
         WHERE i.owner_user_id = $1
         ORDER BY i.created_at`,
       [user.id],
     );
     return [200, result.rows.map((row) => {
       const link = linkState(row.hardware_id ? row : null);
+      const payload = row.latest_payload;
+      const sensorFault = payload ? payload.sensor_fault !== false : null;
       return {
         id: row.id,
         name: row.name,
@@ -274,8 +331,52 @@ async function incubatorRoutes(ctx) {
         link,
         hardware_id: row.hardware_id ?? null,
         device_role: row.role ?? null,
+        gateway_hardware_id: row.role === 'slave' ? row.gateway_hardware_id ?? null : null,
+        fw_version: row.fw_version ?? null,
+        last_seen_at: row.last_seen_at ?? null,
+        latest: payload ? {
+          recorded_at: row.latest_recorded_at,
+          temperature: sensorFault ? null : payload.temperature ?? null,
+          humidity: sensorFault ? null : payload.humidity ?? null,
+          target_temperature: payload.target_temperature ?? null,
+          target_humidity: payload.target_humidity ?? null,
+          sensor_fault: sensorFault,
+          heater_on: payload.heater_on ?? null,
+          motor_fault: payload.motor_fault ?? null,
+        } : null,
+        active_alarms: row.active_alarms,
+        cycle: row.cycle_start ? {
+          start_date: row.cycle_start,
+          end_date: row.cycle_end,
+          species: row.species ?? null,
+          current_day: currentDay(row.cycle_start),
+        } : null,
       };
     })];
+  }
+
+  // Alarmes et activité de tout le compte (cloche de notifications, tableau de bord).
+  if (pathname === '/alarms' && method === 'GET') {
+    const result = await db.query(
+      `SELECT a.id, a.incubator_id, i.name AS incubator_name, a.code, a.message, a.severity,
+              a.status, a.triggered_at, a.resolved_at
+         FROM incubator_alarms a JOIN incubators i ON i.id = a.incubator_id
+        WHERE i.owner_user_id = $1
+        ORDER BY (a.status = 'active') DESC, a.triggered_at DESC LIMIT 100`,
+      [user.id],
+    );
+    return [200, result.rows];
+  }
+  if (pathname === '/events' && method === 'GET') {
+    const result = await db.query(
+      `SELECT e.id, e.incubator_id, i.name AS incubator_name, e.type, e.message, e.actor AS "user",
+              e.created_at AS timestamp
+         FROM incubator_events e JOIN incubators i ON i.id = e.incubator_id
+        WHERE i.owner_user_id = $1
+        ORDER BY e.created_at DESC LIMIT 30`,
+      [user.id],
+    );
+    return [200, result.rows];
   }
 
   if (pathname === '/incubators' && method === 'POST') {
@@ -314,6 +415,8 @@ async function incubatorRoutes(ctx) {
       return [200, result.rows[0]];
     }
     if (method === 'DELETE') {
+      // MASTER jamais connecté (sans adresse) : il n'existe que par sa couveuse.
+      await db.query('DELETE FROM devices WHERE incubator_id = $1 AND hardware_id IS NULL', [incubatorId]);
       await db.query('DELETE FROM incubators WHERE id = $1', [incubatorId]);
       return [204, null];
     }

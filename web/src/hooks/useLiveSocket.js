@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./useAuth";
 import { useIncubator } from "../context/IncubatorContext";
-import { apiClient } from "../services/apiClient";
+import { apiClient } from "../services/cloud/apiClient";
 
 const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === "true";
 const READING_STALE_TIMEOUT_MS = 15000;

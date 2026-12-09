@@ -44,6 +44,9 @@ enum class MsgType : uint8_t {
   RecordsAck = 4,     // MASTER -> SLAVE : enregistrements confirmes par le serveur
   Command = 5,        // MASTER -> SLAVE : commande
   CommandStatus = 6,  // SLAVE -> MASTER : etat de la commande
+  Announce = 7,       // tout module -> diffusion : identite (CLOUD_INCUBATOR_ID), role, MASTER
+  Assign = 8,         // MASTER -> module : associer / retirer / promouvoir / identifier
+  AssignAck = 9,      // module -> MASTER : resultat de l'operation
 };
 
 // Indicateurs d'une mesure (bits de CompactReading::flags).
@@ -95,10 +98,16 @@ FrameError decodeFrame(const uint8_t key[kMeshKeyLen], const uint8_t* data, size
                        FrameHeader& header, const uint8_t*& payload, size_t& payloadLen);
 
 // Etat anti-rejeu d'un pair.
+// Les identifiants de demarrage sont aleatoires et jamais reutilises : les
+// precedents sont retenus pour refuser une trame enregistree avant un
+// redemarrage du pair puis rejouee ensuite.
 struct ReplayState {
+  static constexpr size_t kRetired = 6;
   bool known = false;
   uint32_t boot = 0;
   uint32_t lastSeq = 0;
+  uint32_t retired[kRetired] = {};
+  uint8_t retiredNext = 0;
 };
 // requireEcho : la trame doit reprendre myBoot (toutes les trames unicast).
 bool acceptFrame(ReplayState& state, const FrameHeader& header, uint32_t myBoot, bool requireEcho);
@@ -173,6 +182,61 @@ struct CommandStatusPayload {
   CmdResult result;
   uint8_t detail;
 };
+
+// ---- Organisation locale (decouverte et association par identifiant logique) ----
+// L'identifiant metier d'une couveuse est son CLOUD_INCUBATOR_ID (UUID, 16 octets).
+// La MAC ne sert qu'a acheminer les trames ; l'utilisateur ne la saisit jamais.
+constexpr size_t kIncubatorIdLen = 16;
+constexpr size_t kMaxNameLen = 24;
+enum class NodeRole : uint8_t { Unknown = 0, Master = 1, Slave = 2 };
+const char* nodeRoleName(NodeRole r);  // "master" | "slave" | "unknown"
+
+struct AnnouncePayload {
+  uint8_t id[kIncubatorIdLen];
+  NodeRole role;
+  bool assigned;                        // SLAVE associe a un MASTER
+  uint8_t masterId[kIncubatorIdLen];    // identifiant du MASTER (si associe)
+  uint8_t channel;
+  uint8_t members;                      // MASTER : nombre de SLAVES associes
+  char fw[9];
+  char name[kMaxNameLen + 1];
+};
+
+enum class AssignOp : uint8_t { None = 0, Join = 1, Leave = 2, BecomeMaster = 3, Identify = 4 };
+const char* assignOpName(AssignOp op);  // "join" | "leave" | "promote" | "identify"
+AssignOp assignOpFromName(const char* name);
+bool validName(const char* name);  // <= 24 octets UTF-8, sans " \\ ni controle
+
+enum class AssignResult : uint8_t {
+  Ok = 0,
+  WrongId = 1,    // l'identifiant vise n'est pas celui du module joint (table perimee)
+  Refused = 2,    // module associe a un autre MASTER (retrait / promotion refuses)
+  Storage = 3,    // ecriture NVS impossible
+  Unsupported = 4,
+  // Etats locaux du MASTER (jamais transmis par un module) :
+  Timeout = 5,    // aucune reponse du module
+};
+const char* assignResultText(AssignResult r);
+
+struct AssignPayload {
+  uint32_t requestId;
+  AssignOp op;
+  uint8_t targetId[kIncubatorIdLen];   // identifiant attendu du module destinataire
+  uint8_t masterId[kIncubatorIdLen];
+  char masterName[kMaxNameLen + 1];
+};
+struct AssignAckPayload {
+  uint32_t requestId;
+  AssignOp op;
+  AssignResult result;
+};
+
+size_t encodeAnnounce(const AnnouncePayload& p, uint8_t* out);
+bool decodeAnnounce(const uint8_t* in, size_t len, AnnouncePayload& p);
+size_t encodeAssign(const AssignPayload& p, uint8_t* out);
+bool decodeAssign(const uint8_t* in, size_t len, AssignPayload& p);
+size_t encodeAssignAck(const AssignAckPayload& p, uint8_t* out);
+bool decodeAssignAck(const uint8_t* in, size_t len, AssignAckPayload& p);
 
 size_t encodeBeacon(const BeaconPayload& p, uint8_t* out);
 bool decodeBeacon(const uint8_t* in, size_t len, BeaconPayload& p);

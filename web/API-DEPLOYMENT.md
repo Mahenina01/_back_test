@@ -26,9 +26,12 @@ L’API de production utilise automatiquement `/api` sur le même domaine; aucun
 
 Architecture complète, scénarios hors ligne et sécurité : [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
 
-1. Page **Équipements** : enregistrez le MASTER avec son adresse MAC (affichée sur le port série au démarrage). La clé renvoyée **n’est affichée qu’une fois** : copiez-la dans `CLOUD_DEVICE_KEY` (`src/cloud_secrets.h`). L’ancienne clé globale `DEVICE_API_KEY` n’est plus acceptée par les modules ; `CLOUD_INCUBATOR_ID` n’est plus utilisé (l’association module ↔ couveuse se fait côté serveur).
-2. `include/secrets.h` : `MESH_KEY_HEX` (`openssl rand -hex 32`, identique sur le MASTER et ses SLAVES, différente pour chaque installation) et `LOCAL_AP_PASSWORD`.
-3. `pio run -e master -t upload` pour le MASTER, `pio run -e slave -t upload` pour chaque SLAVE. Les SLAVES apparaissent dans la page Équipements dès que le MASTER les relaie ; associez chacun à sa couveuse.
+Chaque couveuse est identifiée par son **`CLOUD_INCUBATOR_ID`** (UUID : celui de `cloud_secrets.h`, saisi en local, ou généré au premier démarrage). Aucune adresse MAC n’est à saisir.
+
+1. `include/secrets.h` : `MESH_KEY_HEX` (`openssl rand -hex 32`, identique sur toutes les couveuses d’une installation, différente pour chaque installation — ou saisie en local) et `LOCAL_AP_PASSWORD`, `MAINTENANCE_PASSWORD`.
+2. Flashez le même firmware sur toutes les couveuses (`pio run -e master -t upload` : MASTER au premier démarrage ; `-e slave` : SLAVE). Le rôle se change ensuite en local.
+3. **Organisation (en local uniquement)** : application (plateforme OFFLINE) → *Connexion au MASTER* (ajoutez un ou plusieurs MASTER), puis *Équipements* : les couveuses détectées par radio sont listées avec leur ID ; *Associer*, *Retirer*, *Identifier* (bip), *Rôle MASTER*. Le mot de passe de maintenance est demandé. Le portail de secours du module (`http://192.168.4.1`, onglet MASTER / SLAVE) offre les mêmes actions.
+4. **Synchronisation Cloud** : page **Équipements** du Cloud → *Activer la synchronisation Cloud* : choisissez la couveuse MASTER (déjà dans le compte, ou collez son ID affiché en local). La clé renvoyée **n’est affichée qu’une fois** : saisissez-la en local (*Équipements → Cette couveuse → Clé de synchronisation Cloud*, ou portail), puis redémarrez le module. Au premier contact, le module est reconnu ; ses SLAVES apparaissent automatiquement avec leur relation MASTER/SLAVE (couveuses créées au besoin). `CLOUD_DEVICE_KEY` dans `cloud_secrets.h` reste possible en secours. L’ancienne clé globale `DEVICE_API_KEY` n’est plus acceptée.
 
 **Attention : `src/cloud_secrets.h` est actuellement suivi par Git** ; ne le poussez pas sur un dépôt public. Pour HTTPS, `CLOUD_ROOT_CA` doit contenir le certificat PEM de l’autorité racine du domaine Vercel ; le firmware refuse la connexion HTTPS sans lui (ne désactivez pas la validation TLS).
 
@@ -42,9 +45,9 @@ Les autres données cloud et commandes applicatives utilisent l’API HTTPS. `CL
 
 ## Contrat firmware ↔ API
 
-Un seul endpoint appareil : `POST /gateway/sync` (MASTER, toutes les 5 s ; 1 s pendant un rattrapage), en-têtes `X-Device-Id` (MAC du MASTER) et `X-Device-Key` (sa clé). Le corps est construit par `src/core/sync_json.cpp` ; ce format exact est vérifié contre le backend par `web/server/firmware-contract.test.js`.
+Un seul endpoint appareil : `POST /gateway/sync` (MASTER, toutes les 5 s ; 1 s pendant un rattrapage), en-têtes `X-Device-Key` (clé du MASTER, qui identifie le compte), `X-Incubator-Id` (son CLOUD_INCUBATOR_ID) et `X-Device-Id` (adresse interne, relevée au premier contact puis vérifiée). Le corps est construit par `src/core/sync_json.cpp` ; ce format exact est vérifié contre le backend par `web/server/firmware-contract.test.js`.
 
-- `nodes` : état de chaque module (`hw`, `role`, `online`, `last_seen_s`, `live` = mesure temps réel). Un SLAVE inconnu est rattaché au compte du MASTER ; une MAC déjà enregistrée dans un autre compte est refusée (`rejected_nodes`).
+- `nodes` : état de chaque couveuse (`id` = CLOUD_INCUBATOR_ID, `name`, `hw` interne, `role`, `online`, `last_seen_s`, `live` = mesure temps réel). Une couveuse inconnue est créée dans le compte du MASTER ; un ID appartenant à un autre compte ou déjà porté par un autre module est refusé (`rejected_nodes`).
 - `records` : journal horodaté (`hw`, `j` journal, `s` séquence, `t` heure, `tv` heure fiable + champs de mesure). Idempotent sur (module, journal, séquence) ; `records_ack` confirme le lot, et ce n’est qu’après cet accusé que les modules effacent leurs mesures.
 - `updates` : états des commandes (`received`, `executing`, `acknowledged`, `failed` + `detail`). Les états ne régressent jamais.
 - Réponse : `server_time`, `commands` (`id`, `hw` cible, `actuator`, `action`, `poll`).
@@ -58,3 +61,14 @@ Un seul endpoint appareil : `POST /gateway/sync` (MASTER, toutes les 5 s ; 1 s p
 ## Mise à jour OTA (point d’accès local)
 
 L’OTA n’est activée que si `OTA_PASSWORD` est défini dans `include/secrets.h`. Pendant un téléversement, le chauffage, l’humidificateur et le moteur sont mis hors tension.
+
+## Applications Android et Desktop
+
+Les deux embarquent le même bundle local (`npm run build:app` → `dist-app/`) : choix de plateforme, plateforme **OFFLINE** complète (sans Internet), et ouverture de la plateforme **ONLINE** (site Cloud) dans l’application.
+
+- **Android (APK)** : `npm run build:app && npx cap sync android`, puis Android Studio (le Cloud et le portail s’ouvrent dans une WebView isolée, sans pont natif).
+- **Desktop (Electron)** : `npm run dev:desktop` (essai) ; `npm run build:desktop` (installateurs dans `web/release/` : AppImage, NSIS, DMG selon le système de build). URL du Cloud : variable `COUVEUSE_CLOUD_URL` (défaut : production).
+  - Processus principal (`electron/main.cjs`) séparé des pages ; renderers en `contextIsolation`, `sandbox`, **sans `nodeIntegration`** ; le bundle local est servi par `app://couveuse` avec une CSP stricte.
+  - Pont minimal (`preload.cjs`) : ouvrir le Cloud, revenir au choix de plateforme, ouvrir un portail ; le site Cloud distant n’a que « revenir au choix de plateforme » (`preload-cloud.cjs`), dans une session séparée.
+  - Liste blanche (`electron/policy.cjs`, testée) : le Cloud ne navigue que sur son origine HTTPS ; la plateforme OFFLINE et le portail ne joignent que le réseau local ; nouvelles fenêtres refusées (liens https externes ouverts dans le navigateur du système) ; `<webview>` interdit ; autorisations refusées sauf réseau local / presse-papiers.
+  - Paquet : `asar` avec vérification d’intégrité, fusibles Electron (`runAsNode`, `NODE_OPTIONS`, `--inspect` désactivés).

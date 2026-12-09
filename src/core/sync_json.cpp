@@ -77,17 +77,24 @@ SyncBodyResult buildSyncBody(MasterCore& master, const MacAddr& self, const Comp
   JsonOut out(buffer, size);
   char hex[13];
   char fields[720];
+  char uuid[37];
   self.toHex(hex);
   out.put("{\"fw_version\":\"%s\",\"nodes\":[", fwVersion);
   readingFields(ownLive, fields, sizeof(fields));
-  out.put("{\"hw\":\"%s\",\"role\":\"master\",\"online\":true,\"last_seen_s\":0,\"live\":{%s}}", hex, fields);
+  // "id" : CLOUD_INCUBATOR_ID de la couveuse (identifiant metier) ; "hw" reste
+  // l'adresse interne d'acheminement. Noms valides par validName (sans " ni \\).
+  bytesToUuid(master.identity().id, uuid);
+  out.put("{\"hw\":\"%s\",\"id\":\"%s\",\"name\":\"%s\",\"role\":\"master\",\"online\":true,\"last_seen_s\":0,"
+          "\"live\":{%s}}",
+          hex, uuid, master.identity().name, fields);
   for (size_t i = 0; i < master.nodeCapacity(); i++) {
     const MasterCore::Node& node = master.node(i);
     if (!node.used) continue;
     node.mac.toHex(hex);
+    bytesToUuid(node.id, uuid);
     const bool online = master.nodeOnline(i);
-    out.put(",{\"hw\":\"%s\",\"role\":\"slave\",\"online\":%s,\"last_seen_s\":%lu", hex, online ? "true" : "false",
-            (unsigned long)(master.nodeAgeMs(i) / 1000));
+    out.put(",{\"hw\":\"%s\",\"id\":\"%s\",\"name\":\"%s\",\"role\":\"slave\",\"online\":%s,\"last_seen_s\":%lu", hex,
+            uuid, node.name, online ? "true" : "false", (unsigned long)(master.nodeAgeMs(i) / 1000));
     if (node.hasLive) {
       out.put(",\"fw_version\":\"%s\"", node.live.fw);
       if (online && readingFields(node.live.reading, fields, sizeof(fields))) out.put(",\"live\":{%s}", fields);

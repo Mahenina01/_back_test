@@ -15,9 +15,9 @@
                      téléphone (hors ligne)                              téléphone (hors ligne)
 ```
 
-Un seul firmware, deux rôles choisis à la compilation (`src/node_role.h`) :
+Un seul firmware ; le rôle de chaque couveuse se choisit **en local** (plateforme OFFLINE, portail de secours) et est mémorisé en NVS (`src/identity.cpp`). `pio run -e master` / `-e slave` ne fixe que le rôle du premier démarrage (`src/node_role.h`). Une installation peut compter **plusieurs MASTER**, avec ou sans SLAVE.
 
-| | MASTER (`pio run -e master`) | SLAVE (`pio run -e slave`) |
+| | MASTER | SLAVE |
 |---|---|---|
 | Régulation locale, écran, alarmes | oui | oui |
 | Journal flash des mesures (1/min, 40 h) | oui | oui |
@@ -36,9 +36,12 @@ Un seul firmware, deux rôles choisis à la compilation (`src/node_role.h`) :
 | `src/core/mesh_nodes.*` | Logique `MasterCore` / `SlaveCore` : relais, garde des données, commandes. |
 | `src/core/sync_json.*` | JSON de `/gateway/sync` (format vérifié contre le vrai backend). |
 | `src/commands.*` | Exécution **unifiée** des commandes sur la couveuse locale (serveur, MASTER, page locale). |
-| `src/mesh_link.*` | Couche ESP32 : ESP‑NOW, LittleFS, horloge, canal radio, page d'état. |
+| `src/identity.*` | Identité de la couveuse (CLOUD_INCUBATOR_ID, nom, rôle, clé Cloud) en NVS. |
+| `src/mesh_link.*` | Couche ESP32 : ESP‑NOW, LittleFS, horloge, canal radio, organisation MASTER/SLAVE persistante, page d'état. |
 | `src/gateway_link.*` | MASTER : tâche HTTPS de synchronisation (n'arrête jamais la régulation). |
-| `src/net.cpp` | Point d'accès local, page web, OTA. |
+| `src/net.cpp` | Point d'accès local, API locale (dont `/api/modules`, `/api/identity`, `/api/role`, `/api/cloud`), portail de secours, OTA. |
+| `web/src/pages/offline/` | Plateforme OFFLINE (APK / Desktop) : supervision locale, organisation (page Équipements), plusieurs MASTER. |
+| `web/electron/` | Logiciel Desktop : processus principal, ponts `preload*.cjs`, liste blanche de navigation (`policy.cjs`). |
 | `web/server/gateway.js` | Endpoint `/gateway/sync`. |
 | `web/server/userRoutes.js` | Routes utilisateur (toutes filtrées par propriétaire). |
 | `web/server/schema.js`, `db.js` | Schéma, migrations versionnées, RLS, `withTenant`. |
@@ -46,11 +49,14 @@ Un seul firmware, deux rôles choisis à la compilation (`src/node_role.h`) :
 ## Protocole MASTER ↔ SLAVE (ESP‑NOW)
 
 - **Trame** (≤ 250 o) : en-tête 16 o (type, boot émetteur, boot destinataire en écho, séquence) + charge + étiquette HMAC‑SHA256 tronquée à 16 o, calculée sur la trame **et les adresses MAC source et destination** : une trame modifiée, forgée sans la clé, ou détournée vers un autre module est rejetée.
-- **Identifiants uniques** : adresse MAC station de chaque ESP32 (= `hardware_id` en base).
-- **Découverte / association** : le MASTER diffuse une balise toutes les 2 s (heure, canal, état Internet). Un SLAVE adopte le premier MASTER portant la même clé réseau (`MESH_KEY_HEX`) — ou uniquement `MESH_MASTER_MAC` s'il est fixé — et ne change de MASTER qu'après 60 s sans nouvelles du sien. Côté serveur, un SLAVE annoncé est rattaché au compte du MASTER, sauf si sa MAC appartient déjà à un autre compte (refus + événement de sécurité).
+- **Identifiant logique** : chaque couveuse est désignée par son `CLOUD_INCUBATOR_ID` (UUID) : celui de `cloud_secrets.h`, un ID saisi en local (reprise d'une couveuse du Cloud) ou, à défaut, un UUID généré au premier démarrage. Il est mémorisé en NVS. L'adresse MAC ne sert qu'en interne, à l'adressage ESP‑NOW ; l'utilisateur ne la saisit jamais.
+- **Détection** : chaque module diffuse une annonce authentifiée (`Announce`, toutes les 3 s) : ID, nom, rôle, MASTER éventuel, nombre de SLAVES, firmware. Le MASTER liste les couveuses détectées (`GET /api/modules`).
+- **Organisation (locale uniquement)** : depuis la plateforme OFFLINE ou le portail, le MASTER envoie `Assign` (associer, retirer, passer MASTER, identifier) à la couveuse **désignée par son ID** ; elle vérifie que l'ID visé est bien le sien, enregistre l'association en NVS et répond `AssignAck`. Le mot de passe de maintenance est exigé. Une couveuse non associée n'adopte **jamais** de MASTER d'elle-même ; une couveuse associée n'accepte les balises et les retraits que de son MASTER. Le MASTER mémorise ses SLAVES en NVS : l'organisation survit aux redémarrages.
+- **Unicité** : un ID annoncé par deux modules est signalé « en double » et toute association de cet ID est bloquée (générer un nouvel ID sur l'un d'eux). Un SLAVE qui se croit encore associé à un MASTER qui l'a retiré est libéré automatiquement ; un SLAVE repris par un autre MASTER disparaît de l'ancien.
+- **Côté serveur** : le MASTER est reconnu par sa clé ; chaque nœud du corps de synchronisation porte son `id`. Une couveuse inconnue du compte est créée automatiquement ; un ID déjà utilisé par un autre compte ou un autre module est refusé (`rejected_nodes` + événement de sécurité). Les relations MASTER/SLAVE affichées dans le Cloud sont celles déclarées par le MASTER : aucune association manuelle côté Cloud.
 - **Modules non autorisés** : sans la clé, aucune trame n'est acceptée ; deux installations voisines (clés différentes) s'ignorent (testé).
 - **Anti-rejeu** : chaque démarrage tire un identifiant aléatoire ; une trame unicast doit reprendre le démarrage **courant** du destinataire et avoir une séquence croissante. Une trame enregistrée puis rejouée est refusée, même après redémarrage. L'heure d'une balise (non protégée par l'écho) ne corrige une horloge déjà valide que si ce démarrage du MASTER a été authentifié par une trame unicast.
-- **Hors ligne** : SLAVE hors ligne après 15 s sans trame ; MASTER perdu après 10 s sans balise → le SLAVE balaie les canaux (sauf si un téléphone est connecté à son point d'accès) et retient le dernier canal en NVS.
+- **Hors ligne** : SLAVE hors ligne après 15 s sans trame ; MASTER perdu après 10 s sans balise → le SLAVE balaie les canaux pour retrouver **son** MASTER (sauf si un téléphone est connecté à son point d'accès) et retient le dernier canal en NVS.
 - **Limite** : 20 pairs ESP‑NOW → 19 SLAVES par MASTER.
 
 ### Garde des mesures (aucune perte, aucun doublon)
@@ -70,14 +76,14 @@ Un seul firmware, deux rôles choisis à la compilation (`src/node_role.h`) :
 - Le retournement passe par `executing` et n'est `acknowledged` qu'à la butée de fin de course (ou `failed` si le moteur n'y arrive pas).
 - Commandes urgentes (`turning_motor`, `pump`) : abandonnées si le module reste injoignable 60 s (jamais exécutées en retard) ; côté serveur, expirées après 5 min sans transmission.
 - MASTER redémarré entre « reçue » et le résultat : le serveur ré-interroge (`poll`) ; le module renvoie son état, et un module qui ne connaît plus la commande répond « résultat perdu » **sans l'exécuter**.
-- Commandes simultanées : livrées une seule fois chacune (`FOR UPDATE SKIP LOCKED`), dans l'ordre de création, à la bonne cible (MAC figée à la création ; si le module est réassigné à une autre couveuse, la commande expire au lieu d'être mal routée).
+- Commandes simultanées : livrées une seule fois chacune (`FOR UPDATE SKIP LOCKED`), dans l'ordre de création, à la bonne cible (module figé à la création ; si le module est réassigné à une autre couveuse, la commande expire au lieu d'être mal routée).
 - Les valeurs sont validées deux fois avec les mêmes règles (API et module) ; un refus indique la raison (`Phase automatique active`, `Équipement absent sur ce module`…).
 
 ## Multi-utilisateurs : isolation
 
 - Toute requête utilisateur s'exécute dans `withTenant(user.id)` : transaction, `SET LOCAL ROLE couveuse_tenant` (rôle sans BYPASSRLS) et `app.user_id`. Les politiques RLS **forcées** filtrent `incubators`, `devices`, profils et toutes les tables enfants : même une requête sans `WHERE` ne voit que le compte courant (testé). Les routes vérifient en plus la propriété (404 pour les données d'autrui).
 - Les identifiants envoyés par le navigateur ne donnent jamais accès à eux seuls : couveuse, module et commande sont résolus côté serveur dans le contexte du compte.
-- Le MASTER s'authentifie avec **sa** clé (32 octets aléatoires, stockée hachée SHA‑256, comparée en temps constant, révocable par rotation). Le compte est déduit de la clé, jamais de la requête.
+- Le MASTER s'authentifie avec **sa** clé (32 octets aléatoires, stockée hachée SHA‑256 et retrouvée par cette empreinte, révocable par rotation). Le compte et la couveuse sont déduits de la clé, jamais de la requête ; l'adresse interne relevée au premier contact est ensuite vérifiée.
 - Traçabilité : chaque mesure porte compte (via la couveuse), couveuse, module (`device_id`), journal, séquence, horodatage d'origine et réception ; vue `telemetry_measurements` (security_invoker).
 
 ## Scénarios
@@ -96,10 +102,12 @@ Un seul firmware, deux rôles choisis à la compilation (`src/node_role.h`) :
 |---|---|
 | `./host_tests/run.sh` | Cœur firmware sous ASan/UBSan : vecteurs crypto, trames, rejeu, journal (coupure pendant écriture, corruption, débordement), simulation 1 MASTER + 3 SLAVES avec 20 % de pertes radio et 10 % de réponses HTTP perdues (coupure Internet 2 h, redémarrages MASTER et SLAVE, commandes simultanées, attaques), deux installations voisines. `SEED=n` pour varier les tirages. Génère la fixture du test de contrat. |
 | `TEST_DATABASE_URL=… npx vitest run` (dans `web/`) | Multi-utilisateurs (RLS réelle), passerelle, commandes, contrat firmware ↔ API sur le corps exact produit par le firmware. |
-| `pio run -e master` / `-e slave` | Compilation des deux rôles. |
+| `pio run -e master` / `-e slave` | Compilation (même firmware, rôle initial différent). |
+| `npx vitest run src electron` (dans `web/`) | Plateforme OFFLINE (modèle local, identifiants), liste blanche de navigation Desktop. |
+| `node web/scripts/esp-sim.mjs --masters 2 --free 3 --duplicate 1` | Installation simulée (plusieurs MASTER, couveuses libres, ID en double) pour la plateforme OFFLINE et le portail. |
 
 **Non vérifié sur matériel** : portée et fiabilité ESP‑NOW réelles, cohabitation ESP‑NOW / point d'accès / Wi‑Fi Internet sur la même radio (changement de canal du routeur), endurance de la flash (≈ 2 écritures de bloc LittleFS par minute), timings moteur réels, consommation mémoire TLS en charge. Ces points doivent être validés sur les cartes avant mise en service.
 
 ## Mise en service
 
-Voir `web/API-DEPLOYMENT.md` (« Connecter le firmware »). En résumé : enregistrer le MASTER dans la page Équipements, copier sa clé dans `CLOUD_DEVICE_KEY`, définir `MESH_KEY_HEX` et `LOCAL_AP_PASSWORD` dans `include/secrets.h`, flasher `-e master` puis `-e slave`, associer chaque SLAVE à sa couveuse. Backend et firmware doivent être déployés ensemble (l'ancien protocole répond 410).
+Voir `web/API-DEPLOYMENT.md` (« Connecter le firmware »). En résumé : même clé d'installation (`MESH_KEY_HEX` ou saisie locale) sur toutes les couveuses ; flasher le firmware ; dans la plateforme OFFLINE (Équipements), choisir les MASTER et y associer les SLAVES détectés ; pour la synchronisation Cloud, activer chaque MASTER dans la page Équipements du Cloud (par son ID) et saisir la clé obtenue en local. Backend et firmware doivent être déployés ensemble (l'ancien protocole répond 410 ; les associations faites par adresse MAC dans une version antérieure sont à refaire).

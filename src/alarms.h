@@ -16,4 +16,6 @@ const char* name(AlarmId id);
 const char* shortName(AlarmId id);
 uint8_t journalCount();
 AlarmEntry journalEntry(uint8_t i);
+// Bips d'identification ("quelle est cette couveuse ?") pendant ms.
+void identify(uint32_t ms);
 }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HTTP en clair autorisé : les modules ESP32 n'exposent que HTTP sur le réseau local
+  (192.168.4.1, Wi-Fi de l'exploitation). Android ne permet pas de limiter cette
+  exception à des plages d'adresses ; l'application n'accepte de toute façon que des
+  adresses locales (src/services/local/espClient.js) et le Cloud est en HTTPS.
+-->
+<network-security-config>
+    <!-- capacitor:cleartext created ref -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

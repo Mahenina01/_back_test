@@ -137,7 +137,15 @@ FrameError decodeFrame(const uint8_t key[kMeshKeyLen], const uint8_t* data, size
 bool acceptFrame(ReplayState& s, const FrameHeader& h, uint32_t myBoot, bool requireEcho) {
   if (requireEcho && h.echoBoot != myBoot) return false;  // trame d'un demarrage precedent
   if (!s.known || h.senderBoot != s.boot) {
+    if (h.senderBoot == 0) return false;
+    for (uint32_t old : s.retired) {
+      if (old == h.senderBoot) return false;  // demarrage precedent du pair (rejeu)
+    }
     // Premier contact ou redemarrage du pair.
+    if (s.known) {
+      s.retired[s.retiredNext] = s.boot;
+      s.retiredNext = (uint8_t)((s.retiredNext + 1) % ReplayState::kRetired);
+    }
     s.known = true;
     s.boot = h.senderBoot;
     s.lastSeq = h.seq;
@@ -332,6 +340,145 @@ bool decodeCommandStatus(const uint8_t* in, size_t len, CommandStatusPayload& p)
   p.result = (CmdResult)in[16];
   p.detail = in[17];
   return p.result >= CmdResult::Received && p.result <= CmdResult::Failed;
+}
+
+
+// ---- Organisation locale ----
+const char* nodeRoleName(NodeRole r) {
+  switch (r) {
+    case NodeRole::Master: return "master";
+    case NodeRole::Slave: return "slave";
+    default: return "unknown";
+  }
+}
+
+static const char* const ASSIGN_OP_NAMES[] = {"", "join", "leave", "promote", "identify"};
+const char* assignOpName(AssignOp op) {
+  const uint8_t i = (uint8_t)op;
+  return i < sizeof(ASSIGN_OP_NAMES) / sizeof(ASSIGN_OP_NAMES[0]) ? ASSIGN_OP_NAMES[i] : "";
+}
+AssignOp assignOpFromName(const char* name) {
+  if (!name) return AssignOp::None;
+  for (uint8_t i = 1; i < sizeof(ASSIGN_OP_NAMES) / sizeof(ASSIGN_OP_NAMES[0]); i++) {
+    if (strcmp(name, ASSIGN_OP_NAMES[i]) == 0) return (AssignOp)i;
+  }
+  return AssignOp::None;
+}
+
+const char* assignResultText(AssignResult r) {
+  switch (r) {
+    case AssignResult::Ok: return "";
+    case AssignResult::WrongId: return "Identifiant different : la couveuse a change, relancez la detection";
+    case AssignResult::Refused: return "Couveuse associee a un autre MASTER";
+    case AssignResult::Storage: return "Memoire de la couveuse indisponible";
+    case AssignResult::Timeout: return "La couveuse ne repond pas";
+    default: return "Operation non prise en charge";
+  }
+}
+
+bool validName(const char* name) {
+  const size_t len = strnlen(name, kMaxNameLen + 1);
+  if (len > kMaxNameLen) return false;
+  // UTF-8 complet, sans caractere de controle ni guillemet / barre oblique
+  // inverse (les noms sont recopies tels quels dans le JSON).
+  size_t i = 0;
+  while (i < len) {
+    const uint8_t c = (uint8_t)name[i];
+    if (c < 0x20 || c == '"' || c == '\\' || c == 0x7F) return false;
+    size_t extra = 0;
+    if (c >= 0xF0 && c <= 0xF4) extra = 3;
+    else if (c >= 0xE0) extra = 2;
+    else if (c >= 0xC2 && c <= 0xDF) extra = 1;
+    else if (c >= 0x80) return false;
+    if (i + extra >= len && extra) return false;  // sequence tronquee
+    for (size_t k = 1; k <= extra; k++) {
+      if (((uint8_t)name[i + k] & 0xC0) != 0x80) return false;
+    }
+    i += 1 + extra;
+  }
+  return true;
+}
+
+static size_t putName(uint8_t* out, const char* name) {
+  const size_t len = strnlen(name, kMaxNameLen);
+  out[0] = (uint8_t)len;
+  memcpy(out + 1, name, len);
+  return 1 + len;
+}
+static bool getName(const uint8_t* in, size_t avail, char* name, size_t& used) {
+  if (avail < 1) return false;
+  const size_t len = in[0];
+  if (len > kMaxNameLen || avail < 1 + len) return false;
+  memcpy(name, in + 1, len);
+  name[len] = '\0';
+  used = 1 + len;
+  return validName(name);
+}
+
+size_t encodeAnnounce(const AnnouncePayload& p, uint8_t* out) {
+  memcpy(out, p.id, kIncubatorIdLen);
+  out[16] = (uint8_t)p.role;
+  out[17] = p.assigned ? 1 : 0;
+  memcpy(out + 18, p.masterId, kIncubatorIdLen);
+  out[34] = p.channel;
+  out[35] = p.members;
+  memset(out + 36, 0, 8);
+  strncpy(reinterpret_cast<char*>(out + 36), p.fw, 8);
+  return 44 + putName(out + 44, p.name);
+}
+bool decodeAnnounce(const uint8_t* in, size_t len, AnnouncePayload& p) {
+  if (len < 45) return false;
+  memcpy(p.id, in, kIncubatorIdLen);
+  p.role = (NodeRole)in[16];
+  if (p.role != NodeRole::Master && p.role != NodeRole::Slave) return false;
+  if (in[17] > 1) return false;
+  p.assigned = in[17] == 1;
+  memcpy(p.masterId, in + 18, kIncubatorIdLen);
+  p.channel = in[34];
+  p.members = in[35];
+  memcpy(p.fw, in + 36, 8);
+  p.fw[8] = '\0';
+  for (size_t i = 0; p.fw[i]; i++) {
+    if (p.fw[i] < 0x20 || p.fw[i] > 0x7E || p.fw[i] == '"' || p.fw[i] == '\\') return false;
+  }
+  size_t used = 0;
+  if (!getName(in + 44, len - 44, p.name, used) || len != 44 + used) return false;
+  uint8_t acc = 0;
+  for (uint8_t b : p.id) acc |= b;
+  return acc != 0 && p.channel >= 1 && p.channel <= 14;
+}
+
+size_t encodeAssign(const AssignPayload& p, uint8_t* out) {
+  put32(out, p.requestId);
+  out[4] = (uint8_t)p.op;
+  memcpy(out + 5, p.targetId, kIncubatorIdLen);
+  memcpy(out + 21, p.masterId, kIncubatorIdLen);
+  return 37 + putName(out + 37, p.masterName);
+}
+bool decodeAssign(const uint8_t* in, size_t len, AssignPayload& p) {
+  if (len < 38) return false;
+  p.requestId = get32(in);
+  p.op = (AssignOp)in[4];
+  if (p.op == AssignOp::None || (uint8_t)p.op > (uint8_t)AssignOp::Identify) return false;
+  memcpy(p.targetId, in + 5, kIncubatorIdLen);
+  memcpy(p.masterId, in + 21, kIncubatorIdLen);
+  size_t used = 0;
+  return getName(in + 37, len - 37, p.masterName, used) && len == 37 + used;
+}
+
+size_t encodeAssignAck(const AssignAckPayload& p, uint8_t* out) {
+  put32(out, p.requestId);
+  out[4] = (uint8_t)p.op;
+  out[5] = (uint8_t)p.result;
+  return 6;
+}
+bool decodeAssignAck(const uint8_t* in, size_t len, AssignAckPayload& p) {
+  if (len != 6) return false;
+  p.requestId = get32(in);
+  p.op = (AssignOp)in[4];
+  p.result = (AssignResult)in[5];
+  return p.op != AssignOp::None && (uint8_t)p.op <= (uint8_t)AssignOp::Identify &&
+         (uint8_t)p.result <= (uint8_t)AssignResult::Unsupported;
 }
 
 }  // namespace core

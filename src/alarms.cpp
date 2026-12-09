@@ -101,6 +101,8 @@ static bool pattern(AlarmId id, uint32_t t) {
   }
 }
 
+static uint32_t identifyUntil = 0;
+
 void update() {
   bool c[AL_COUNT] = {};
   c[AL_TEMP_HIGH]   = Control::critHigh;
@@ -123,8 +125,14 @@ void update() {
   AlarmId t = topUnacked();
   if (t != lastTop) { lastTop = t; t0 = millis(); }
   bool on = (t != AL_NONE) && pattern(t, millis() - t0);
+  // Identification demandee depuis la plateforme OFFLINE : bips courts.
+  const uint32_t now = millis();
+  if (identifyUntil && (int32_t)(identifyUntil - now) > 0) on = on || ((now / 200) % 3 == 0);
+  else identifyUntil = 0;
   digitalWrite(PIN_BUZZER, on ? OUT_ON : OUT_OFF);
 }
+
+void identify(uint32_t ms) { identifyUntil = millis() + ms; }
 
 uint8_t journalCount() { return store.count; }
 

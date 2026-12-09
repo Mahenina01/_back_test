@@ -47,11 +47,13 @@ describeDb('contrat firmware MASTER -> /gateway/sync (PostgreSQL réel)', () => 
     const login = await call('POST', 'auth/login', { body: { email, password: 'password-123' } });
     token = login.body.access_token;
     userId = login.body.user.id;
-    for (const name of ['Maître', 'Esclave A', 'Esclave B']) {
-      incubators.push((await call('POST', 'incubators', { token, body: { name } })).body.id);
-    }
+    // Identifiants CLOUD_INCUBATOR_ID portés par les modules (fixture firmware).
+    await query('DELETE FROM incubators WHERE id = ANY($1)', [Object.values(meta.ids)]);
+    incubators.push(meta.ids[meta.master], ...meta.slaves.map((hw) => meta.ids[hw]));
+    // Activation Cloud du MASTER par son identifiant relevé localement : la
+    // couveuse est créée, aucune adresse MAC n'est saisie.
     const registered = await call('POST', 'devices', {
-      token, body: { hardware_id: meta.master, incubator_id: incubators[0] },
+      token, body: { incubator_id: meta.ids[meta.master], name: 'Maître' },
     });
     expect(registered.status).toBe(201);
     key = registered.body.device_key;
@@ -66,15 +68,16 @@ describeDb('contrat firmware MASTER -> /gateway/sync (PostgreSQL réel)', () => 
     expect(body.nodes.map((node) => node.hw)).toEqual([meta.master, ...meta.slaves]);
     expect(body.records).toHaveLength(meta.records);
 
-    // 1er contact : les SLAVES annoncés sont rattachés au compte, puis associés.
-    expect((await sync({ nodes: body.nodes })).status).toBe(200);
+    // 1er contact : chaque SLAVE est rattaché à la couveuse de son identifiant
+    // (créée automatiquement dans le compte).
+    expect(body.nodes.map((node) => node.id)).toEqual(incubators);
+    const first = await sync({ nodes: body.nodes });
+    expect(first.status).toBe(200);
+    expect(first.body.rejected_nodes).toEqual([]);
     const devices = (await call('GET', 'devices', { token })).body;
     for (let index = 0; index < meta.slaves.length; index += 1) {
       const device = devices.find((item) => item.hardware_id === meta.slaves[index]);
-      expect(device).toMatchObject({ role: 'slave' });
-      expect((await call('PUT', `devices/${device.id}`, {
-        token, body: { incubator_id: incubators[index + 1] },
-      })).status).toBe(200);
+      expect(device).toMatchObject({ role: 'slave', incubator_id: incubators[index + 1] });
     }
     // Commandes que le MASTER a traitées (identifiants fixés dans la fixture).
     for (const command of meta.commands) {

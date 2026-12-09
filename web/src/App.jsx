@@ -1,56 +1,54 @@
 import React, { lazy, Suspense } from 'react';
 
-import {
-  BrowserRouter,
-  Navigate,
-  Route,
-  Routes,
-} from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 
-import Layout from './components/Layout';
+import OnlineLayout from './components/online/OnlineLayout';
+import { Spinner, Toaster } from './components/ui';
 import { AuthProvider } from './context/AuthContext';
 import { IncubatorProvider } from './context/IncubatorContext';
 import { LiveDataProvider } from './context/LiveDataContext';
 import { MqttProvider } from './context/MqttContext';
 
-const Alarmes = lazy(() => import('./pages/Alarmes'));
-const Commandes = lazy(() => import('./pages/Commandes'));
-const Dashboard = lazy(() => import('./pages/Dashboard'));
-const Equipements = lazy(() => import('./pages/Equipements'));
-const Historique = lazy(() => import('./pages/Historique'));
-const Login = lazy(() => import('./pages/Login'));
-const Parametres = lazy(() => import('./pages/parametres'));
-const Profils = lazy(() => import('./pages/Profils'));
-const Synoptique = lazy(() => import('./pages/Synoptique'));
+// Plateforme ONLINE (Cloud) : site Web et contenu chargé par l'application.
+const Alertes = lazy(() => import('./pages/online/Alertes'));
+const Commandes = lazy(() => import('./pages/online/Commandes'));
+const Couveuses = lazy(() => import('./pages/online/Couveuses'));
+const Dashboard = lazy(() => import('./pages/online/Dashboard'));
+const Equipements = lazy(() => import('./pages/online/Equipements'));
+const Historique = lazy(() => import('./pages/online/Historique'));
+const Login = lazy(() => import('./pages/online/Login'));
+const Parametres = lazy(() => import('./pages/online/Parametres'));
+const Profil = lazy(() => import('./pages/online/Profil'));
+const Profils = lazy(() => import('./pages/online/Profils'));
+const Supervision = lazy(() => import('./pages/online/Supervision'));
 
-function App() {
+export default function App() {
   return (
     <MqttProvider>
       <BrowserRouter>
         <AuthProvider>
           <IncubatorProvider>
             <LiveDataProvider>
-              <Suspense fallback={
-                <div
-                  className="flex min-h-screen items-center justify-center text-sm text-[var(--color-ink-soft)]"
-                  role="status"
-                  aria-live="polite"
-                >
-                  Chargement de la page…
-                </div>
-              }>
+              <Toaster />
+              <Suspense fallback={<Spinner label="Chargement de la page…" className="min-h-[50vh]" />}>
                 <Routes>
                   <Route path="/login" element={<Login />} />
-                  <Route path="/" element={<Layout />}>
+                  <Route path="/" element={<OnlineLayout />}>
                     <Route index element={<Navigate to="/dashboard" replace />} />
                     <Route path="dashboard" element={<Dashboard />} />
-                    <Route path="synoptique" element={<Synoptique />} />
+                    <Route path="couveuses" element={<Couveuses />} />
+                    <Route path="supervision" element={<Supervision />} />
                     <Route path="historique" element={<Historique />} />
+                    <Route path="alertes" element={<Alertes />} />
                     <Route path="commandes" element={<Commandes />} />
                     <Route path="profils" element={<Profils />} />
-                    <Route path="alarmes" element={<Alarmes />} />
-                    <Route path="parametres" element={<Parametres />} />
                     <Route path="equipements" element={<Equipements />} />
+                    <Route path="parametres" element={<Parametres />} />
+                    <Route path="profil" element={<Profil />} />
+                    {/* Anciennes adresses */}
+                    <Route path="synoptique" element={<Navigate to="/supervision" replace />} />
+                    <Route path="alarmes" element={<Navigate to="/alertes" replace />} />
+                    <Route path="*" element={<Navigate to="/dashboard" replace />} />
                   </Route>
                 </Routes>
               </Suspense>
@@ -61,5 +59,3 @@ function App() {
     </MqttProvider>
   );
 }
-
-export default App;

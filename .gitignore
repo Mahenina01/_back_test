@@ -9,3 +9,5 @@ web/node_modules/
 web/dist/
 web/.env.local
 .vercel/
+web/dist-app/
+web/release/

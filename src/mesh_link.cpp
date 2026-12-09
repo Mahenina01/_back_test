@@ -10,23 +10,24 @@
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 
+#include "alarms.h"
 #include "commands.h"
+#include "core/sha256.h"
 #include "core/sync_json.h"
 #include "config.h"
+#include "identity.h"
+#include "net.h"
 #include "sensors.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
 #endif
 // Cle reseau ESP-NOW : 64 caracteres hexadecimaux, propre a CHAQUE installation
-// (MASTER et SLAVES d'un meme proprietaire). Sans cle, la radio reste coupee :
-// la couveuse fonctionne seule et aucun module etranger ne peut s'y connecter.
+// (toutes les couveuses d'un meme proprietaire). Sans cle, la radio reste
+// coupee : la couveuse fonctionne seule et aucun module etranger ne peut s'y
+// connecter. Elle peut aussi etre saisie sur le portail de secours (NVS).
 #ifndef MESH_KEY_HEX
 #define MESH_KEY_HEX ""
-#endif
-// Optionnel (SLAVE) : n'accepter que ce MASTER, ex. "24D7EB0A1B2C".
-#ifndef MESH_MASTER_MAC
-#define MESH_MASTER_MAC ""
 #endif
 
 namespace MeshLink {
@@ -37,6 +38,8 @@ static constexpr uint32_t JOURNAL_PERIOD_MS = 60000;
 static constexpr const char* JOURNAL_PATH = "/journal.bin";
 static constexpr uint32_t CHANNEL_HOP_MS = 2500;    // > periode des balises (2 s)
 static constexpr size_t RX_QUEUE_LEN = 16;
+static constexpr const char* ORG_NS = "meshorg";    // organisation MASTER/SLAVE
+static constexpr uint32_t ROLE_RESTART_MS = 1500;   // laisse partir l'accuse avant le redemarrage
 
 // ---------------------------------------------------------------- Stockage
 class LfsStorage : public Storage {
@@ -198,6 +201,17 @@ static bool parseKey(const char* hex, uint8_t out[kMeshKeyLen]) {
   return acc != 0;
 }
 
+static char nvsKeyHex[65] = "";
+static bool keyFromNvs = false;
+static bool keyOk = false;
+
+static bool isHex(const char* s, size_t len) {
+  if (strlen(s) != len) return false;
+  for (size_t i = 0; i < len; i++)
+    if (!isxdigit((unsigned char)s[i])) return false;
+  return true;
+}
+
 static uint32_t nonZeroRandom() {
   uint32_t v = 0;
   while (v == 0) v = esp_random();
@@ -211,16 +225,14 @@ static uint8_t radioChannel() {
   return primary;
 }
 
-#if NODE_ROLE_MASTER
+// Un seul des deux coeurs existe, selon le role choisi localement.
 static MasterCore* masterCore = nullptr;
+static SlaveCore* slaveCore = nullptr;
 static volatile bool cloudIsOnline = false;
 static portMUX_TYPE timeMux = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t pendingServerTime = 0;
-#else
-static SlaveCore* slaveCore = nullptr;
 static uint32_t lastHopMs = 0;
 static uint8_t savedChannel = 0;
-#endif
 
 // Commandes de la page locale d'un SLAVE (sur le MASTER : MasterCore).
 struct LocalCommand {
@@ -229,22 +241,97 @@ struct LocalCommand {
   CmdResult result;
   uint8_t detail;
 };
-#if !NODE_ROLE_MASTER
 static LocalCommand localCommands[8] = {};
 static uint8_t localNext = 0;
 static LocalCommand* localAsync = nullptr;
-#endif
+
+// ------------------------------------------------ Organisation persistante
+// Cote SLAVE : son MASTER (adresse interne + identifiant + nom).
+// Cote MASTER : la liste de ses SLAVES. Ecrit sous Guard (boucle principale).
+class NvsMeshConfig : public IMeshConfig {
+ public:
+  bool saveAssignment(const MacAddr& master, const uint8_t masterId[kIncubatorIdLen],
+                      const char* masterName) override {
+    Preferences pr;
+    if (!pr.begin(ORG_NS, false)) return false;
+    bool ok = pr.putBytes("mmac", master.b, 6) == 6;
+    ok &= pr.putBytes("mid", masterId, kIncubatorIdLen) == kIncubatorIdLen;
+    ok &= pr.putString("mname", masterName ? masterName : "") == strlen(masterName ? masterName : "");
+    pr.end();
+    return ok;
+  }
+  bool clearAssignment() override {
+    Preferences pr;
+    if (!pr.begin(ORG_NS, false)) return false;
+    pr.remove("mmac");
+    pr.remove("mid");
+    pr.remove("mname");
+    pr.end();
+    return true;
+  }
+  bool becomeMaster() override {
+    // Demande par le MASTER actuel (plateforme OFFLINE) : nouveau role au
+    // redemarrage ; la couveuse quitte son MASTER.
+    if (!Identity::setRole(true) || !clearAssignment()) return false;
+    Net::scheduleRestart(ROLE_RESTART_MS);
+    return true;
+  }
+  void identify() override { Alarms::identify(6000); }
+  bool saveMembers(const Member* members, size_t count) override {
+    Preferences pr;
+    if (!pr.begin(ORG_NS, false)) return false;
+    bool ok = true;
+    if (count) ok = pr.putBytes("members", members, count * sizeof(Member)) == count * sizeof(Member);
+    else pr.remove("members");
+    pr.end();
+    if (!ok) Serial.println("Mesh: liste des SLAVES non enregistree (NVS)");
+    return ok;
+  }
+};
+static NvsMeshConfig orgConfig;
+
+static void restoreOrganisation() {
+  Preferences pr;
+  if (!pr.begin(ORG_NS, true)) return;
+  if (masterCore) {
+    IMeshConfig::Member members[MasterCore::kMaxNodes];
+    const size_t len = pr.getBytesLength("members");
+    if (len && len % sizeof(IMeshConfig::Member) == 0 && len <= sizeof(members)) {
+      pr.getBytes("members", members, len);
+      size_t restored = 0;
+      for (size_t i = 0; i < len / sizeof(IMeshConfig::Member); i++) {
+        members[i].name[kMaxNameLen] = '\0';
+        if (!validName(members[i].name)) members[i].name[0] = '\0';
+        restored += masterCore->restoreMember(members[i].mac, members[i].id, members[i].name) ? 1 : 0;
+      }
+      Serial.printf("Mesh: %u SLAVE(s) associe(s)\n", (unsigned)restored);
+    }
+  } else if (slaveCore && pr.getBytesLength("mmac") == 6 && pr.getBytesLength("mid") == kIncubatorIdLen) {
+    MacAddr master;
+    uint8_t masterId[kIncubatorIdLen];
+    char masterName[kMaxNameLen + 1] = "";
+    pr.getBytes("mmac", master.b, 6);
+    pr.getBytes("mid", masterId, kIncubatorIdLen);
+    pr.getString("mname", masterName, sizeof(masterName));
+    if (!validName(masterName)) masterName[0] = '\0';
+    slaveCore->restoreAssignment(master, masterId, masterName);
+    char idText[37];
+    bytesToUuid(masterId, idText);
+    Serial.printf("Mesh: SLAVE de %s (%s)\n", masterName, idText);
+  }
+  pr.end();
+}
 
 Guard::Guard() { if (mutex) xSemaphoreTake(mutex, portMAX_DELAY); }
 Guard::~Guard() { if (mutex) xSemaphoreGive(mutex); }
 
 bool radioEnabled() { return radioOn; }
+bool keyConfigured() { return keyOk; }
 const MacAddr& self() { return selfMac; }
 uint8_t channel() { return currentChannel; }
 RecordRing& journal() { return ring; }
 CompactReading ownLive() { return lastLive; }
 
-#if NODE_ROLE_MASTER
 MasterCore& master() { return *masterCore; }
 void setCloudOnline(bool online) { cloudIsOnline = online; }
 bool cloudOnline() { return cloudIsOnline; }
@@ -253,14 +340,25 @@ void setServerTime(uint32_t epoch) {
   pendingServerTime = epoch;
   portEXIT_CRITICAL(&timeMux);
 }
-#else
-SlaveCore& slave() { return *slaveCore; }
-#endif
+
+static core::Identity ownIdentity() {
+  core::Identity identity;
+  memcpy(identity.id, Identity::id(), kIncubatorIdLen);
+  strlcpy(identity.name, Identity::name(), sizeof(identity.name));
+  strlcpy(identity.fw, FW_VERSION, sizeof(identity.fw));
+  return identity;
+}
+
+void refreshIdentity() {
+  Guard guard;
+  if (masterCore) masterCore->setIdentity(ownIdentity());
+  if (slaveCore) slaveCore->setIdentity(ownIdentity());
+}
 
 void begin() {
   mutex = xSemaphoreCreateMutex();
   rxQueue = xQueueCreate(RX_QUEUE_LEN, sizeof(RxFrame));
-  WiFi.macAddress(selfMac.b);  // identifiant materiel = MAC station
+  WiFi.macAddress(selfMac.b);  // adresse interne d'acheminement (jamais affichee comme identifiant)
 
   if (storage.open(RecordRing::fileSize(JOURNAL_CAPACITY, kCompactReadingLen)) &&
       ring.begin(&storage, JOURNAL_CAPACITY, kCompactReadingLen, nonZeroRandom())) {
@@ -269,28 +367,39 @@ void begin() {
                   (unsigned long)JOURNAL_CAPACITY);
   }
 
-  const bool keyOk = parseKey(MESH_KEY_HEX, meshKey);
+  // Cle du portail de secours (NVS) prioritaire sur celle du firmware.
+  Preferences cfg;
+  if (cfg.begin("meshcfg", true)) {
+    cfg.getString("key", nvsKeyHex, sizeof(nvsKeyHex));
+    cfg.end();
+  }
+  const char* keyHex = nvsKeyHex[0] ? nvsKeyHex : MESH_KEY_HEX;
+  keyFromNvs = nvsKeyHex[0] != 0;
+  keyOk = parseKey(keyHex, meshKey);
   if (!keyOk) {
     memset(meshKey, 0, sizeof(meshKey));
-    Serial.println("Mesh: MESH_KEY_HEX absente ou invalide (64 hex) : liaison MASTER/SLAVE desactivee.");
+    Serial.println("Mesh: cle reseau absente ou invalide (64 hex) : liaison MASTER/SLAVE desactivee.");
   }
   const uint32_t bootId = nonZeroRandom();
-#if NODE_ROLE_MASTER
-  masterCore = new MasterCore(meshKey, selfMac, bootId, transport, espClock, Commands::incubator, ring);
-#else
-  slaveCore = new SlaveCore(meshKey, selfMac, bootId, FW_VERSION, transport, espClock, Commands::incubator, ring,
-                            Commands::incubator);
-  MacAddr pinned;
-  if (MESH_MASTER_MAC[0] && MacAddr::fromHex(MESH_MASTER_MAC, pinned)) slaveCore->setPinnedMaster(pinned);
-  Preferences prefs;
-  if (prefs.begin("mesh", true)) {
-    savedChannel = prefs.getUChar("ch", 0);
-    prefs.end();
+  if (Identity::isMaster()) {
+    masterCore = new MasterCore(meshKey, selfMac, bootId, transport, espClock, Commands::incubator, ring);
+    masterCore->setIdentity(ownIdentity());
+    masterCore->setConfig(&orgConfig);
+  } else {
+    slaveCore = new SlaveCore(meshKey, selfMac, bootId, FW_VERSION, transport, espClock, Commands::incubator, ring,
+                              Commands::incubator);
+    slaveCore->setIdentity(ownIdentity());
+    slaveCore->setConfig(&orgConfig);
+    Preferences prefs;
+    if (prefs.begin("mesh", true)) {
+      savedChannel = prefs.getUChar("ch", 0);
+      prefs.end();
+    }
+    if (savedChannel >= 1 && savedChannel <= 13) {
+      esp_wifi_set_channel(savedChannel, WIFI_SECOND_CHAN_NONE);  // dernier canal du MASTER
+    }
   }
-  if (savedChannel >= 1 && savedChannel <= 13) {
-    esp_wifi_set_channel(savedChannel, WIFI_SECOND_CHAN_NONE);  // dernier canal du MASTER
-  }
-#endif
+  restoreOrganisation();
   lastLive = Commands::incubator.reading();
   if (!keyOk) return;
 
@@ -301,9 +410,7 @@ void begin() {
   esp_now_register_recv_cb(onReceive);
   radioOn = true;
   ensurePeer(MacAddr::broadcast());
-  char hex[13];
-  selfMac.toHex(hex);
-  Serial.printf("Mesh: %s %s pret (canal %u)\n", NODE_ROLE_NAME, hex, radioChannel());
+  Serial.printf("Mesh: %s pret (canal %u)\n", Identity::roleName(), radioChannel());
 }
 
 static void appendJournal() {
@@ -313,7 +420,6 @@ static void appendJournal() {
   if (!ring.append(raw)) Serial.println("Journal: ecriture flash echouee");
 }
 
-#if !NODE_ROLE_MASTER
 static void manageChannel(uint32_t now) {
   // Canal du MASTER memorise pour le retrouver vite au prochain demarrage.
   if (slaveCore->masterReachable()) {
@@ -328,6 +434,9 @@ static void manageChannel(uint32_t now) {
     }
     return;
   }
+  // Non associee mais calee sur un MASTER de l'installation : elle reste
+  // detectable sur ce canal.
+  if (slaveCore->anchored()) return;
   // MASTER introuvable : balayage des canaux, sauf si un telephone est connecte
   // au point d'acces local (changer de canal le deconnecterait).
   if (!radioOn || WiFi.softAPgetStationNum() > 0 || now - lastHopMs < CHANNEL_HOP_MS) return;
@@ -335,7 +444,6 @@ static void manageChannel(uint32_t now) {
   const uint8_t next = currentChannel >= 13 ? 1 : currentChannel + 1;
   esp_wifi_set_channel(next, WIFI_SECOND_CHAN_NONE);
 }
-#endif
 
 void update() {
   const uint32_t now = millis();
@@ -356,50 +464,48 @@ void update() {
       MacAddr src;
       memcpy(src.b, frame.src, 6);
       // L'API ESP-NOW ne donne pas l'adresse de destination : seules les
-      // balises sont diffusees. L'etiquette HMAC lie la destination, donc une
-      // trame detournee de son destinataire echoue a la verification.
-      const MacAddr dst = (frame.len > 2 && frame.data[2] == (uint8_t)MsgType::Beacon) ? MacAddr::broadcast() : selfMac;
-#if NODE_ROLE_MASTER
-      masterCore->onFrame(src, dst, frame.data, frame.len);
-#else
-      slaveCore->onFrame(src, dst, frame.data, frame.len);
-#endif
+      // balises et les annonces sont diffusees. L'etiquette HMAC lie la
+      // destination, donc une trame detournee echoue a la verification.
+      const uint8_t type = frame.len > 2 ? frame.data[2] : 0;
+      const bool broadcast = type == (uint8_t)MsgType::Beacon || type == (uint8_t)MsgType::Announce;
+      const MacAddr dst = broadcast ? MacAddr::broadcast() : selfMac;
+      if (masterCore) masterCore->onFrame(src, dst, frame.data, frame.len);
+      else slaveCore->onFrame(src, dst, frame.data, frame.len);
     }
 
     currentChannel = radioChannel();
-#if NODE_ROLE_MASTER
-    uint32_t serverTime = 0;
-    portENTER_CRITICAL(&timeMux);
-    serverTime = pendingServerTime;
-    pendingServerTime = 0;
-    portEXIT_CRITICAL(&timeMux);
-    if (serverTime) {
-      const uint32_t local = Sensors::nowEpoch();
-      const uint32_t diff = local > serverTime ? local - serverTime : serverTime - local;
-      if (!Sensors::timeValid || diff > 2) {
-        Sensors::setEpoch(serverTime);
-        Serial.printf("Heure: synchronisee sur le serveur (ecart %lu s)\n", (unsigned long)diff);
+    if (masterCore) {
+      uint32_t serverTime = 0;
+      portENTER_CRITICAL(&timeMux);
+      serverTime = pendingServerTime;
+      pendingServerTime = 0;
+      portEXIT_CRITICAL(&timeMux);
+      if (serverTime) {
+        const uint32_t local = Sensors::nowEpoch();
+        const uint32_t diff = local > serverTime ? local - serverTime : serverTime - local;
+        if (!Sensors::timeValid || diff > 2) {
+          Sensors::setEpoch(serverTime);
+          Serial.printf("Heure: synchronisee sur le serveur (ecart %lu s)\n", (unsigned long)diff);
+        }
       }
-    }
-    masterCore->setChannel(currentChannel);
-    masterCore->setCloudOnline(cloudIsOnline);
-    masterCore->tick();
-#else
-    if (localAsync) {
-      uint8_t detail = CD_NONE;
-      const CmdResult result = Commands::incubator.poll(detail);
-      if (result != CmdResult::Executing) {
-        localAsync->result = result;
-        localAsync->detail = detail;
-        localAsync = nullptr;
+      masterCore->setChannel(currentChannel);
+      masterCore->setCloudOnline(cloudIsOnline);
+      masterCore->tick();  // aussi sans radio : commandes locales
+    } else {
+      if (localAsync) {
+        uint8_t detail = CD_NONE;
+        const CmdResult result = Commands::incubator.poll(detail);
+        if (result != CmdResult::Executing) {
+          localAsync->result = result;
+          localAsync->detail = detail;
+          localAsync = nullptr;
+        }
       }
+      slaveCore->setRadioChannel(currentChannel);
+      slaveCore->tick();
     }
-    slaveCore->tick();
-#endif
   }
-#if !NODE_ROLE_MASTER
-  manageChannel(now);
-#endif
+  if (slaveCore) manageChannel(now);
 }
 
 static void randomUuid(uint8_t id[kCommandIdLen]) {
@@ -411,7 +517,26 @@ static void randomUuid(uint8_t id[kCommandIdLen]) {
   id[8] = (id[8] & 0x3F) | 0x80;  // variante RFC 4122
 }
 
-bool localCommand(const char* targetHex, const char* actuatorName, const char* action, char idOut[37],
+// Couveuse visee : CLOUD_INCUBATOR_ID (UUID) ou, pour les anciens clients,
+// adresse interne en hexadecimal.
+static bool resolveTarget(const char* target, MacAddr& out, const char*& error) {
+  out = selfMac;
+  if (!target || !target[0]) return true;
+  uint8_t id[kIncubatorIdLen];
+  if (strlen(target) == 36 && uuidToBytes(target, id)) {
+    if (idEqual(id, Identity::id())) return true;
+    if (masterCore && masterCore->findById(id, out)) return true;
+    error = masterCore ? "Couveuse non associee a ce MASTER" : "Un SLAVE ne pilote que sa propre couveuse";
+    return false;
+  }
+  if (!MacAddr::fromHex(target, out)) {
+    error = "Couveuse invalide";
+    return false;
+  }
+  return true;
+}
+
+bool localCommand(const char* target, const char* actuatorName, const char* action, char idOut[37],
                   const char*& error) {
   const Actuator actuator = actuatorFromName(actuatorName);
   if (actuator == Actuator::Unknown) {
@@ -422,36 +547,33 @@ bool localCommand(const char* targetHex, const char* actuatorName, const char* a
     error = "Valeur invalide";
     return false;
   }
-  MacAddr target = selfMac;
-  if (targetHex && targetHex[0] && !MacAddr::fromHex(targetHex, target)) {
-    error = "Module invalide";
-    return false;
-  }
   uint8_t id[kCommandIdLen];
   randomUuid(id);
   Guard guard;
-#if NODE_ROLE_MASTER
-  // Meme chemin que les commandes du serveur : retransmission, etats, dedoublonnage.
-  if (masterCore->submit(id, target, actuator, action, false) == MasterCore::Submit::Full) {
-    error = "Trop de commandes en cours";
-    return false;
+  MacAddr mac;
+  if (!resolveTarget(target, mac, error)) return false;
+  if (masterCore) {
+    // Meme chemin que les commandes du serveur : retransmission, etats, dedoublonnage.
+    if (masterCore->submit(id, mac, actuator, action, false) == MasterCore::Submit::Full) {
+      error = "Trop de commandes en cours";
+      return false;
+    }
+  } else {
+    if (mac != selfMac) {
+      error = "Un SLAVE ne pilote que sa propre couveuse";
+      return false;
+    }
+    LocalCommand& slot = localCommands[localNext];
+    if (&slot == localAsync) {
+      error = "Commande precedente en cours";
+      return false;
+    }
+    localNext = (localNext + 1) % (sizeof(localCommands) / sizeof(localCommands[0]));
+    slot = {true, {}, CmdResult::None, CD_NONE};
+    memcpy(slot.id, id, kCommandIdLen);
+    slot.result = Commands::incubator.execute(actuator, action, slot.detail);
+    if (slot.result == CmdResult::Executing) localAsync = &slot;
   }
-#else
-  if (target != selfMac) {
-    error = "Un SLAVE ne pilote que sa propre couveuse";
-    return false;
-  }
-  LocalCommand& slot = localCommands[localNext];
-  if (&slot == localAsync) {
-    error = "Commande precedente en cours";
-    return false;
-  }
-  localNext = (localNext + 1) % (sizeof(localCommands) / sizeof(localCommands[0]));
-  slot = {true, {}, CmdResult::None, CD_NONE};
-  memcpy(slot.id, id, kCommandIdLen);
-  slot.result = Commands::incubator.execute(actuator, action, slot.detail);
-  if (slot.result == CmdResult::Executing) localAsync = &slot;
-#endif
   bytesToUuid(id, idOut);
   return true;
 }
@@ -460,9 +582,7 @@ bool localCommandStatus(const char* idText, CmdResult& status, uint8_t& detail) 
   uint8_t id[kCommandIdLen];
   if (!uuidToBytes(idText, id)) return false;
   Guard guard;
-#if NODE_ROLE_MASTER
-  return masterCore->commandStatus(id, status, detail);
-#else
+  if (masterCore) return masterCore->commandStatus(id, status, detail);
   for (const auto& c : localCommands) {
     if (c.used && memcmp(c.id, id, kCommandIdLen) == 0) {
       status = c.result;
@@ -471,50 +591,254 @@ bool localCommandStatus(const char* idText, CmdResult& status, uint8_t& detail) 
     }
   }
   return false;
-#endif
 }
+
+// Ecriture bornee : n == size signale un debordement.
+struct Out {
+  char* out;
+  size_t size;
+  size_t n = 0;
+  template <typename... Args>
+  void put(const char* fmt, Args... args) {
+    if (n >= size) return;
+    const int w = snprintf(out + n, size - n, fmt, args...);
+    n = (w < 0) ? size : n + (size_t)w;
+  }
+  size_t done() const { return n < size ? n : 0; }
+};
 
 size_t statusJson(char* out, size_t size) {
   Guard guard;
-  char hex[13];
+  Out o{out, size};
+  char hex[13], uuid[37];
   selfMac.toHex(hex);
+  o.put("{\"role\":\"%s\",\"id\":\"%s\",\"name\":\"%s\",\"hw\":\"%s\",\"fw\":\"%s\",\"radio\":%s,\"channel\":%u,",
+        Identity::roleName(), Identity::idText(), Identity::name(), hex, FW_VERSION, radioOn ? "true" : "false",
+        currentChannel);
+  o.put("\"journal\":{\"count\":%lu,\"pending\":%lu,\"lost\":%lu},", (unsigned long)ring.count(),
+        (unsigned long)ring.pending(), (unsigned long)ring.lost());
+  char fields[720];
+  readingFields(lastLive, fields, sizeof(fields));
+  o.put("\"live\":{%s},", fields);
+  if (masterCore) {
+    o.put("\"cloud\":%s,\"nodes\":[", cloudIsOnline ? "true" : "false");
+    bool first = true;
+    for (size_t i = 0; i < masterCore->nodeCapacity(); i++) {
+      const MasterCore::Node& node = masterCore->node(i);
+      if (!node.used) continue;
+      node.mac.toHex(hex);
+      bytesToUuid(node.id, uuid);
+      const bool online = masterCore->nodeOnline(i);
+      o.put("%s{\"id\":\"%s\",\"name\":\"%s\",\"hw\":\"%s\",\"online\":%s,\"last_seen_s\":%lu,\"pending\":%lu",
+            first ? "" : ",", uuid, node.name, hex, online ? "true" : "false",
+            (unsigned long)(node.lastSeenMs ? masterCore->nodeAgeMs(i) / 1000 : 0),
+            (unsigned long)(node.hasLive ? node.live.headSeq - node.live.ackedSeq : 0));
+      if (node.hasLive && readingFields(node.live.reading, fields, sizeof(fields))) {
+        o.put(",\"fw\":\"%s\",\"live\":{%s}", node.live.fw, fields);
+      }
+      o.put("}");
+      first = false;
+    }
+    o.put("]}");
+  } else {
+    bytesToUuid(slaveCore->masterId(), uuid);
+    o.put("\"assigned\":%s,\"master_id\":\"%s\",\"master_name\":\"%s\",\"master_reachable\":%s,\"cloud\":%s}",
+          slaveCore->assigned() ? "true" : "false", slaveCore->assigned() ? uuid : "", slaveCore->masterName(),
+          slaveCore->masterReachable() ? "true" : "false", slaveCore->cloudOnline() ? "true" : "false");
+  }
+  return o.done();
+}
+
+size_t modulesJson(char* out, size_t size) {
+  Guard guard;
+  Out o{out, size};
+  char uuid[37], other[37];
+  o.put("{\"role\":\"%s\",\"self\":{\"id\":\"%s\",\"name\":\"%s\",\"fw\":\"%s\"},\"radio\":%s,\"key\":%s,",
+        Identity::roleName(), Identity::idText(), Identity::name(), FW_VERSION, radioOn ? "true" : "false",
+        keyOk ? "true" : "false");
+  if (!masterCore) {
+    bytesToUuid(slaveCore->masterId(), uuid);
+    o.put("\"assigned\":%s,\"master\":{\"id\":\"%s\",\"name\":\"%s\",\"reachable\":%s}}",
+          slaveCore->assigned() ? "true" : "false", slaveCore->assigned() ? uuid : "", slaveCore->masterName(),
+          slaveCore->masterReachable() ? "true" : "false");
+    return o.done();
+  }
+  MasterCore& m = *masterCore;
+  o.put("\"capacity\":%u,\"members\":[", (unsigned)m.nodeCapacity());
+  bool first = true;
+  for (size_t i = 0; i < m.nodeCapacity(); i++) {
+    const MasterCore::Node& node = m.node(i);
+    if (!node.used) continue;
+    bytesToUuid(node.id, uuid);
+    // Present : vu recemment (annonce ou mesure).
+    bool present = m.nodeOnline(i);
+    const char* fw = node.hasLive ? node.live.fw : "";
+    for (size_t k = 0; k < m.seenCapacity(); k++) {
+      if (m.seenFresh(k) && m.seen(k).mac == node.mac) {
+        present = true;
+        if (!fw[0]) fw = m.seen(k).info.fw;
+      }
+    }
+    o.put("%s{\"id\":\"%s\",\"name\":\"%s\",\"online\":%s,\"present\":%s,\"last_seen_s\":%ld,\"fw\":\"%s\",\"conflict\":%s}",
+          first ? "" : ",", uuid, node.name, m.nodeOnline(i) ? "true" : "false", present ? "true" : "false",
+          node.lastSeenMs ? (long)(m.nodeAgeMs(i) / 1000) : -1L, fw,
+          m.idConflict(node.id, node.mac) ? "true" : "false");
+    first = false;
+  }
+  o.put("],\"detected\":[");
+  first = true;
+  for (size_t i = 0; i < m.seenCapacity(); i++) {
+    if (!m.seenFresh(i)) continue;
+    const MasterCore::Seen& seen = m.seen(i);
+    const AnnouncePayload& info = seen.info;
+    bytesToUuid(info.id, uuid);
+    bytesToUuid(info.masterId, other);
+    bool member = false;
+    for (size_t k = 0; k < m.nodeCapacity(); k++) member |= m.node(k).used && m.node(k).mac == seen.mac;
+    // Nom du MASTER de cette couveuse, s'il est lui-meme detecte (ou si c'est nous).
+    const char* masterName = "";
+    if (info.assigned) {
+      if (idEqual(info.masterId, Identity::id())) masterName = Identity::name();
+      for (size_t k = 0; k < m.seenCapacity() && !masterName[0]; k++) {
+        if (m.seenFresh(k) && idEqual(m.seen(k).info.id, info.masterId)) masterName = m.seen(k).info.name;
+      }
+    }
+    o.put("%s{\"id\":\"%s\",\"name\":\"%s\",\"role\":\"%s\",\"assigned\":%s,\"master_id\":\"%s\",\"master_name\":\"%s\","
+          "\"member\":%s,\"members\":%u,\"fw\":\"%s\",\"channel\":%u,\"age_s\":%lu,\"conflict\":%s}",
+          first ? "" : ",", uuid, info.name, nodeRoleName(info.role), info.assigned ? "true" : "false",
+          info.assigned ? other : "", masterName, member ? "true" : "false", (unsigned)info.members, info.fw,
+          (unsigned)info.channel, (unsigned long)((millis() - seen.lastSeenMs) / 1000),
+          m.idConflict(info.id, seen.mac) ? "true" : "false");
+    first = false;
+  }
+  o.put("]}");
+  return o.done();
+}
+
+bool organise(const char* idText, const char* opName, uint32_t& requestId, const char*& error) {
+  requestId = 0;
+  if (!masterCore) {
+    error = "Seul un MASTER organise les couveuses";
+    return false;
+  }
+  if (!radioOn) {
+    error = "Liaison locale inactive : configurez la cle reseau de l'installation";
+    return false;
+  }
+  uint8_t id[kIncubatorIdLen];
+  if (!idText || strlen(idText) != 36 || !uuidToBytes(idText, id)) {
+    error = "Identifiant de couveuse invalide";
+    return false;
+  }
+  const AssignOp op = assignOpFromName(opName);
+  if (op == AssignOp::None) {
+    error = "Operation inconnue";
+    return false;
+  }
+  Guard guard;
+  switch (masterCore->requestConfig(id, op, requestId)) {
+    case MasterCore::ConfigStart::Started: return true;
+    case MasterCore::ConfigStart::Done: return true;
+    case MasterCore::ConfigStart::NotFound: error = "Couveuse non detectee sur le reseau local"; break;
+    case MasterCore::ConfigStart::Conflict: error = "Identifiant porte par plusieurs couveuses : corrigez le doublon"; break;
+    case MasterCore::ConfigStart::IsMaster: error = "Cette couveuse est un MASTER : changez son role sur son interface"; break;
+    case MasterCore::ConfigStart::NotMember: error = "Cette couveuse n'est pas associee a ce MASTER"; break;
+    case MasterCore::ConfigStart::Full: error = "19 SLAVES au maximum par MASTER"; break;
+    case MasterCore::ConfigStart::Busy: error = "Operation deja en cours pour cette couveuse"; break;
+  }
+  return false;
+}
+
+size_t organiseStatusJson(uint32_t requestId, char* out, size_t size) {
+  if (!masterCore) return 0;
+  Guard guard;
+  MasterCore::ConfigState state;
+  AssignResult result;
+  AssignOp op;
+  if (!masterCore->configStatus(requestId, state, result, op)) return 0;
+  const char* name = state == MasterCore::ConfigState::Pending ? "pending"
+                     : state == MasterCore::ConfigState::Succeeded ? "succeeded" : "failed";
+  Out o{out, size};
+  o.put("{\"request\":%lu,\"op\":\"%s\",\"state\":\"%s\",\"error\":\"%s\"}", (unsigned long)requestId, assignOpName(op),
+        name, state == MasterCore::ConfigState::Failed ? assignResultText(result) : "");
+  return o.done();
+}
+
+const char* setOwnRole(bool asMaster) {
+  if (asMaster == Identity::isMaster()) return nullptr;
+  if (!Identity::setRole(asMaster)) return "stockage NVS indisponible";
+  // L'ancienne organisation ne vaut plus : un MASTER retrograde libere ses
+  // SLAVES (ils pourront etre associes ailleurs), un SLAVE promu quitte son MASTER.
+  Preferences pr;
+  if (pr.begin(ORG_NS, false)) {
+    pr.clear();
+    pr.end();
+  }
+  Net::scheduleRestart(ROLE_RESTART_MS);
+  return nullptr;
+}
+
+// ------------------------------------------------------ Portail de secours
+void meshConfig(MeshConfigInfo& info) {
+  info.keySource = keyOk ? (keyFromNvs ? "portail" : "firmware") : "absente";
+  info.fingerprint[0] = 0;
+  if (keyOk) {
+    // Empreinte courte : permet de comparer les couveuses sans reveler la cle.
+    Sha256 sha;
+    sha.update(meshKey, sizeof(meshKey));
+    uint8_t digest[32];
+    sha.finish(digest);
+    snprintf(info.fingerprint, sizeof(info.fingerprint), "%02X%02X%02X%02X", digest[0], digest[1], digest[2], digest[3]);
+  }
+}
+
+const char* saveMeshKey(const char* keyHex) {
+  // Chaine vide : supprime la valeur du portail (retour a celle du firmware).
+  if (keyHex[0]) {
+    uint8_t probe[kMeshKeyLen];
+    if (!isHex(keyHex, 64) || !parseKey(keyHex, probe)) return "cle invalide (64 caracteres hexadecimaux, non nulle)";
+  }
+  Preferences cfg;
+  if (!cfg.begin("meshcfg", false)) return "stockage NVS indisponible";
+  bool ok = true;
+  if (keyHex[0]) ok &= cfg.putString("key", keyHex) > 0;
+  else cfg.remove("key");
+  cfg.remove("master");  // ancien appairage par adresse MAC : abandonne
+  cfg.end();
+  return ok ? nullptr : "ecriture NVS incomplete";
+}
+
+size_t journalJson(uint32_t afterSeq, size_t maxRecords, char* out, size_t size) {
+  Guard guard;
   size_t n = 0;
   auto put = [&](const char* fmt, auto... args) {
     if (n >= size) return;
     const int w = snprintf(out + n, size - n, fmt, args...);
     n = (w < 0) ? size : n + (size_t)w;
   };
-  put("{\"role\":\"%s\",\"hw\":\"%s\",\"fw\":\"%s\",\"radio\":%s,\"channel\":%u,", NODE_ROLE_NAME, hex, FW_VERSION,
-      radioOn ? "true" : "false", currentChannel);
-  put("\"journal\":{\"count\":%lu,\"pending\":%lu,\"lost\":%lu},", (unsigned long)ring.count(),
-      (unsigned long)ring.pending(), (unsigned long)ring.lost());
+  const uint32_t head = ring.headSeq();
+  const uint32_t oldest = ring.count() ? ring.oldestSeq() : head + 1;
+  put("{\"journal_id\":%lu,\"oldest\":%lu,\"head\":%lu,\"period_s\":%lu,\"records\":[", (unsigned long)ring.journalId(),
+      (unsigned long)oldest, (unsigned long)head, (unsigned long)(JOURNAL_PERIOD_MS / 1000));
+  uint8_t raw[kCompactReadingLen];
   char fields[720];
-  readingFields(lastLive, fields, sizeof(fields));
-  put("\"live\":{%s},", fields);
-#if NODE_ROLE_MASTER
-  put("\"cloud\":%s,\"nodes\":[", cloudIsOnline ? "true" : "false");
-  bool first = true;
-  for (size_t i = 0; i < masterCore->nodeCapacity(); i++) {
-    const MasterCore::Node& node = masterCore->node(i);
-    if (!node.used) continue;
-    node.mac.toHex(hex);
-    const bool online = masterCore->nodeOnline(i);
-    put("%s{\"hw\":\"%s\",\"online\":%s,\"last_seen_s\":%lu,\"pending\":%lu", first ? "" : ",", hex,
-        online ? "true" : "false", (unsigned long)(masterCore->nodeAgeMs(i) / 1000),
-        (unsigned long)(node.hasLive ? node.live.headSeq - node.live.ackedSeq : 0));
-    if (node.hasLive && readingFields(node.live.reading, fields, sizeof(fields))) {
-      put(",\"fw\":\"%s\",\"live\":{%s}", node.live.fw, fields);
+  size_t emitted = 0;
+  uint32_t last = afterSeq;
+  for (uint32_t seq = afterSeq + 1 > oldest ? afterSeq + 1 : oldest; seq <= head && emitted < maxRecords; seq++) {
+    if (!ring.readBySeq(seq, raw)) continue;  // emplacement illisible : ignore
+    CompactReading reading;
+    decodeReading(raw, reading);
+    if (!readingFields(reading, fields, sizeof(fields))) continue;
+    const size_t before = n;
+    put("%s{\"s\":%lu,%s}", emitted ? "," : "", (unsigned long)seq, fields);
+    if (n + 32 >= size) {  // plus de place : on s'arrete avant ce record
+      n = before;
+      break;
     }
-    put("}");
-    first = false;
+    emitted++;
+    last = seq;
   }
-  put("]}");
-#else
-  char masterHex[13] = "";
-  if (slaveCore->hasMaster()) slaveCore->master().toHex(masterHex);
-  put("\"master\":\"%s\",\"master_reachable\":%s,\"cloud\":%s}", masterHex,
-      slaveCore->masterReachable() ? "true" : "false", slaveCore->cloudOnline() ? "true" : "false");
-#endif
+  put("],\"next\":%lu}", (unsigned long)last);
   return n < size ? n : 0;
 }
 

@@ -6,10 +6,19 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "lint": "eslint src api server",
-    "test": "vitest"
+    "lint": "eslint src api server electron",
+    "test": "vitest",
+    "build:app": "vite build --mode app",
+    "dev:app": "vite --mode app --port 5175",
+    "dev:desktop": "npm run build:app && electron .",
+    "build:desktop": "npm run build:app && electron-builder --publish never"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/inappbrowser": "^5.0.0",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
     "@tanstack/react-query": "^5.102.8",
     "lucide-react": "^1.40.0",
     "mqtt": "^5.10.4",
@@ -22,13 +31,60 @@
     "zustand": "^4.5.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^9.1.1",
     "@vitejs/plugin-react": "^4.3.0",
     "autoprefixer": "^10.4.21",
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
     "eslint": "^9.9.0",
     "msw": "^2.4.0",
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.17",
     "vite": "^5.4.0",
     "vitest": "^2.0.0"
+  },
+  "main": "electron/main.cjs",
+  "description": "Smart Incubator : plateformes OFFLINE et ONLINE (web, Android, Desktop)",
+  "build": {
+    "appId": "com.smartincubator.couveuse",
+    "productName": "Smart Incubator",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*.cjs",
+      "dist-app/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "asar": true,
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Utility",
+      "executableName": "smart-incubator"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.utilities"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
+    "executableName": "smart-incubator"
   }
 }

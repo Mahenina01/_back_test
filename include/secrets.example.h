@@ -18,6 +18,12 @@
 // Mot de passe WPA2 du point d'acces local de chaque module (8 caracteres min.).
 #define LOCAL_AP_PASSWORD "changez-moi-123"
 
+// Mot de passe du portail de secours (http://192.168.4.1, utilisateur "admin") pour
+// le Wi-Fi, le reseau MASTER/SLAVE, la mise a jour et le redemarrage.
+// Vide = OTA_PASSWORD, sinon LOCAL_AP_PASSWORD. Avec un mot de passe par defaut,
+// la mise a jour par le portail reste desactivee.
+#define MAINTENANCE_PASSWORD ""
+
 #define MQTT_HOST "yd5017f1.ala.eu-central-1.emqxsl.com"
 #define MQTT_PORT 8883
 #define MQTT_USERNAME "Fortico"

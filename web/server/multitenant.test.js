@@ -2,6 +2,7 @@
 // Ils utilisent une base PostgreSQL jetable (la RLS y est réellement appliquée) :
 //   TEST_DATABASE_URL=postgres://user@127.0.0.1:5432/couveuse_test npx vitest run
 // Sans cette variable, ils sont ignorés.
+import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL;
@@ -77,34 +78,38 @@ async function setupAccount(label, slaveCount) {
     incubators.push(created.body.id);
   }
   const masterHw = newMac();
+  // Activation Cloud par la couveuse MASTER (CLOUD_INCUBATOR_ID), sans MAC.
   const registered = await call('POST', 'devices', {
-    token: user.token, body: { hardware_id: masterHw, name: `${label}1`, incubator_id: incubators[0] },
+    token: user.token, body: { name: `${label}1`, incubator_id: incubators[0] },
   });
   expect(registered.status).toBe(201);
+  expect(registered.body.device).toMatchObject({ hardware_id: null, awaiting_first_contact: true, has_key: true });
   const gw = gateway(masterHw, registered.body.device_key);
   const slaves = Array.from({ length: slaveCount }, () => newMac());
-  // Premier contact : le MASTER annonce ses SLAVES, qui sont enregistrés dans son compte.
+  const ids = { [masterHw]: incubators[0] };
+  slaves.forEach((hw, index) => { ids[hw] = incubators[index + 1]; });
+  // Premier contact : le MASTER annonce ses SLAVES avec leur CLOUD_INCUBATOR_ID ;
+  // chacun est rattaché automatiquement à sa couveuse.
   const first = await gw.sync({
-    nodes: [{ hw: masterHw, role: 'master', online: true, last_seen_s: 0 },
-      ...slaves.map((hw) => ({ hw, role: 'slave', online: true, last_seen_s: 1 }))],
+    nodes: [{ hw: masterHw, id: incubators[0], role: 'master', online: true, last_seen_s: 0 },
+      ...slaves.map((hw) => ({ hw, id: ids[hw], role: 'slave', online: true, last_seen_s: 1 }))],
   });
   expect(first.status).toBe(200);
+  expect(first.body.rejected_nodes).toEqual([]);
   const devices = (await call('GET', 'devices', { token: user.token })).body;
+  expect(devices.find((item) => item.role === 'master')).toMatchObject({ hardware_id: masterHw, incubator_id: incubators[0] });
   for (let index = 0; index < slaves.length; index += 1) {
     const device = devices.find((item) => item.hardware_id === slaves[index]);
-    const assigned = await call('PUT', `devices/${device.id}`, {
-      token: user.token, body: { incubator_id: incubators[index + 1] },
-    });
-    expect(assigned.status).toBe(200);
+    expect(device).toMatchObject({ role: 'slave', incubator_id: incubators[index + 1] });
   }
-  return { user, incubators, gw, masterHw, slaves };
+  return { user, incubators, gw, masterHw, slaves, ids };
 }
 
 function liveNodes(account, overrides = {}) {
   return [
-    { hw: account.masterHw, role: 'master', online: true, last_seen_s: 0, live: reading() },
+    { hw: account.masterHw, id: account.ids[account.masterHw], role: 'master', online: true, last_seen_s: 0, live: reading() },
     ...account.slaves.map((hw, index) => ({
-      hw, role: 'slave', online: true, last_seen_s: 1,
+      hw, id: account.ids[hw], role: 'slave', online: true, last_seen_s: 1,
       live: reading({ temperature: 37 + index / 10 }), ...(overrides[hw] ?? {}),
     })),
   ];
@@ -176,6 +181,34 @@ describeDb('architecture MASTER/SLAVE multi-utilisateurs (PostgreSQL réel)', ()
     expect(responses[5].body.map((device) => device.hardware_id)).toEqual([C.masterHw]);
   });
 
+  it('vue d’ensemble du compte : mesures, alarmes et activité limitées au propriétaire', async () => {
+    await A.gw.sync({ nodes: liveNodes(A, { [A.slaves[0]]: { live: reading({ temperature: 39.6, temp_high_alarm: true }) } }) });
+    await B.gw.sync({ nodes: liveNodes(B) });
+    const list = (await call('GET', 'incubators', { token: A.user.token })).body;
+    const hot = list.find((item) => item.id === A.incubators[1]);
+    expect(hot.latest).toMatchObject({ temperature: 39.6, sensor_fault: false });
+    expect(hot.latest.recorded_at).toBeTruthy();
+    expect(hot).toMatchObject({ device_role: 'slave', gateway_hardware_id: A.masterHw, active_alarms: 1 });
+    expect(list.find((item) => item.id === A.incubators[0])).toMatchObject({ device_role: 'master', gateway_hardware_id: null });
+    // Une couveuse sans module ni mesure ne reçoit aucune valeur inventée.
+    const empty = await call('POST', 'incubators', { token: A.user.token, body: { name: 'Sans module' } });
+    const bare = (await call('GET', 'incubators', { token: A.user.token })).body.find((item) => item.id === empty.body.id);
+    expect(bare).toMatchObject({ latest: null, link: 'no_device', active_alarms: 0, cycle: null });
+    await call('DELETE', `incubators/${empty.body.id}`, { token: A.user.token });
+
+    const alarmsA = (await call('GET', 'alarms', { token: A.user.token })).body;
+    expect(alarmsA.some((alarm) => alarm.incubator_id === A.incubators[1] && alarm.status === 'active')).toBe(true);
+    expect(alarmsA.every((alarm) => A.incubators.includes(alarm.incubator_id))).toBe(true);
+    const alarmsB = (await call('GET', 'alarms', { token: B.user.token })).body;
+    expect(alarmsB.every((alarm) => B.incubators.includes(alarm.incubator_id))).toBe(true);
+    expect(alarmsB.some((alarm) => A.incubators.includes(alarm.incubator_id))).toBe(false);
+    const eventsB = (await call('GET', 'events', { token: B.user.token })).body;
+    expect(eventsB.length).toBeGreaterThan(0);
+    expect(eventsB.every((event) => B.incubators.includes(event.incubator_id))).toBe(true);
+    expect((await call('GET', 'alarms')).status).toBe(401);
+    await A.gw.sync({ nodes: liveNodes(A) });
+  });
+
   it('refuse toute lecture ou commande sur les données d’un autre utilisateur', async () => {
     const target = A.incubators[1];
     for (const path of [`incubators/${target}`, `incubators/${target}/telemetry/live`,
@@ -194,12 +227,21 @@ describeDb('architecture MASTER/SLAVE multi-utilisateurs (PostgreSQL réel)', ()
       token: B.user.token, body: { incubator_id: B.incubators[0] },
     })).status).toBe(404);
     expect((await call('DELETE', `devices/${aDevices[0].id}`, { token: B.user.token })).status).toBe(404);
-    // B ne peut pas associer son module à une couveuse de A.
+    // L'association ne se fait plus à la main dans le Cloud.
     const bDevices = (await call('GET', 'devices', { token: B.user.token })).body;
     const slaveB = bDevices.find((device) => device.role === 'slave');
     expect((await call('PUT', `devices/${slaveB.id}`, {
-      token: B.user.token, body: { incubator_id: A.incubators[0] },
-    })).status).toBe(404);
+      token: B.user.token, body: { incubator_id: B.incubators[0] },
+    })).status).toBe(400);
+    // Le MASTER de B ne peut pas rattacher un module à une couveuse de A en
+    // annonçant son identifiant.
+    const stolen = await B.gw.sync({
+      nodes: [...liveNodes(B), { hw: newMac(), id: A.incubators[2], role: 'slave', online: true, last_seen_s: 0,
+        live: reading({ temperature: 11 }) }],
+    });
+    expect(stolen.body.rejected_nodes).toHaveLength(1);
+    const liveA2 = await call('GET', `incubators/${A.incubators[2]}/telemetry/live`, { token: A.user.token });
+    expect(liveA2.body?.temperature).not.toBe(11);
   });
 
   it('refuse un module déjà enregistré par un autre compte (usurpation de MAC)', async () => {
@@ -412,8 +454,11 @@ describeDb('architecture MASTER/SLAVE multi-utilisateurs (PostgreSQL réel)', ()
     const devices = (await call('GET', 'devices', { token: A.user.token })).body;
     const moved = devices.find((device) => device.hardware_id === A.slaves[2]);
     const spare = (await call('POST', 'incubators', { token: A.user.token, body: { name: 'A5' } })).body.id;
-    expect((await call('PUT', `devices/${moved.id}`, { token: A.user.token, body: { incubator_id: spare } })).status).toBe(200);
-    const sync = await A.gw.sync();
+    // Le module porte désormais l'identifiant d'une autre couveuse (reconfiguré localement).
+    A.ids[A.slaves[2]] = spare;
+    const sync = await A.gw.sync({ nodes: liveNodes(A) });
+    const after = (await call('GET', 'devices', { token: A.user.token })).body;
+    expect(after.find((device) => device.id === moved.id).incubator_id).toBe(spare);
     expect(sync.body.commands.map((command) => command.id)).not.toContain(created.body.id);
     const state = await call('GET', `incubators/${A.incubators[3]}/commands/${created.body.id}`, { token: A.user.token });
     expect(state.body).toMatchObject({ status: 'expired', status_detail: 'Module réassigné à une autre couveuse' });
@@ -440,5 +485,61 @@ describeDb('architecture MASTER/SLAVE multi-utilisateurs (PostgreSQL réel)', ()
     expect(rotated.status).toBe(200);
     expect((await C.gw.sync()).status).toBe(401);
     expect((await gateway(C.masterHw, rotated.body.device_key).sync()).status).toBe(200);
+  });
+
+  it('organisation par CLOUD_INCUBATOR_ID : clé liée à sa couveuse et à son module', async () => {
+    const user = await createUser('ORG');
+    const mine = (await call('POST', 'incubators', { token: user.token, body: { name: 'ORG maître' } })).body.id;
+    const registered = await call('POST', 'devices', { token: user.token, body: { incubator_id: mine } });
+    expect(registered.status).toBe(201);
+    // Une seule activation par couveuse.
+    expect((await call('POST', 'devices', { token: user.token, body: { incubator_id: mine } })).status).toBe(409);
+    expect((await call('POST', 'devices', { token: user.token, body: {} })).status).toBe(400);
+    const key = registered.body.device_key;
+    const hw = newMac();
+    // Clé utilisée avec l'identifiant d'une autre couveuse : refusée.
+    const other = randomUUID();
+    expect((await gateway(hw, key).sync({ nodes: [{ hw, id: other, role: 'master', online: true }] })).status).toBe(409);
+    // Premier contact correct : l'adresse est relevée et figée.
+    const first = await gateway(hw, key).sync({ nodes: [{ hw, id: mine, role: 'master', online: true }] });
+    expect(first.status).toBe(200);
+    expect((await gateway(newMac(), key).sync()).status).toBe(401);  // clé copiée sur un autre module
+
+    // Couveuse configurée localement, inconnue du Cloud : créée automatiquement.
+    const fresh = randomUUID();
+    const freshHw = newMac();
+    const duplicateHw = newMac();
+    const sync = await gateway(hw, key).sync({
+      nodes: [{ hw, id: mine, role: 'master', online: true },
+        { hw: freshHw, id: fresh, name: 'Couveuse garage', role: 'slave', online: true, last_seen_s: 1, live: reading() },
+        // Même identifiant flashé sur un second module : refusé.
+        { hw: duplicateHw, id: fresh, name: 'Copie', role: 'slave', online: true, last_seen_s: 1,
+          live: reading({ temperature: 12 }) }],
+    });
+    expect(sync.status).toBe(200);
+    expect(sync.body.rejected_nodes).toEqual([duplicateHw]);
+    const incubators = (await call('GET', 'incubators', { token: user.token })).body;
+    expect(incubators.find((item) => item.id === fresh)).toMatchObject({ name: 'Couveuse garage' });
+    const live = await call('GET', `incubators/${fresh}/telemetry/live`, { token: user.token });
+    expect(live.body.temperature).not.toBe(12);
+    const devices = (await call('GET', 'devices', { token: user.token })).body;
+    expect(devices.find((device) => device.hardware_id === freshHw)).toMatchObject({ role: 'slave', incubator_id: fresh });
+
+    // La couveuse SLAVE est promue MASTER localement puis activée dans le Cloud.
+    const promoted = await call('POST', 'devices', { token: user.token, body: { incubator_id: fresh } });
+    expect(promoted.status).toBe(201);
+    expect(promoted.body.device).toMatchObject({ hardware_id: freshHw, role: 'slave' });
+    expect((await gateway(freshHw, promoted.body.device_key).sync({
+      nodes: [{ hw: freshHw, id: fresh, role: 'master', online: true }],
+    })).status).toBe(200);
+    const after = (await call('GET', 'devices', { token: user.token })).body;
+    expect(after.find((device) => device.hardware_id === freshHw)).toMatchObject({ role: 'master', gateway_id: null });
+
+    // Supprimer une couveuse dont le MASTER ne s'est jamais connecté le retire aussi.
+    const pending = (await call('POST', 'incubators', { token: user.token, body: { name: 'ORG attente' } })).body.id;
+    expect((await call('POST', 'devices', { token: user.token, body: { incubator_id: pending } })).status).toBe(201);
+    expect((await call('DELETE', `incubators/${pending}`, { token: user.token })).status).toBe(204);
+    const remaining = (await call('GET', 'devices', { token: user.token })).body;
+    expect(remaining.some((device) => device.incubator_id === pending)).toBe(false);
   });
 });

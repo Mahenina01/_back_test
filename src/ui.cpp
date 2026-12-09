@@ -12,6 +12,7 @@
 #include "alarms.h"
 #include "net.h"
 #include "wifi_config.h"
+#include "identity.h"
 
 #define COL(r, g, b) ((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
 #define C_RED      COL(255, 59, 48)
@@ -680,6 +681,9 @@ static void refreshInfo() {
   txt(13, b, 168, 68, 2, TFT_LIGHTGREY, 144);
   snprintf(b, sizeof b, "Capteur eau: %s", Sensors::waterOk ? "eau" : "VIDE");
   txt(14, b, 168, 92, 2, TFT_LIGHTGREY, 144);
+  // Role et identifiant (CLOUD_INCUBATOR_ID) : a comparer avec la plateforme OFFLINE.
+  snprintf(b, sizeof b, "%s %.8s", Identity::isMaster() ? "MASTER" : "SLAVE", Identity::idText());
+  txt(15, b, 168, 116, 2, Identity::isMaster() ? C_GREEN : TFT_LIGHTGREY, 144);
 }
 
 static void drawSleep() {

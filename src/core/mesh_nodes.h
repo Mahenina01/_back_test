@@ -49,8 +49,42 @@ class IReadingSource {
   virtual CompactReading reading() = 0;
 };
 
+// Persistance de l'organisation locale (NVS sur l'ESP32, memoire dans les tests).
+// Sans configuration (nullptr), les operations sont seulement appliquees en RAM.
+class IMeshConfig {
+ public:
+  struct Member {
+    MacAddr mac;                          // interne : acheminement ESP-NOW
+    uint8_t id[kIncubatorIdLen];          // identifiant metier (CLOUD_INCUBATOR_ID)
+    char name[kMaxNameLen + 1];
+  };
+  virtual ~IMeshConfig() {}
+  // Module SLAVE
+  virtual bool saveAssignment(const MacAddr& master, const uint8_t masterId[kIncubatorIdLen],
+                              const char* masterName) = 0;
+  virtual bool clearAssignment() = 0;
+  virtual bool becomeMaster() = 0;  // persiste le role ; redemarrage par la couche ESP32
+  virtual void identify() = 0;      // signal visuel et sonore sur la couveuse
+  // MASTER
+  virtual bool saveMembers(const Member* members, size_t count) = 0;
+};
+
+// Identite logique d'une couveuse.
+struct Identity {
+  uint8_t id[kIncubatorIdLen] = {};
+  char name[kMaxNameLen + 1] = {};
+  char fw[9] = {};
+};
+bool idEqual(const uint8_t a[kIncubatorIdLen], const uint8_t b[kIncubatorIdLen]);
+bool idIsZero(const uint8_t id[kIncubatorIdLen]);
+
 struct MeshTiming {
   uint32_t beaconMs = 2000;
+  uint32_t announceMs = 3000;         // presentation (decouverte locale)
+  uint32_t seenFreshMs = 15000;       // module considere detecte
+  uint32_t configRetryMs = 1000;      // operation d'organisation sans reponse
+  uint32_t configGiveUpMs = 10000;
+  uint32_t orphanReleaseMs = 5000;    // MASTER : libere un SLAVE qui le croit encore son MASTER
   uint32_t liveMs = 5000;
   uint32_t masterLostMs = 10000;      // SLAVE : MASTER considere absent
   uint32_t masterSwitchMs = 60000;    // SLAVE : delai avant d'adopter un autre MASTER
@@ -92,9 +126,21 @@ class SlaveCore {
 
   void onFrame(const MacAddr& src, const MacAddr& dst, const uint8_t* data, size_t len);
   void tick();
-  // Appairage fixe : n'accepter que ce MASTER (sinon, le premier MASTER entendu
-  // portant la meme cle reseau).
-  void setPinnedMaster(const MacAddr& mac) { pinned_ = true; pinnedMaster_ = mac; }
+
+  void setIdentity(const Identity& identity) { identity_ = identity; }
+  const Identity& identity() const { return identity_; }
+  void setConfig(IMeshConfig* config) { config_ = config; }
+  // Association memorisee (NVS) : ce module n'echange qu'avec ce MASTER.
+  // Sans association, il se presente (Announce) et attend qu'un MASTER de la
+  // meme installation l'associe : il n'adopte jamais un MASTER de lui-meme.
+  void restoreAssignment(const MacAddr& master, const uint8_t masterId[kIncubatorIdLen], const char* masterName);
+  bool assigned() const { return pinned_; }
+  const uint8_t* masterId() const { return masterId_; }
+  const char* masterName() const { return masterName_; }
+  // Radio calee sur le canal d'un MASTER (le sien, ou n'importe lequel s'il
+  // n'est pas encore associe) : inutile de balayer les canaux.
+  bool anchored();
+  void setRadioChannel(uint8_t channel) { radioChannel_ = channel; }
 
   bool hasMaster() const { return hasMaster_; }
   const MacAddr& master() const { return master_; }
@@ -105,9 +151,15 @@ class SlaveCore {
 
  private:
   void send(MsgType type, const uint8_t* payload, size_t len);
+  void sendTo(const MacAddr& dst, uint32_t echoBoot, MsgType type, const uint8_t* payload, size_t len);
   void sendStatus(const CommandCacheEntry& entry);
   void handleCommand(const CommandPayload& cmd);
+  void handleAssign(const MacAddr& src, uint32_t srcBoot, const AssignPayload& request);
+  void dropMaster();
+  void announce(uint32_t now);
   void pumpRecords(uint32_t now);
+  ReplayState* configReplay(const MacAddr& src);
+  ReplayState* replayFor(const MacAddr& src);
 
   uint8_t key_[kMeshKeyLen];
   MacAddr self_;
@@ -124,6 +176,23 @@ class SlaveCore {
   MacAddr master_ = {};
   bool pinned_ = false;
   MacAddr pinnedMaster_ = {};
+  uint8_t masterId_[kIncubatorIdLen] = {};
+  char masterName_[kMaxNameLen + 1] = {};
+  Identity identity_;
+  IMeshConfig* config_ = nullptr;
+  uint32_t lastAnnounceMs_ = 0;
+  bool announced_ = false;
+  uint32_t lastAnyBeaconMs_ = 0;
+  bool heardAny_ = false;
+  uint8_t anyChannel_ = 0;
+  uint8_t radioChannel_ = 1;
+  struct ConfigPeer {
+    bool used = false;
+    MacAddr mac = {};
+    ReplayState replay;
+    uint32_t lastUseMs = 0;
+  };
+  ConfigPeer configPeers_[4];          // MASTER(s) autres que le sien (association)
   ReplayState masterReplay_;   // trames unicast du MASTER (echo obligatoire)
   ReplayState beaconReplay_;   // balises diffusees
   uint32_t lastBeaconMs_ = 0;
@@ -146,9 +215,16 @@ class MasterCore {
   static constexpr size_t kRelayWindow = 3 * kMaxRecordsPerFrame;
   static constexpr size_t kMaxOutbound = 24;
 
+  static constexpr size_t kMaxSeen = 24;
+  static constexpr size_t kMaxConfigOps = 6;
+
+  // SLAVE associe a ce MASTER (persistant).
   struct Node {
     bool used = false;
     MacAddr mac = {};
+    uint8_t id[kIncubatorIdLen] = {};
+    char name[kMaxNameLen + 1] = {};
+    uint8_t mismatch = 0;          // annonces consecutives le disant associe ailleurs
     ReplayState replay;
     uint32_t lastSeenMs = 0;
     bool hasLive = false;
@@ -161,6 +237,28 @@ class MasterCore {
   };
 
   enum class Submit : uint8_t { Accepted, Duplicate, Full, Invalid };
+
+  // Module detecte par ses annonces (y compris les autres MASTER).
+  struct Seen {
+    bool used = false;
+    MacAddr mac = {};
+    AnnouncePayload info = {};
+    ReplayState broadcast;   // annonces
+    ReplayState unicast;     // reponses d'un module non associe
+    uint32_t lastSeenMs = 0;
+  };
+
+  enum class ConfigStart : uint8_t {
+    Started,     // operation envoyee, resultat via configStatus()
+    Done,        // appliquee immediatement (retrait d'un SLAVE absent)
+    NotFound,    // aucun module detecte avec cet identifiant
+    Conflict,    // identifiant porte par plusieurs modules (ou par ce MASTER)
+    IsMaster,    // le module est un MASTER : a retrograder sur son interface
+    NotMember,   // retrait d'une couveuse non associee a ce MASTER
+    Full,        // 19 SLAVES au plus (pairs ESP-NOW)
+    Busy,        // trop d'operations en cours
+  };
+  enum class ConfigState : uint8_t { Pending, Succeeded, Failed };
 
   struct UploadPlan {
     struct Item { MacAddr mac; uint32_t journalId; uint32_t upTo; };
@@ -179,6 +277,24 @@ class MasterCore {
 
   void onFrame(const MacAddr& src, const MacAddr& dst, const uint8_t* data, size_t len);
   void tick();
+  void setIdentity(const Identity& identity) { identity_ = identity; }
+  const Identity& identity() const { return identity_; }
+  void setConfig(IMeshConfig* config) { config_ = config; }
+  // SLAVE associe memorise (NVS), restaure au demarrage.
+  bool restoreMember(const MacAddr& mac, const uint8_t id[kIncubatorIdLen], const char* name);
+
+  // Organisation locale, toujours designee par l'identifiant de la couveuse.
+  ConfigStart requestConfig(const uint8_t id[kIncubatorIdLen], AssignOp op, uint32_t& requestId);
+  bool configStatus(uint32_t requestId, ConfigState& state, AssignResult& result, AssignOp& op) const;
+  // Identifiant porte par un autre module que `mac` (ou par ce MASTER).
+  bool idConflict(const uint8_t id[kIncubatorIdLen], const MacAddr& mac);
+  size_t seenCapacity() const { return kMaxSeen; }
+  const Seen& seen(size_t i) const { return seen_[i]; }
+  bool seenFresh(size_t i);
+  size_t memberCount() const;
+  // Commande locale adressee par identifiant (plateforme OFFLINE).
+  bool findById(const uint8_t id[kIncubatorIdLen], MacAddr& mac) const;
+
   void setCloudOnline(bool online) { cloudOnline_ = online; }
   void setChannel(uint8_t channel) { channel_ = channel; }
 
@@ -222,8 +338,33 @@ class MasterCore {
     uint32_t sends = 0;
   };
 
+  struct ConfigOp {
+    bool used = false;
+    uint32_t requestId = 0;
+    MacAddr mac = {};
+    uint8_t id[kIncubatorIdLen] = {};
+    AssignOp op = AssignOp::None;
+    ConfigState state = ConfigState::Pending;
+    AssignResult result = AssignResult::Ok;
+    uint32_t createdMs = 0;
+    uint32_t lastSendMs = 0;
+    bool sent = false;
+    bool automatic = false;   // liberation d'un SLAVE orphelin (pas de suivi)
+  };
+
   Node* findNode(const MacAddr& mac);
   Node* addNode(const MacAddr& mac);
+  Seen* findSeen(const MacAddr& mac);
+  Seen* touchSeen(const MacAddr& mac);
+  ConfigOp* allocConfigOp();
+  void handleAnnounce(const MacAddr& src, const FrameHeader& header, const uint8_t* payload, size_t len);
+  void handleAssignAck(const MacAddr& src, const AssignAckPayload& ack);
+  void sendAssign(ConfigOp& op);
+  void tickConfig(uint32_t now);
+  void announce(uint32_t now);
+  void persistMembers();
+  void removeNode(Node& node);
+  uint32_t peerBoot(const MacAddr& mac);
   Outbound* findOutbound(const uint8_t id[kCommandIdLen]);
   Outbound* allocOutbound();
   void send(const Node& node, MsgType type, const uint8_t* payload, size_t len);
@@ -245,6 +386,13 @@ class MasterCore {
   uint32_t lastBeaconMs_ = 0;
   bool beaconSent_ = false;
   Node nodes_[kMaxNodes];
+  Seen seen_[kMaxSeen];
+  ConfigOp configOps_[kMaxConfigOps];
+  uint32_t nextRequestId_ = 1;
+  Identity identity_;
+  IMeshConfig* config_ = nullptr;
+  uint32_t lastAnnounceMs_ = 0;
+  bool announced_ = false;
   Outbound outbound_[kMaxOutbound];
   Outbound* localAsync_ = nullptr;
   uint32_t rejected_ = 0;

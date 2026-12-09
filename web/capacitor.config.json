@@ -1,0 +1,16 @@
+{
+  "appId": "com.smartincubator.couveuse",
+  "appName": "Smart Incubator",
+  "webDir": "dist-app",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false }
+  }
+}

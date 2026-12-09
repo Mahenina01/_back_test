@@ -8,6 +8,19 @@ static bool elapsed(uint32_t now, uint32_t since, uint32_t interval) {
   return (uint32_t)(now - since) >= interval;  // correct apres debordement de millis()
 }
 
+bool idEqual(const uint8_t a[kIncubatorIdLen], const uint8_t b[kIncubatorIdLen]) {
+  return memcmp(a, b, kIncubatorIdLen) == 0;
+}
+bool idIsZero(const uint8_t id[kIncubatorIdLen]) {
+  uint8_t acc = 0;
+  for (size_t i = 0; i < kIncubatorIdLen; i++) acc |= id[i];
+  return acc == 0;
+}
+static void copyName(char* dst, const char* src) {
+  strncpy(dst, src ? src : "", kMaxNameLen);
+  dst[kMaxNameLen] = '\0';
+}
+
 // ============================================================ CommandCache
 CommandCacheEntry* CommandCache::find(const uint8_t id[kCommandIdLen]) {
   for (auto& entry : entries_) {
@@ -35,6 +48,153 @@ SlaveCore::SlaveCore(const uint8_t key[kMeshKeyLen], const MacAddr& self, uint32
   memcpy(key_, key, kMeshKeyLen);
   memset(fw_, 0, sizeof(fw_));
   strncpy(fw_, fw ? fw : "", sizeof(fw_) - 1);
+}
+
+void SlaveCore::restoreAssignment(const MacAddr& master, const uint8_t masterId[kIncubatorIdLen],
+                                  const char* masterName) {
+  pinned_ = true;
+  pinnedMaster_ = master;
+  memcpy(masterId_, masterId, kIncubatorIdLen);
+  copyName(masterName_, masterName);
+}
+
+bool SlaveCore::anchored() {
+  if (masterReachable()) return true;
+  return !pinned_ && heardAny_ && !elapsed(clock_.millis(), lastAnyBeaconMs_, timing_.masterLostMs);
+}
+
+ReplayState* SlaveCore::configReplay(const MacAddr& src) {
+  ConfigPeer* slot = nullptr;
+  for (auto& peer : configPeers_) {
+    if (peer.used && peer.mac == src) {
+      slot = &peer;
+      break;
+    }
+  }
+  if (!slot) {
+    for (auto& peer : configPeers_) {
+      if (!peer.used) {
+        slot = &peer;
+        break;
+      }
+      if (!slot || (int32_t)(peer.lastUseMs - slot->lastUseMs) < 0) slot = &peer;
+    }
+    *slot = ConfigPeer();
+    slot->used = true;
+    slot->mac = src;
+  }
+  slot->lastUseMs = clock_.millis();
+  return &slot->replay;
+}
+
+// Un seul etat anti-rejeu par emetteur : le MASTER associe utilise
+// masterReplay_, tout autre MASTER (association en cours) un emplacement dedie.
+ReplayState* SlaveCore::replayFor(const MacAddr& src) {
+  return (pinned_ && src == pinnedMaster_) ? &masterReplay_ : configReplay(src);
+}
+
+void SlaveCore::dropMaster() {
+  hasMaster_ = false;
+  master_ = MacAddr();
+  beaconReplay_ = ReplayState();
+  beacon_ = BeaconPayload();
+  sentUpTo_ = 0;
+  liveSent_ = false;
+}
+
+void SlaveCore::sendTo(const MacAddr& dst, uint32_t echoBoot, MsgType type, const uint8_t* payload, size_t len) {
+  const FrameHeader header = {type, boot_, echoBoot, ++seq_};
+  uint8_t frame[kMeshMaxFrame];
+  const size_t frameLen = encodeFrame(key_, header, payload, len, self_, dst, frame);
+  if (frameLen) transport_.send(dst, frame, frameLen);
+}
+
+void SlaveCore::announce(uint32_t now) {
+  if (idIsZero(identity_.id)) return;  // sans identifiant, la couveuse ne peut pas etre associee
+  if (announced_ && !elapsed(now, lastAnnounceMs_, timing_.announceMs)) return;
+  AnnouncePayload info = {};
+  memcpy(info.id, identity_.id, kIncubatorIdLen);
+  info.role = NodeRole::Slave;
+  info.assigned = pinned_;
+  if (pinned_) memcpy(info.masterId, masterId_, kIncubatorIdLen);
+  info.channel = radioChannel_ >= 1 && radioChannel_ <= 14 ? radioChannel_ : 1;
+  info.members = 0;
+  memcpy(info.fw, fw_, sizeof(info.fw));
+  copyName(info.name, identity_.name);
+  uint8_t payload[kMeshMaxPayload];
+  const FrameHeader header = {MsgType::Announce, boot_, 0, ++seq_};
+  uint8_t frame[kMeshMaxFrame];
+  const MacAddr all = MacAddr::broadcast();
+  const size_t frameLen = encodeFrame(key_, header, payload, encodeAnnounce(info, payload), self_, all, frame);
+  if (frameLen) transport_.send(all, frame, frameLen);
+  announced_ = true;
+  lastAnnounceMs_ = now;
+}
+
+void SlaveCore::handleAssign(const MacAddr& src, uint32_t srcBoot, const AssignPayload& request) {
+  AssignAckPayload ack = {request.requestId, request.op, AssignResult::Ok};
+  if (!idEqual(request.targetId, identity_.id)) {
+    // La table du MASTER designe une autre couveuse : rien n'est applique.
+    ack.result = AssignResult::WrongId;
+  } else {
+    switch (request.op) {
+      case AssignOp::Join: {
+        const bool same = pinned_ && src == pinnedMaster_;
+        if (same && idEqual(masterId_, request.masterId) && strcmp(masterName_, request.masterName) == 0) break;
+        if (config_ && !config_->saveAssignment(src, request.masterId, request.masterName)) {
+          ack.result = AssignResult::Storage;
+          break;
+        }
+        if (!same) {
+          const ReplayState carried = *configReplay(src);
+          dropMaster();
+          pinned_ = true;
+          pinnedMaster_ = src;
+          masterReplay_ = carried;
+        }
+        memcpy(masterId_, request.masterId, kIncubatorIdLen);
+        copyName(masterName_, request.masterName);
+        announced_ = false;  // nouvelle situation annoncee tout de suite
+        break;
+      }
+      case AssignOp::Leave: {
+        if (!pinned_) break;  // deja libre (retransmission)
+        if (src != pinnedMaster_) {
+          ack.result = AssignResult::Refused;
+          break;
+        }
+        if (config_ && !config_->clearAssignment()) {
+          ack.result = AssignResult::Storage;
+          break;
+        }
+        const ReplayState carried = masterReplay_;
+        dropMaster();
+        pinned_ = false;
+        pinnedMaster_ = MacAddr();
+        masterReplay_ = ReplayState();
+        memset(masterId_, 0, sizeof(masterId_));
+        masterName_[0] = '\0';
+        *configReplay(src) = carried;
+        announced_ = false;
+        break;
+      }
+      case AssignOp::BecomeMaster:
+        if (pinned_ && src != pinnedMaster_) {
+          ack.result = AssignResult::Refused;
+          break;
+        }
+        if (config_ && !config_->becomeMaster()) ack.result = AssignResult::Storage;
+        break;
+      case AssignOp::Identify:
+        if (config_) config_->identify();
+        break;
+      default:
+        ack.result = AssignResult::Unsupported;
+        break;
+    }
+  }
+  uint8_t payload[8];
+  sendTo(src, srcBoot, MsgType::AssignAck, payload, encodeAssignAck(ack, payload));
 }
 
 bool SlaveCore::masterReachable() {
@@ -94,17 +254,25 @@ void SlaveCore::onFrame(const MacAddr& src, const MacAddr& dst, const uint8_t* d
   const uint32_t now = clock_.millis();
 
   if (dst.isBroadcast()) {
+    if (header.type == MsgType::Announce) return;  // presentation d'un autre module
     BeaconPayload beacon;
     if (header.type != MsgType::Beacon || !decodeBeacon(payload, payloadLen, beacon)) {
       rejected_++;
       return;
     }
-    if (pinned_ && src != pinnedMaster_) return;
-    if (hasMaster_ && src != master_ && !elapsed(now, lastBeaconMs_, timing_.masterSwitchMs)) return;
-    if (!hasMaster_ || src != master_) {
+    if (!pinned_) {
+      // Non associe : la balise d'un MASTER de l'installation cale seulement la
+      // radio (decouverte) et une horloge encore invalide.
+      heardAny_ = true;
+      lastAnyBeaconMs_ = now;
+      anyChannel_ = beacon.channel;
+      if (beacon.timeValid && !clock_.timeValid()) clock_.setEpoch(beacon.epoch);
+      return;
+    }
+    if (src != pinnedMaster_) return;
+    if (!hasMaster_) {
       hasMaster_ = true;
       master_ = src;
-      masterReplay_ = ReplayState();
       beaconReplay_ = ReplayState();
       sentUpTo_ = 0;
       liveSent_ = false;
@@ -132,6 +300,16 @@ void SlaveCore::onFrame(const MacAddr& src, const MacAddr& dst, const uint8_t* d
   }
 
   if (dst != self_) return;
+  if (header.type == MsgType::Assign) {
+    // Association : acceptee de tout MASTER portant la cle de l'installation.
+    AssignPayload request;
+    if (!acceptFrame(*replayFor(src), header, boot_, true) || !decodeAssign(payload, payloadLen, request)) {
+      rejected_++;
+      return;
+    }
+    handleAssign(src, header.senderBoot, request);
+    return;
+  }
   if (!hasMaster_ || src != master_ || !acceptFrame(masterReplay_, header, boot_, true)) {
     rejected_++;
     return;
@@ -213,6 +391,7 @@ void SlaveCore::pumpRecords(uint32_t now) {
 
 void SlaveCore::tick() {
   const uint32_t now = clock_.millis();
+  announce(now);
   if (async_) {
     uint8_t detail = CD_NONE;
     const CmdResult result = executor_.poll(detail);
@@ -269,8 +448,355 @@ MasterCore::Node* MasterCore::addNode(const MacAddr& mac) {
   return nullptr;  // capacite ESP-NOW atteinte
 }
 
+void MasterCore::removeNode(Node& node) {
+  // Les mesures relayees non confirmees restent dans le journal du SLAVE
+  // (garde de bout en bout) : rien n'est perdu.
+  node = Node();
+}
+
+size_t MasterCore::memberCount() const {
+  size_t n = 0;
+  for (const auto& node : nodes_) n += node.used ? 1 : 0;
+  return n;
+}
+
+bool MasterCore::restoreMember(const MacAddr& mac, const uint8_t id[kIncubatorIdLen], const char* name) {
+  if (mac.isZero() || mac.isBroadcast() || mac == self_ || idIsZero(id)) return false;
+  Node* node = findNode(mac);
+  if (!node) node = addNode(mac);
+  if (!node) return false;
+  memcpy(node->id, id, kIncubatorIdLen);
+  copyName(node->name, name);
+  return true;
+}
+
+void MasterCore::persistMembers() {
+  if (!config_) return;
+  IMeshConfig::Member members[kMaxNodes];
+  size_t count = 0;
+  for (const auto& node : nodes_) {
+    if (!node.used) continue;
+    members[count].mac = node.mac;
+    memcpy(members[count].id, node.id, kIncubatorIdLen);
+    copyName(members[count].name, node.name);
+    count++;
+  }
+  config_->saveMembers(members, count);
+}
+
+MasterCore::Seen* MasterCore::findSeen(const MacAddr& mac) {
+  for (auto& s : seen_) {
+    if (s.used && s.mac == mac) return &s;
+  }
+  return nullptr;
+}
+
+MasterCore::Seen* MasterCore::touchSeen(const MacAddr& mac) {
+  if (Seen* s = findSeen(mac)) return s;
+  Seen* slot = nullptr;
+  for (auto& s : seen_) {
+    if (!s.used) {
+      slot = &s;
+      break;
+    }
+    if (!slot || (int32_t)(s.lastSeenMs - slot->lastSeenMs) < 0) slot = &s;  // le plus ancien
+  }
+  *slot = Seen();
+  slot->used = true;
+  slot->mac = mac;
+  return slot;
+}
+
+bool MasterCore::seenFresh(size_t i) {
+  return seen_[i].used && !elapsed(clock_.millis(), seen_[i].lastSeenMs, timing_.seenFreshMs);
+}
+
+bool MasterCore::idConflict(const uint8_t id[kIncubatorIdLen], const MacAddr& mac) {
+  if (idEqual(id, identity_.id) && mac != self_) return true;
+  for (size_t i = 0; i < kMaxSeen; i++) {
+    if (seenFresh(i) && seen_[i].mac != mac && idEqual(seen_[i].info.id, id)) return true;
+  }
+  for (const auto& node : nodes_) {
+    if (node.used && node.mac != mac && idEqual(node.id, id)) return true;
+  }
+  return false;
+}
+
+bool MasterCore::findById(const uint8_t id[kIncubatorIdLen], MacAddr& mac) const {
+  if (idEqual(id, identity_.id)) {
+    mac = self_;
+    return true;
+  }
+  for (const auto& node : nodes_) {
+    if (node.used && idEqual(node.id, id)) {
+      mac = node.mac;
+      return true;
+    }
+  }
+  return false;
+}
+
+uint32_t MasterCore::peerBoot(const MacAddr& mac) {
+  if (Seen* s = findSeen(mac)) {
+    if (s->broadcast.known) return s->broadcast.boot;
+  }
+  if (Node* node = findNode(mac)) return node->replay.boot;
+  return 0;
+}
+
+void MasterCore::handleAnnounce(const MacAddr& src, const FrameHeader& header, const uint8_t* payload, size_t len) {
+  AnnouncePayload info;
+  if (!decodeAnnounce(payload, len, info)) {
+    rejected_++;
+    return;
+  }
+  Seen* existing = findSeen(src);
+  ReplayState probe = existing ? existing->broadcast : ReplayState();
+  if (!acceptFrame(probe, header, boot_, false)) {
+    rejected_++;
+    return;
+  }
+  Seen* seen = existing ? existing : touchSeen(src);
+  seen->broadcast = probe;
+  seen->info = info;
+  seen->lastSeenMs = clock_.millis();
+
+  Node* node = findNode(src);
+  if (!node) return;
+  // SLAVE associe : son nom suit le module ; s'il se dit libre ou associe a un
+  // autre MASTER (reorganise depuis un autre MASTER ou son portail), il quitte
+  // la liste apres deux annonces concordantes.
+  const bool ours = info.role == NodeRole::Slave && info.assigned && idEqual(info.masterId, identity_.id);
+  bool changed = false;
+  if (!ours) {
+    bool pending = false;
+    for (const auto& op : configOps_) pending |= op.used && op.state == ConfigState::Pending && op.mac == src;
+    if (!pending && ++node->mismatch >= 2) {
+      removeNode(*node);
+      persistMembers();
+    }
+    return;
+  }
+  node->mismatch = 0;
+  if (!idEqual(node->id, info.id)) {
+    memcpy(node->id, info.id, kIncubatorIdLen);
+    changed = true;
+  }
+  if (strcmp(node->name, info.name) != 0) {
+    copyName(node->name, info.name);
+    changed = true;
+  }
+  if (changed) persistMembers();
+}
+
+MasterCore::ConfigOp* MasterCore::allocConfigOp() {
+  ConfigOp* oldest = nullptr;
+  for (auto& op : configOps_) {
+    if (!op.used) return &op;
+    if (op.state == ConfigState::Pending) continue;
+    if (!oldest || (int32_t)(op.createdMs - oldest->createdMs) < 0) oldest = &op;
+  }
+  return oldest;
+}
+
+MasterCore::ConfigStart MasterCore::requestConfig(const uint8_t id[kIncubatorIdLen], AssignOp op,
+                                                  uint32_t& requestId) {
+  requestId = 0;
+  if (op == AssignOp::None || idIsZero(id)) return ConfigStart::NotFound;
+  if (idEqual(id, identity_.id)) return ConfigStart::Conflict;
+  Seen* target = nullptr;
+  size_t holders = 0;
+  for (size_t i = 0; i < kMaxSeen; i++) {
+    if (seenFresh(i) && idEqual(seen_[i].info.id, id)) {
+      holders++;
+      target = &seen_[i];
+    }
+  }
+  Node* member = nullptr;
+  for (auto& node : nodes_) {
+    if (node.used && idEqual(node.id, id)) member = &node;
+  }
+
+  if (op == AssignOp::Leave) {
+    if (!member) return ConfigStart::NotMember;
+    if (!target || target->mac != member->mac) {
+      // Couveuse absente (panne, hors portee) : retrait local. Si elle revient
+      // en se croyant encore associee, elle sera liberee automatiquement.
+      removeNode(*member);
+      persistMembers();
+      return ConfigStart::Done;
+    }
+  } else if (!target) {
+    return ConfigStart::NotFound;
+  }
+  // Deux modules annoncent le meme CLOUD_INCUBATOR_ID : aucune association
+  // tant que le doublon n'est pas corrige (risque de melanger deux couveuses).
+  if (holders > 1) return ConfigStart::Conflict;
+  if (member && member->mac != target->mac) return ConfigStart::Conflict;
+  if (target->info.role == NodeRole::Master && op != AssignOp::Identify) return ConfigStart::IsMaster;
+  if (op == AssignOp::Join && !findNode(target->mac) && memberCount() >= kMaxNodes) return ConfigStart::Full;
+  for (const auto& pending : configOps_) {
+    if (pending.used && pending.state == ConfigState::Pending && pending.mac == target->mac && !pending.automatic) {
+      return ConfigStart::Busy;
+    }
+  }
+  // Une liberation automatique en cours est remplacee par la demande explicite.
+  for (auto& pending : configOps_) {
+    if (pending.used && pending.automatic && pending.mac == target->mac) pending = ConfigOp();
+  }
+  ConfigOp* slot = allocConfigOp();
+  if (!slot) return ConfigStart::Busy;
+  *slot = ConfigOp();
+  slot->used = true;
+  slot->requestId = nextRequestId_++;
+  if (nextRequestId_ == 0) nextRequestId_ = 1;
+  slot->mac = target->mac;
+  memcpy(slot->id, id, kIncubatorIdLen);
+  slot->op = op;
+  slot->createdMs = clock_.millis();
+  sendAssign(*slot);
+  requestId = slot->requestId;
+  return ConfigStart::Started;
+}
+
+bool MasterCore::configStatus(uint32_t requestId, ConfigState& state, AssignResult& result, AssignOp& op) const {
+  for (const auto& c : configOps_) {
+    if (c.used && !c.automatic && c.requestId == requestId) {
+      state = c.state;
+      result = c.result;
+      op = c.op;
+      return true;
+    }
+  }
+  return false;
+}
+
+void MasterCore::sendAssign(ConfigOp& op) {
+  AssignPayload request = {};
+  request.requestId = op.requestId;
+  request.op = op.op;
+  memcpy(request.targetId, op.id, kIncubatorIdLen);
+  memcpy(request.masterId, identity_.id, kIncubatorIdLen);
+  copyName(request.masterName, identity_.name);
+  uint8_t payload[kMeshMaxPayload];
+  const FrameHeader header = {MsgType::Assign, boot_, peerBoot(op.mac), ++seq_};
+  uint8_t frame[kMeshMaxFrame];
+  const size_t frameLen = encodeFrame(key_, header, payload, encodeAssign(request, payload), self_, op.mac, frame);
+  if (frameLen) transport_.send(op.mac, frame, frameLen);
+  op.sent = true;
+  op.lastSendMs = clock_.millis();
+}
+
+void MasterCore::handleAssignAck(const MacAddr& src, const AssignAckPayload& ack) {
+  ConfigOp* op = nullptr;
+  for (auto& c : configOps_) {
+    if (c.used && c.state == ConfigState::Pending && c.requestId == ack.requestId && c.mac == src && c.op == ack.op) {
+      op = &c;
+    }
+  }
+  if (!op) return;  // reponse a une retransmission deja traitee
+  if (ack.result != AssignResult::Ok) {
+    op->state = ConfigState::Failed;
+    op->result = ack.result;
+    if (op->automatic) *op = ConfigOp();
+    return;
+  }
+  Node* node = findNode(src);
+  switch (op->op) {
+    case AssignOp::Join: {
+      if (!node) node = addNode(src);
+      if (!node) {
+        op->state = ConfigState::Failed;
+        op->result = AssignResult::Storage;
+        return;
+      }
+      memcpy(node->id, op->id, kIncubatorIdLen);
+      if (Seen* seen = findSeen(src)) copyName(node->name, seen->info.name);
+      node->mismatch = 0;
+      persistMembers();
+      break;
+    }
+    case AssignOp::Leave:
+    case AssignOp::BecomeMaster:
+      if (node) {
+        removeNode(*node);
+        persistMembers();
+      }
+      break;
+    default:
+      break;
+  }
+  op->state = ConfigState::Succeeded;
+  op->result = AssignResult::Ok;
+  if (op->automatic) *op = ConfigOp();
+}
+
+void MasterCore::tickConfig(uint32_t now) {
+  for (auto& op : configOps_) {
+    if (!op.used || op.state != ConfigState::Pending) continue;
+    if (elapsed(now, op.createdMs, timing_.configGiveUpMs)) {
+      op.state = ConfigState::Failed;
+      op.result = AssignResult::Timeout;
+      if (op.automatic) op = ConfigOp();
+      continue;
+    }
+    if (!op.sent || elapsed(now, op.lastSendMs, timing_.configRetryMs)) sendAssign(op);
+  }
+  // SLAVE qui se croit encore associe a ce MASTER alors qu'il a ete retire en
+  // son absence : il est libere (il redevient disponible pour une association).
+  size_t automatic = 0;
+  for (const auto& op : configOps_) automatic += (op.used && op.automatic) ? 1 : 0;
+  for (size_t i = 0; i < kMaxSeen && automatic < 2; i++) {
+    if (!seenFresh(i)) continue;
+    const Seen& seen = seen_[i];
+    if (seen.info.role != NodeRole::Slave || !seen.info.assigned || !idEqual(seen.info.masterId, identity_.id)) continue;
+    if (findNode(seen.mac)) continue;
+    if (elapsed(now, seen.lastSeenMs, timing_.orphanReleaseMs)) continue;
+    bool pending = false;
+    for (const auto& op : configOps_) pending |= op.used && op.state == ConfigState::Pending && op.mac == seen.mac;
+    if (pending) continue;
+    ConfigOp* slot = allocConfigOp();
+    if (!slot) break;
+    *slot = ConfigOp();
+    slot->used = true;
+    slot->automatic = true;
+    slot->requestId = nextRequestId_++;
+    if (nextRequestId_ == 0) nextRequestId_ = 1;
+    slot->mac = seen.mac;
+    memcpy(slot->id, seen.info.id, kIncubatorIdLen);
+    slot->op = AssignOp::Leave;
+    slot->createdMs = now;
+    sendAssign(*slot);
+    automatic++;
+  }
+}
+
+void MasterCore::announce(uint32_t now) {
+  if (idIsZero(identity_.id)) return;
+  if (announced_ && !elapsed(now, lastAnnounceMs_, timing_.announceMs)) return;
+  AnnouncePayload info = {};
+  memcpy(info.id, identity_.id, kIncubatorIdLen);
+  info.role = NodeRole::Master;
+  info.assigned = false;
+  info.channel = channel_ >= 1 && channel_ <= 14 ? channel_ : 1;
+  info.members = (uint8_t)memberCount();
+  memcpy(info.fw, identity_.fw, sizeof(info.fw));
+  copyName(info.name, identity_.name);
+  uint8_t payload[kMeshMaxPayload];
+  const FrameHeader header = {MsgType::Announce, boot_, 0, ++seq_};
+  uint8_t frame[kMeshMaxFrame];
+  const MacAddr all = MacAddr::broadcast();
+  const size_t frameLen = encodeFrame(key_, header, payload, encodeAnnounce(info, payload), self_, all, frame);
+  if (frameLen) transport_.send(all, frame, frameLen);
+  announced_ = true;
+  lastAnnounceMs_ = now;
+}
+
 bool MasterCore::nodeOnline(size_t i) {
-  return nodes_[i].used && !elapsed(clock_.millis(), nodes_[i].lastSeenMs, timing_.nodeOfflineMs);
+  // replay.known : au moins une trame recue depuis ce demarrage (un SLAVE
+  // restaure depuis la NVS n'est pas en ligne tant qu'il ne s'est pas manifeste).
+  return nodes_[i].used && nodes_[i].replay.known &&
+         !elapsed(clock_.millis(), nodes_[i].lastSeenMs, timing_.nodeOfflineMs);
 }
 
 void MasterCore::send(const Node& node, MsgType type, const uint8_t* payload, size_t len) {
@@ -294,25 +820,37 @@ void MasterCore::onFrame(const MacAddr& src, const MacAddr& dst, const uint8_t* 
     rejected_++;
     return;
   }
-  if (dst != self_) return;  // balises d'un autre MASTER : ignorees
+  if (dst.isBroadcast()) {
+    if (header.type == MsgType::Announce) handleAnnounce(src, header, payload, payloadLen);
+    return;  // balises d'un autre MASTER : ignorees
+  }
+  if (dst != self_) return;
   if (header.echoBoot != boot_) {
     rejected_++;  // trame d'avant le redemarrage du MASTER (rejeu)
     return;
   }
   Node* node = findNode(src);
   if (!node) {
-    if (header.type != MsgType::Live && header.type != MsgType::Records) {
+    // Seuls les SLAVES associes a ce MASTER transmettent mesures et etats.
+    // Un module non associe ne peut que repondre a une operation d'organisation.
+    Seen* seen = findSeen(src);
+    AssignAckPayload ack;
+    if (header.type != MsgType::AssignAck || !seen || !acceptFrame(seen->unicast, header, boot_, true) ||
+        !decodeAssignAck(payload, payloadLen, ack)) {
       rejected_++;
       return;
     }
-    node = addNode(src);
-    if (!node) {
-      rejected_++;
-      return;
-    }
+    handleAssignAck(src, ack);
+    return;
   }
   if (!acceptFrame(node->replay, header, boot_, true)) {
     rejected_++;
+    return;
+  }
+  if (header.type == MsgType::AssignAck) {
+    AssignAckPayload ack;
+    if (decodeAssignAck(payload, payloadLen, ack)) handleAssignAck(src, ack);
+    else rejected_++;
     return;
   }
   node->lastSeenMs = clock_.millis();
@@ -523,6 +1061,8 @@ void MasterCore::tick() {
     beaconSent_ = true;
     lastBeaconMs_ = now;
   }
+  announce(now);
+  tickConfig(now);
   tickCommands(now);
 }
 

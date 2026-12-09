@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { apiClient } from '../services/apiClient';
+import { apiClient } from '../services/cloud/apiClient';
 
 export function useApi() {
   const [loading, setLoading] = useState(false);

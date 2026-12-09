@@ -1,0 +1,52 @@
+/*
+ * Charte graphique Smart Incubator : source unique des couleurs.
+ * Couleurs officielles conservées : encre brun foncé (#2B2118), jaune poussin
+ * (#F6C945 / #D99A22), états vert / orange / rouge existants, IBM Plex.
+ * Valeurs au format « R G B » pour permettre l'opacité Tailwind (bg-ok/10).
+ */
+:root {
+  /* Fonds et surfaces */
+  --canvas: 250 248 244;          /* fond de l'application (#FAF8F4) */
+  --surface: 255 255 255;         /* cartes, panneaux */
+  --surface-muted: 246 242 235;   /* zones secondaires, survols */
+  --surface-sunken: 240 235 226;  /* pistes de jauges, champs désactivés */
+
+  /* Textes */
+  --ink: 43 33 24;                /* #2B2118 texte principal */
+  --ink-soft: 111 98 85;          /* #6F6255 texte secondaire (5,6:1 sur blanc) */
+  --ink-faint: 132 120 107;       /* informations tertiaires (4,5:1 sur blanc) */
+  --ink-inverse: 255 255 255;
+
+  /* Bordures */
+  --line: 236 228 214;            /* #ECE4D6 */
+  --line-strong: 217 203 184;     /* #D9CBB8 */
+
+  /* Identité : jaune poussin */
+  --brand: 246 201 69;            /* #F6C945 */
+  --brand-strong: 217 154 34;     /* #D99A22 */
+  --brand-soft: 253 244 215;      /* #FDF4D7 */
+  --brand-ink: 107 69 31;         /* #6B451F texte sur jaune */
+
+  /* Actions principales : encre */
+  --primary: 43 33 24;
+  --primary-hover: 74 58 44;
+
+  /* Couleur secondaire : informations, humidité */
+  --info: 47 93 124;              /* #2F5D7C */
+  --info-soft: 230 239 245;
+
+  /* États */
+  --ok: 57 112 74;                /* #39704A fonctionnement normal */
+  --ok-soft: 234 244 232;
+  --warn: 178 94 18;              /* #B25E12 avertissement (4,6:1) */
+  --warn-soft: 255 240 216;
+  --crit: 179 58 46;              /* #B33A2E danger */
+  --crit-soft: 246 231 228;
+  --idle: 125 115 104;            /* équipement inactif / inconnu */
+  --idle-soft: 241 238 233;
+
+  /* Graphiques */
+  --chart-temp: 194 87 26;        /* température */
+  --chart-hum: 47 93 124;         /* humidité */
+  --chart-target: 163 151 136;    /* consignes */
+}

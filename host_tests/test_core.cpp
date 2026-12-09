@@ -108,6 +108,58 @@ static MacAddr mac(uint8_t last) {
   return m;
 }
 
+// Identifiant logique deterministe d'une couveuse simulee (CLOUD_INCUBATOR_ID).
+static Identity identityFor(const MacAddr& m, const char* name) {
+  Identity id;
+  for (size_t i = 0; i < kIncubatorIdLen; i++) id.id[i] = (uint8_t)(0x40 + i * 3 + m.b[5]);
+  id.id[6] = (uint8_t)((id.id[6] & 0x0F) | 0x40);  // UUID version 4
+  id.id[8] = (uint8_t)((id.id[8] & 0x3F) | 0x80);  // variante RFC 4122
+  std::snprintf(id.name, sizeof(id.name), "%s", name);
+  std::snprintf(id.fw, sizeof(id.fw), "0.6.0");
+  return id;
+}
+
+// Persistance simulee (NVS) : survit aux redemarrages du module.
+struct MemConfig : IMeshConfig {
+  bool assigned = false;
+  MacAddr master = {};
+  uint8_t masterId[kIncubatorIdLen] = {};
+  std::string masterName;
+  bool masterRole = false;
+  int identifies = 0;
+  int writes = 0;
+  bool failWrites = false;
+  std::vector<Member> members;
+  bool saveAssignment(const MacAddr& m, const uint8_t id[kIncubatorIdLen], const char* name) override {
+    if (failWrites) return false;
+    writes++;
+    assigned = true;
+    master = m;
+    std::memcpy(masterId, id, kIncubatorIdLen);
+    masterName = name;
+    return true;
+  }
+  bool clearAssignment() override {
+    if (failWrites) return false;
+    writes++;
+    assigned = false;
+    master = MacAddr();
+    std::memset(masterId, 0, sizeof(masterId));
+    masterName.clear();
+    return true;
+  }
+  bool becomeMaster() override {
+    if (failWrites) return false;
+    masterRole = true;
+    return true;
+  }
+  void identify() override { identifies++; }
+  bool saveMembers(const Member* m, size_t n) override {
+    members.assign(m, m + n);
+    return true;
+  }
+};
+
 static void testProtocol() {
   std::printf("Trames ESP-NOW : authentification, liaison aux MAC, anti-rejeu, codecs\n");
   const MacAddr m = mac(1), s = mac(2), x = mac(3);
@@ -463,6 +515,7 @@ struct SimTransport : ITransport {
 struct SimNet {
   std::vector<Frame> queue;
   std::vector<Frame> captured;  // tout ce qu'un attaquant a pu enregistrer
+  std::vector<Frame> received;  // trames unicast effectivement recues par leur destinataire
   double loss = 0.2;
   std::set<std::string> isolated;  // modules hors de portee
   size_t sent = 0;
@@ -489,6 +542,7 @@ struct SlaveSim {
   MemStorage flash{RecordRing::fileSize(4000, kCompactReadingLen)};
   RecordRing journal;
   std::unique_ptr<SlaveCore> core;
+  MemConfig config;
   bool powered = true;
   uint32_t boots = 0;
   void boot(SimNet& net, const MeshTiming& timing) {
@@ -504,6 +558,10 @@ struct SlaveSim {
     journal.begin(&flash, 4000, kCompactReadingLen, 0x5000 + mac.b[5]);
     core.reset(new SlaveCore(KEY, mac, 0xA0000000u + mac.b[5] * 256 + boots, "0.5.0", transport, clock,
                              incubator, journal, incubator, timing));
+    core->setIdentity(identityFor(mac, "Couveuse"));
+    core->setConfig(&config);
+    core->setRadioChannel(6);
+    if (config.assigned) core->restoreAssignment(config.master, config.masterId, config.masterName.c_str());
   }
 };
 
@@ -604,6 +662,7 @@ struct World {
   MemStorage masterFlash{RecordRing::fileSize(4000, kCompactReadingLen)};
   RecordRing masterJournal;
   std::unique_ptr<MasterCore> master;
+  MemConfig masterConfig;
   bool masterPowered = true;
   uint32_t masterBoots = 0;
   std::vector<std::unique_ptr<SlaveSim>> slaves;
@@ -622,6 +681,28 @@ struct World {
     master.reset(new MasterCore(KEY, masterMac, 0xB0000000u + masterBoots, masterTransport, masterClock,
                                 masterIncubator, masterJournal, timing));
     master->setChannel(6);
+    master->setIdentity(identityFor(masterMac, "Maitre"));
+    master->setConfig(&masterConfig);
+    for (const auto& m : masterConfig.members) master->restoreMember(m.mac, m.id, m.name);
+  }
+
+  // Couveuse deja associee a ce MASTER (configuration memorisee des deux cotes).
+  SlaveSim& addSlave(uint8_t last, bool associated = true) {
+    auto s = std::unique_ptr<SlaveSim>(new SlaveSim());
+    s->mac = mac(last);
+    if (associated) {
+      const Identity masterId = identityFor(masterMac, "Maitre");
+      s->config.saveAssignment(masterMac, masterId.id, masterId.name);
+      IMeshConfig::Member m;
+      m.mac = s->mac;
+      std::memcpy(m.id, identityFor(s->mac, "").id, kIncubatorIdLen);
+      std::snprintf(m.name, sizeof(m.name), "Couveuse");
+      masterConfig.members.push_back(m);
+      if (master) master->restoreMember(m.mac, m.id, m.name);
+    }
+    s->boot(net, timing);
+    slaves.push_back(std::move(s));
+    return *slaves.back();
   }
 
   void deliver() {
@@ -634,11 +715,13 @@ struct World {
       };
       if ((f.dst.isBroadcast() || f.dst == masterMac) && masterPowered && f.src != masterMac && reach(masterMac)) {
         master->onFrame(f.src, f.dst, f.bytes.data(), f.bytes.size());
+        if (!f.dst.isBroadcast()) net.received.push_back(f);
       }
       for (auto& s : slaves) {
         if (!s->powered || f.src == s->mac) continue;
         if ((f.dst.isBroadcast() || f.dst == s->mac) && reach(s->mac)) {
           s->core->onFrame(f.src, f.dst, f.bytes.data(), f.bytes.size());
+          if (!f.dst.isBroadcast()) net.received.push_back(f);
         }
       }
     }
@@ -707,12 +790,7 @@ static void testSimulation() {
   std::printf("Simulation : 1 MASTER + 3 SLAVES, 20 %% de pertes radio, 10 %% de reponses HTTP perdues\n");
   World w;
   w.bootMaster();
-  for (uint8_t i = 0; i < 3; i++) {
-    auto s = std::unique_ptr<SlaveSim>(new SlaveSim());
-    s->mac = mac((uint8_t)(0x20 + i));
-    s->boot(w.net, w.timing);
-    w.slaves.push_back(std::move(s));
-  }
+  for (uint8_t i = 0; i < 3; i++) w.addSlave((uint8_t)(0x20 + i));
   auto& S0 = *w.slaves[0];
   auto& S1 = *w.slaves[1];
   auto& S2 = *w.slaves[2];
@@ -854,15 +932,21 @@ static void testSimulation() {
   }
   // b) Rejeu de toutes les trames enregistrees depuis le debut.
   size_t replayed = 0;
-  for (auto& f : w.net.captured) {
+  // Trames deja recues : une trame perdue en route puis livree tard par un
+  // attaquant n'est pas un rejeu (elle n'a jamais ete traitee).
+  const std::vector<Frame> recorded = w.net.received;
+  const size_t sentBeforeReplay = w.net.sent;
+  for (auto& f : recorded) {
     if (f.dst.isBroadcast()) continue;
     for (auto& s : w.slaves)
       if (f.dst == s->mac) s->core->onFrame(f.src, f.dst, f.bytes.data(), f.bytes.size());
     if (f.dst == w.masterMac) w.master->onFrame(f.src, f.dst, f.bytes.data(), f.bytes.size());
     replayed++;
   }
+  CHECK_EQ(w.net.sent, sentBeforeReplay);  // aucune trame rejouee n'a ete acceptee
   // c) Commande destinee a S1 redirigee vers S0.
-  for (auto& f : w.net.captured) {
+  const std::vector<Frame> everything = w.net.captured;
+  for (auto& f : everything) {
     if (f.dst == S1.mac && f.src == w.masterMac) S0.core->onFrame(f.src, S0.mac, f.bytes.data(), f.bytes.size());
   }
   w.run(30000);
@@ -899,6 +983,7 @@ static void testSlavePollOnly() {
   const uint32_t slaveBoot = 0x5151;
   SlaveCore slave(KEY, t.self, slaveBoot, "0.5.0", t, clock, inc, journal, inc);
   const MacAddr m = mac(0x40);
+  slave.restoreAssignment(m, identityFor(m, "M").id, "M");
   uint8_t payload[64], frame[kMeshMaxFrame];
   uint32_t seq = 0;
   const BeaconPayload beacon = {1765000000, true, 6, true};
@@ -949,12 +1034,7 @@ static void testSyncJson() {
   w.net.loss = 0.0;
   w.syncEnabled = false;  // le MASTER accumule, rien n'est confirme
   w.bootMaster();
-  for (uint8_t i = 0; i < 2; i++) {
-    auto s = std::unique_ptr<SlaveSim>(new SlaveSim());
-    s->mac = mac((uint8_t)(0x20 + i));
-    s->boot(w.net, w.timing);
-    w.slaves.push_back(std::move(s));
-  }
+  for (uint8_t i = 0; i < 2; i++) w.addSlave((uint8_t)(0x20 + i));
   auto& A = *w.slaves[0];
   auto& B = *w.slaves[1];
   // Premier enregistrement de A avant toute balise : heure non fiable.
@@ -1020,14 +1100,20 @@ static void testSyncJson() {
       std::fclose(f);
     }
     if (FILE* f = std::fopen((base + "/firmware-sync-meta.json").c_str(), "w")) {
+      char uuidM[37], uuidA[37], uuidB[37];
+      bytesToUuid(identityFor(w.masterMac, "").id, uuidM);
+      bytesToUuid(identityFor(A.mac, "").id, uuidA);
+      bytesToUuid(identityFor(B.mac, "").id, uuidB);
       std::fprintf(f,
-                   "{\"master\":\"%s\",\"slaves\":[\"%s\",\"%s\"],\"records\":%zu,"
+                   "{\"master\":\"%s\",\"slaves\":[\"%s\",\"%s\"],\"ids\":{\"%s\":\"%s\",\"%s\":\"%s\",\"%s\":\"%s\"},"
+                   "\"records\":%zu,"
                    "\"commands\":[{\"id\":\"4b2a0c6e-0d8f-4b8e-9a59-1f6f5b7e2a01\",\"hw\":\"%s\",\"actuator\":\"hum_setpoint\","
                    "\"action\":\"57\",\"expect\":\"acknowledged\"},"
                    "{\"id\":\"4b2a0c6e-0d8f-4b8e-9a59-1f6f5b7e2a02\",\"hw\":\"%s\",\"actuator\":\"pump\","
                    "\"action\":\"on\",\"expect\":\"failed\"}]}\n",
                    SimNet::key(w.masterMac).c_str(), SimNet::key(A.mac).c_str(), SimNet::key(B.mac).c_str(),
-                   result.records, SimNet::key(A.mac).c_str(), SimNet::key(B.mac).c_str());
+                   SimNet::key(w.masterMac).c_str(), uuidM, SimNet::key(A.mac).c_str(), uuidA,
+                   SimNet::key(B.mac).c_str(), uuidB, result.records, SimNet::key(A.mac).c_str(), SimNet::key(B.mac).c_str());
       std::fclose(f);
     }
     std::printf("    fixture ecrite dans %s (%zu octets, %zu enregistrements)\n", dir, std::strlen(body), result.records);
@@ -1061,6 +1147,11 @@ static void testIndependentMasters() {
   MasterCore m1(OTHER_KEY, t1.self, 11, t1, c1, i1, j1, timing);  // installation voisine
   MasterCore m2(KEY, t2.self, 22, t2, c2, i2, j2, timing);
   SlaveCore slave(KEY, ts.self, 33, "0.5.0", ts, cs, is, js, is, timing);
+  m1.setIdentity(identityFor(t1.self, "Voisin"));
+  m2.setIdentity(identityFor(t2.self, "Maitre"));
+  slave.setIdentity(identityFor(ts.self, "Couveuse"));
+  slave.restoreAssignment(t2.self, identityFor(t2.self, "").id, "Maitre");
+  m2.restoreMember(ts.self, identityFor(ts.self, "").id, "Couveuse");
   for (int step = 0; step < 400; step++) {
     g_now += 50;
     m1.tick();
@@ -1083,6 +1174,241 @@ static void testIndependentMasters() {
   CHECK(seenByM2);
 }
 
+// Organisation locale : decouverte, association par identifiant, conflits.
+static MasterCore::ConfigState waitConfig(World& w, uint32_t request, AssignResult& result) {
+  MasterCore::ConfigState state = MasterCore::ConfigState::Pending;
+  AssignOp op;
+  for (int i = 0; i < 400 && state == MasterCore::ConfigState::Pending; i++) {
+    w.step();
+    CHECK(w.master->configStatus(request, state, result, op));
+  }
+  return state;
+}
+
+static bool isMember(World& w, const MacAddr& m) {
+  for (size_t i = 0; i < w.master->nodeCapacity(); i++)
+    if (w.master->node(i).used && w.master->node(i).mac == m) return true;
+  return false;
+}
+
+static void testOrganisation() {
+  std::printf("Organisation locale : detection, association par CLOUD_INCUBATOR_ID, conflits, liberation\n");
+  g_now = 0;
+  World w;
+  w.bootMaster();
+  SlaveSim& A = w.addSlave(0x50, false);
+  SlaveSim& B = w.addSlave(0x51, false);
+  SlaveSim& C = w.addSlave(0x52, false);
+  w.run(15000);
+
+  // 1. Detection : les trois couveuses sont vues, aucune n'est associee.
+  size_t detected = 0;
+  for (size_t i = 0; i < w.master->seenCapacity(); i++) {
+    if (!w.master->seenFresh(i)) continue;
+    const auto& seen = w.master->seen(i);
+    CHECK(seen.info.role == NodeRole::Slave && !seen.info.assigned);
+    detected++;
+  }
+  CHECK_EQ(detected, 3);
+  CHECK_EQ(w.master->memberCount(), 0);
+  CHECK(!A.core->hasMaster() && !A.core->assigned());
+  CHECK(A.core->anchored());               // calee sur le canal du MASTER
+  CHECK(A.clock.timeValid());              // heure recue sans association
+  CHECK(A.journal.pending() > 0);          // mesures gardees par la couveuse
+
+  // 2. Association de A par son identifiant (jamais par sa MAC).
+  uint32_t req = 0;
+  AssignResult result = AssignResult::Ok;
+  const Identity idA = identityFor(A.mac, ""), idB = identityFor(B.mac, ""), idC = identityFor(C.mac, "");
+  CHECK(w.master->requestConfig(idA.id, AssignOp::Join, req) == MasterCore::ConfigStart::Started);
+  CHECK(waitConfig(w, req, result) == MasterCore::ConfigState::Succeeded);
+  CHECK(A.config.assigned && A.config.master == w.masterMac);
+  CHECK(idEqual(A.config.masterId, identityFor(w.masterMac, "").id));
+  CHECK(A.core->assigned());
+  CHECK(isMember(w, A.mac));
+  CHECK_EQ(w.masterConfig.members.size(), 1);
+  w.run(40000);
+  CHECK(A.core->hasMaster());
+  CHECK(A.journal.pending() <= 10);         // mesures remontees apres association
+  MacAddr routed;
+  CHECK(w.master->findById(idA.id, routed) && routed == A.mac);
+
+  // 3. Identification physique avant association (bip / ecran).
+  CHECK(w.master->requestConfig(idC.id, AssignOp::Identify, req) == MasterCore::ConfigStart::Started);
+  CHECK(waitConfig(w, req, result) == MasterCore::ConfigState::Succeeded);
+  CHECK(C.config.identifies >= 1);
+  CHECK(!isMember(w, C.mac));
+
+  // 4. Echec d'ecriture NVS : signale, rien d'applique.
+  B.config.failWrites = true;
+  CHECK(w.master->requestConfig(idB.id, AssignOp::Join, req) == MasterCore::ConfigStart::Started);
+  CHECK(waitConfig(w, req, result) == MasterCore::ConfigState::Failed);
+  CHECK(result == AssignResult::Storage);
+  CHECK(!isMember(w, B.mac) && !B.core->assigned());
+  B.config.failWrites = false;
+  CHECK(w.master->requestConfig(idB.id, AssignOp::Join, req) == MasterCore::ConfigStart::Started);
+  CHECK(waitConfig(w, req, result) == MasterCore::ConfigState::Succeeded);
+
+  // 5. Doublon d'identifiant (meme secrets.h flashe sur deux modules) : refuse.
+  Identity clash = identityFor(C.mac, "Copie");
+  std::memcpy(clash.id, idB.id, kIncubatorIdLen);
+  C.core->setIdentity(clash);
+  w.run(8000);
+  CHECK(w.master->idConflict(idB.id, B.mac));
+  CHECK(w.master->requestConfig(idB.id, AssignOp::Identify, req) == MasterCore::ConfigStart::Conflict);
+  CHECK(w.master->requestConfig(identityFor(w.masterMac, "").id, AssignOp::Join, req) ==
+        MasterCore::ConfigStart::Conflict);  // identifiant du MASTER lui-meme
+  C.core->setIdentity(identityFor(C.mac, "Couveuse"));
+  w.run(20000);  // l'ancienne annonce expire
+  CHECK(!w.master->idConflict(idB.id, B.mac));
+
+  // 6. Un MASTER ne s'associe pas comme SLAVE ; identifiant inconnu.
+  uint8_t unknown[kIncubatorIdLen];
+  std::memset(unknown, 0x99, sizeof(unknown));
+  CHECK(w.master->requestConfig(unknown, AssignOp::Join, req) == MasterCore::ConfigStart::NotFound);
+  CHECK(w.master->requestConfig(idC.id, AssignOp::Leave, req) == MasterCore::ConfigStart::NotMember);
+
+  // 7. Retrait d'une couveuse presente.
+  CHECK(w.master->requestConfig(idB.id, AssignOp::Leave, req) == MasterCore::ConfigStart::Started);
+  CHECK(waitConfig(w, req, result) == MasterCore::ConfigState::Succeeded);
+  CHECK(!B.config.assigned && !B.core->assigned() && !isMember(w, B.mac));
+  w.run(10000);
+  CHECK(!B.core->hasMaster());
+
+  // 8. Retrait d'une couveuse en panne : local, puis liberation a son retour.
+  A.powered = false;
+  w.run(20000);
+  CHECK(w.master->requestConfig(idA.id, AssignOp::Leave, req) == MasterCore::ConfigStart::Done);
+  CHECK(!isMember(w, A.mac));
+  CHECK(A.config.assigned);  // elle ne le sait pas encore
+  A.boot(w.net, w.timing);
+  A.powered = true;
+  w.run(20000);
+  CHECK(!A.config.assigned && !A.core->assigned());
+
+  // 9. Redemarrage du MASTER : les associations sont restaurees.
+  CHECK(w.master->requestConfig(idB.id, AssignOp::Join, req) == MasterCore::ConfigStart::Started);
+  CHECK(waitConfig(w, req, result) == MasterCore::ConfigState::Succeeded);
+  w.bootMaster();
+  CHECK(isMember(w, B.mac));
+  for (size_t i = 0; i < w.master->nodeCapacity(); i++) {
+    if (w.master->node(i).mac == B.mac) CHECK(!w.master->nodeOnline(i));  // pas encore entendue
+  }
+  w.run(20000);
+  bool bOnline = false;
+  for (size_t i = 0; i < w.master->nodeCapacity(); i++)
+    bOnline |= w.master->node(i).mac == B.mac && w.master->nodeOnline(i);
+  CHECK(bOnline);
+  CHECK(B.core->hasMaster());
+
+  // 10. Promotion : C deviendra MASTER (role persiste, redemarrage par l'ESP32).
+  CHECK(w.master->requestConfig(idC.id, AssignOp::BecomeMaster, req) == MasterCore::ConfigStart::Started);
+  CHECK(waitConfig(w, req, result) == MasterCore::ConfigState::Succeeded);
+  CHECK(C.config.masterRole);
+
+  // 11. Ordre forge : identifiant different de celui du module joint.
+  {
+    uint8_t payload[kMeshMaxPayload], frame[kMeshMaxFrame];
+    AssignPayload forged = {};
+    forged.requestId = 77;
+    forged.op = AssignOp::Leave;
+    std::memcpy(forged.targetId, idA.id, kIncubatorIdLen);  // vise A, envoye a B
+    std::memcpy(forged.masterId, identityFor(w.masterMac, "").id, kIncubatorIdLen);
+    const FrameHeader h = {MsgType::Assign, 0xB0000002u, 0xA0000000u + B.mac.b[5] * 256 + B.boots, 999999};
+    const size_t n = encodeFrame(KEY, h, payload, encodeAssign(forged, payload), w.masterMac, B.mac, frame);
+    const int writes = B.config.writes;
+    B.core->onFrame(w.masterMac, B.mac, frame, n);
+    CHECK_EQ(B.config.writes, writes);
+    CHECK(B.core->assigned());
+  }
+}
+
+// Deux MASTER de la meme installation : reorganisation sans saisie de MAC.
+static void testTwoMasters() {
+  std::printf("Deux MASTER d'une meme installation : changement de MASTER d'une couveuse\n");
+  g_now = 0;
+  MeshTiming timing;
+  SimNet net;
+  net.loss = 0.1;
+  SimClock c1, c2, cs;
+  c1.valid = c2.valid = true;
+  FakeIncubator i1, i2, is;
+  i1.clock = &c1;
+  i2.clock = &c2;
+  is.clock = &cs;
+  SimTransport t1, t2, ts;
+  t1.net = t2.net = ts.net = &net;
+  t1.self = mac(0x61);
+  t2.self = mac(0x62);
+  ts.self = mac(0x63);
+  MemStorage f1(RecordRing::fileSize(100, kCompactReadingLen)), f2(f1.data.size()), fs(f1.data.size());
+  RecordRing j1, j2, js;
+  j1.begin(&f1, 100, kCompactReadingLen, 1);
+  j2.begin(&f2, 100, kCompactReadingLen, 2);
+  js.begin(&fs, 100, kCompactReadingLen, 3);
+  MemConfig k1, k2, ks;
+  MasterCore m1(KEY, t1.self, 11, t1, c1, i1, j1, timing);
+  MasterCore m2(KEY, t2.self, 22, t2, c2, i2, j2, timing);
+  SlaveCore slave(KEY, ts.self, 33, "0.6.0", ts, cs, is, js, is, timing);
+  m1.setIdentity(identityFor(t1.self, "Batiment A"));
+  m2.setIdentity(identityFor(t2.self, "Batiment B"));
+  m1.setConfig(&k1);
+  m2.setConfig(&k2);
+  slave.setIdentity(identityFor(ts.self, "Couveuse 3"));
+  slave.setConfig(&ks);
+  auto run = [&](int steps) {
+    for (int step = 0; step < steps; step++) {
+      g_now += 50;
+      m1.tick();
+      m2.tick();
+      slave.tick();
+      std::vector<Frame> frames;
+      frames.swap(net.queue);
+      for (auto& f : frames) {
+        if (chance(net.loss)) continue;
+        if (f.src != t1.self && (f.dst.isBroadcast() || f.dst == t1.self)) m1.onFrame(f.src, f.dst, f.bytes.data(), f.bytes.size());
+        if (f.src != t2.self && (f.dst.isBroadcast() || f.dst == t2.self)) m2.onFrame(f.src, f.dst, f.bytes.data(), f.bytes.size());
+        if (f.src != ts.self && (f.dst.isBroadcast() || f.dst == ts.self)) slave.onFrame(f.src, f.dst, f.bytes.data(), f.bytes.size());
+      }
+    }
+  };
+  auto wait = [&](MasterCore& m, uint32_t request, AssignResult& result) {
+    MasterCore::ConfigState state = MasterCore::ConfigState::Pending;
+    AssignOp op;
+    for (int i = 0; i < 400 && state == MasterCore::ConfigState::Pending; i++) {
+      run(1);
+      m.configStatus(request, state, result, op);
+    }
+    return state;
+  };
+  run(200);
+  // Chaque MASTER voit l'autre comme MASTER (non associable).
+  const Identity idS = identityFor(ts.self, ""), id2 = identityFor(t2.self, "");
+  uint32_t req = 0;
+  AssignResult result;
+  CHECK(m1.requestConfig(id2.id, AssignOp::Join, req) == MasterCore::ConfigStart::IsMaster);
+  CHECK(m1.requestConfig(idS.id, AssignOp::Join, req) == MasterCore::ConfigStart::Started);
+  CHECK(wait(m1, req, result) == MasterCore::ConfigState::Succeeded);
+  CHECK(slave.assigned() && ks.master == t1.self);
+  CHECK_EQ(k1.members.size(), 1);
+  run(200);
+  CHECK(slave.hasMaster() && slave.master() == t1.self);
+
+  // Un autre MASTER ne peut ni la promouvoir ni la retirer...
+  CHECK(m2.requestConfig(idS.id, AssignOp::BecomeMaster, req) == MasterCore::ConfigStart::Started);
+  CHECK(wait(m2, req, result) == MasterCore::ConfigState::Failed && result == AssignResult::Refused);
+  CHECK(!ks.masterRole);
+  // ...mais l'utilisateur peut la rattacher explicitement a un autre MASTER.
+  CHECK(m2.requestConfig(idS.id, AssignOp::Join, req) == MasterCore::ConfigStart::Started);
+  CHECK(wait(m2, req, result) == MasterCore::ConfigState::Succeeded);
+  CHECK(ks.master == t2.self && idEqual(ks.masterId, id2.id) && ks.masterName == "Batiment B");
+  run(300);
+  CHECK(slave.hasMaster() && slave.master() == t2.self);
+  CHECK_EQ(k1.members.size(), 0);  // l'ancien MASTER la retire de lui-meme
+  CHECK_EQ(k2.members.size(), 1);
+  CHECK(m1.requestConfig(idS.id, AssignOp::Leave, req) == MasterCore::ConfigStart::NotMember);
+}
+
 int main() {
   if (const char* seed = std::getenv("SEED")) g_rng.seed((unsigned)std::strtoul(seed, nullptr, 10));
   for (size_t i = 0; i < kMeshKeyLen; i++) {
@@ -1096,6 +1422,8 @@ int main() {
   testSlavePollOnly();
   testSyncJson();
   testIndependentMasters();
+  testOrganisation();
+  testTwoMasters();
   std::printf("\n%d verifications, %d echec(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

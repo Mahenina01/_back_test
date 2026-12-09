@@ -267,4 +267,16 @@ BEGIN
   END IF;
 END $$;
 ` },
+  { version: 3, name: 'devices-logical-id', sql: `
+-- ===== v3 : identifiant logique des couveuses (CLOUD_INCUBATOR_ID) =====
+-- Une couveuse est identifiée par son CLOUD_INCUBATOR_ID (= incubators.id).
+-- La MAC (hardware_id) n'est qu'une adresse interne : un MASTER s'enregistre
+-- par sa couveuse et son adresse est relevée au premier contact.
+ALTER TABLE devices ALTER COLUMN hardware_id DROP NOT NULL;
+ALTER TABLE device_credentials ALTER COLUMN hardware_id DROP NOT NULL;
+-- Un MASTER en attente (sans adresse) dont la couveuse est supprimée est
+-- retiré avec elle (voir incubatorRoutes DELETE).
+-- Authentification par la clé seule (256 bits aléatoires) : index unique.
+CREATE UNIQUE INDEX IF NOT EXISTS device_credentials_key_hash ON device_credentials (key_hash);
+` },
 ];

@@ -1,6 +1,3 @@
-#include "node_role.h"
-#if NODE_ROLE_MASTER
-
 #include "gateway_link.h"
 
 #include <ArduinoJson.h>
@@ -12,6 +9,7 @@
 
 #include "core/sync_json.h"
 #include "config.h"
+#include "identity.h"
 #include "mesh_link.h"
 
 #if __has_include("cloud_secrets.h")
@@ -20,11 +18,9 @@
 #ifndef CLOUD_API_URL
 #define CLOUD_API_URL ""
 #endif
-// Cle PROPRE a ce MASTER, affichee une seule fois a son enregistrement
-// (page Equipements / POST /devices). Jamais une cle partagee.
-#ifndef CLOUD_DEVICE_KEY
-#define CLOUD_DEVICE_KEY ""
-#endif
+// Cle PROPRE a ce MASTER, affichee une seule fois a l'activation Cloud de sa
+// couveuse (page Equipements). Saisie en local (plateforme OFFLINE / portail)
+// ou CLOUD_DEVICE_KEY : voir Identity::cloudKey(). Jamais une cle partagee.
 #ifndef CLOUD_ROOT_CA
 #define CLOUD_ROOT_CA ""
 #endif
@@ -44,7 +40,9 @@ static constexpr uint32_t TLS_HANDSHAKE_TIMEOUT_S = 10;
 static char* body = nullptr;
 static MasterCore::UploadPlan plan;
 
-static bool configured() { return CLOUD_API_URL[0] && CLOUD_DEVICE_KEY[0]; }
+static char deviceKey[129] = "";  // copie figee au demarrage (lue par la tache)
+
+static bool configured() { return CLOUD_API_URL[0] && deviceKey[0]; }
 static bool usesTls() { return strncmp(CLOUD_API_URL, "https://", 8) == 0; }
 
 static String syncUrl() {
@@ -139,7 +137,8 @@ static void syncTask(void*) {
     MeshLink::self().toHex(hex);
     http.addHeader("Content-Type", "application/json");
     http.addHeader("X-Device-Id", hex);
-    http.addHeader("X-Device-Key", CLOUD_DEVICE_KEY);
+    http.addHeader("X-Device-Key", deviceKey);
+    http.addHeader("X-Incubator-Id", Identity::idText());
     http.setConnectTimeout(HTTP_TIMEOUT_MS);
     http.setTimeout(HTTP_TIMEOUT_MS);
     const int status = http.POST(reinterpret_cast<uint8_t*>(body), strlen(body));
@@ -159,20 +158,24 @@ static void syncTask(void*) {
       Serial.printf("Serveur: injoignable (%s)\n", HTTPClient::errorToString(status).c_str());
     }
     http.end();
+    if (status == 409) {
+      Serial.println("Serveur: identifiant de couveuse refuse (cle d'une autre couveuse ou doublon).");
+      interval = AUTH_ERROR_SYNC_MS;
+    }
     if (status == 401) {
-      Serial.println("Serveur: cle du MASTER refusee - enregistrez ce module (page Equipements) "
-                     "et copiez sa cle dans CLOUD_DEVICE_KEY.");
+      Serial.println("Serveur: cle du MASTER refusee - activez la synchronisation de cette couveuse "
+                     "(page Equipements du Cloud) et saisissez sa cle en local.");
       interval = AUTH_ERROR_SYNC_MS;
     }
   }
 }
 
 void begin() {
-  char hex[13];
-  MeshLink::self().toHex(hex);
+  if (!Identity::isMaster()) return;  // un SLAVE passe par son MASTER
+  strlcpy(deviceKey, Identity::cloudKey(), sizeof(deviceKey));
   if (!configured()) {
-    Serial.printf("Serveur: synchronisation desactivee (CLOUD_API_URL / CLOUD_DEVICE_KEY). Identifiant du MASTER : %s\n",
-                  hex);
+    Serial.printf("Serveur: synchronisation desactivee (CLOUD_API_URL / cle Cloud). Couveuse %s\n",
+                  Identity::idText());
     return;
   }
   if (usesTls() && !CLOUD_ROOT_CA[0]) {
@@ -190,9 +193,8 @@ void begin() {
     body = nullptr;
     return;
   }
-  Serial.printf("Serveur: synchronisation active, identifiant du MASTER : %s\n", hex);
+  Serial.printf("Serveur: synchronisation active pour la couveuse %s\n", Identity::idText());
 }
 
 }  // namespace GatewayLink
 
-#endif  // NODE_ROLE_MASTER

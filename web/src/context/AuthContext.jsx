@@ -1,5 +1,5 @@
 import React, { createContext, useState, useEffect } from 'react';
-import { apiClient } from '../services/apiClient';
+import { apiClient } from '../services/cloud/apiClient';
 
 export const AuthContext = createContext(null);
 

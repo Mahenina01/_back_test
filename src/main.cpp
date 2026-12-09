@@ -11,7 +11,7 @@
 #include "core.h"
 #include "wifi_config.h"
 #include "mqtt_link.h"
-#include "node_role.h"
+#include "identity.h"
 #include "mesh_link.h"
 #include "gateway_link.h"
 
@@ -39,10 +39,13 @@ static void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
   }
 }
 
+static void wifiWatch();
+
 void setup() {
   Serial.begin(115200);
 
   settingsBegin();
+  Identity::begin();
   WifiConfig::begin();
   Sensors::begin();
   Control::begin();
@@ -50,7 +53,7 @@ void setup() {
   Alarms::begin();
   Ui::begin();
   Core::wdtBegin();
-  Serial.println("Couveuse v" FW_VERSION " (" NODE_ROLE_NAME ") demarree");
+  Serial.printf("Couveuse v%s (%s) demarree\n", FW_VERSION, Identity::roleName());
 
   // La regulation ci-dessus ne depend d'aucun reseau. Le reseau est demarre
   // ensuite ; une panne radio ou Internet ne peut qu'empecher la remontee.
@@ -60,21 +63,21 @@ void setup() {
   WiFi.setSleep(false);  // ESP-NOW et point d'acces : radio toujours active
   MeshLink::begin();
   Net::begin();
-#if NODE_ROLE_MASTER
-  WiFi.setAutoReconnect(true);
-  if (WifiConfig::configured()) {
-    WifiConfig::connect();
-    Serial.println("Connexion au Wi-Fi...");
+  if (Identity::isMaster()) {
+    WiFi.setAutoReconnect(true);
+    if (WifiConfig::configured()) {
+      WifiConfig::connect();
+      Serial.println("Connexion au Wi-Fi...");
+    } else {
+      Serial.println("Wi-Fi: configurez le reseau depuis le menu tactile.");
+    }
+    GatewayLink::begin();
+    MqttLink::begin();
   } else {
-    Serial.println("Wi-Fi: configurez le reseau depuis le menu tactile.");
+    // SLAVE : jamais de Wi-Fi Internet. Le canal suit celui du MASTER.
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(false, false);
   }
-  GatewayLink::begin();
-  MqttLink::begin();
-#else
-  // SLAVE : jamais de Wi-Fi Internet. Le canal suit celui du MASTER.
-  WiFi.setAutoReconnect(false);
-  WiFi.disconnect(false, false);
-#endif
 }
 
 void loop() {
@@ -85,11 +88,17 @@ void loop() {
   Ui::update();
   Net::update();
   MeshLink::update();
-#if NODE_ROLE_MASTER
-  MqttLink::update();
-#endif
+  if (Identity::isMaster()) {
+    MqttLink::update();
+    wifiWatch();
+  }
 
-#if NODE_ROLE_MASTER
+  Core::wdtFeed();
+  delay(1);
+}
+
+// MASTER : surveillance et reconnexion du Wi-Fi Internet.
+static void wifiWatch() {
   static unsigned long lastJoinTry = 0;
   static bool hadWifiConfiguration = false;
   if (WifiConfig::configured()) {
@@ -117,8 +126,4 @@ void loop() {
   } else {
     hadWifiConfiguration = false;
   }
-#endif
-
-  Core::wdtFeed();
-  delay(1);
 }

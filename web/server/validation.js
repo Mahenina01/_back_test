@@ -59,6 +59,11 @@ export function normalizeHardwareId(value) {
   return HARDWARE_ID_PATTERN.test(hw) ? hw : null;
 }
 
+// CLOUD_INCUBATOR_ID annoncé par un module (UUID, comparé en minuscules).
+export function normalizeIncubatorId(value) {
+  return isUuid(value) ? value.toLowerCase() : null;
+}
+
 export function isOnline(timestamp) {
   return Boolean(timestamp && Date.now() - new Date(timestamp).getTime() < DEVICE_ONLINE_WINDOW_MS);
 }

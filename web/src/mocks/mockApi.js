@@ -364,15 +364,16 @@ export async function getMockResponse(path, options = {}) {
   await new Promise((r) => setTimeout(r, 150));
 
 
-  // Équipements de démonstration : un MASTER et un SLAVE.
+  // Équipements de démonstration : un MASTER et un SLAVE, désignés par leur couveuse.
   if (path === "/devices" && (!options.method || options.method === "GET")) {
     const recent = new Date(Date.now() - 4000).toISOString();
     return [
-      { id: "mock-master", hardware_id: "24D7EB0A1B2C", role: "master", name: "Démo", gateway_id: null,
+      { id: "mock-master", role: "master", name: "Démo", gateway_id: null,
         incubator_id: INCUBATORS[0]?.id ?? null, incubator_name: INCUBATORS[0]?.nom ?? null,
-        fw_version: "0.5.0", last_seen_at: recent, online: true },
-      { id: "mock-slave", hardware_id: "24D7EB0A1B3D", role: "slave", name: null, gateway_id: "mock-master",
-        incubator_id: null, incubator_name: null, fw_version: "0.5.0", last_seen_at: recent, online: true },
+        fw_version: "0.6.0", last_seen_at: recent, online: true, has_key: true, awaiting_first_contact: false },
+      { id: "mock-slave", role: "slave", name: "Couveuse 2", gateway_id: "mock-master",
+        incubator_id: INCUBATORS[1]?.id ?? null, incubator_name: INCUBATORS[1]?.nom ?? null,
+        fw_version: "0.6.0", last_seen_at: recent, online: true, has_key: false, awaiting_first_contact: false },
     ];
   }
   if (path.startsWith("/devices")) {

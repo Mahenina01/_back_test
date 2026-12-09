@@ -13,7 +13,7 @@ import {
 import Card from './Card';
 import ConfirmDialog from './ConfirmDialog';
 import { useApi } from '../hooks/useApi';
-import { apiClient } from '../services/apiClient';
+import { apiClient } from '../services/cloud/apiClient';
 
 const genererJoursRetournementParDefaut = (jourArret) => {
   const jours = [];
@@ -218,19 +218,19 @@ export default function IncubationManager({
       { }
       {isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-xs">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl shadow-xl border border-slate-100">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl shadow-xl border border-line">
             
             { }
-            <div className="sticky top-0 z-10 flex items-center justify-between p-5 border-b border-slate-100 bg-white rounded-t-2xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between p-5 border-b border-line bg-white rounded-t-2xl">
               <div className="flex items-center gap-3">
-                <div className="p-2 bg-amber-50 rounded-xl text-[var(--color-accent)]">
+                <div className="p-2 bg-brand-soft rounded-xl text-[var(--color-accent)]">
                   <Egg className="w-5 h-5" />
                 </div>
-                <h2 className="text-lg font-bold text-slate-800">Gestion de l'incubation</h2>
+                <h2 className="text-lg font-bold text-ink">Gestion de l'incubation</h2>
               </div>
               <button
                 onClick={() => setIsOpen(false)}
-                className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-50 transition-colors"
+                className="p-2 rounded-xl text-ink-faint hover:text-ink-soft hover:bg-surface-muted transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -239,7 +239,7 @@ export default function IncubationManager({
             { }
             <div className="p-6 space-y-6">
               {actionError && (
-                <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                <div role="alert" className="flex items-start gap-2 rounded-lg border border-crit/30 bg-crit-soft px-4 py-3 text-sm text-crit">
                   <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
                   <span>{actionError}</span>
                 </div>
@@ -247,12 +247,12 @@ export default function IncubationManager({
               
               { }
               {isIncubationActive && (
-                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-100">
+                <div className="p-4 rounded-xl bg-ok-soft border border-ok/30">
                   <div className="flex items-center gap-2 mb-2">
-                    <Check className="w-4 h-4 text-emerald-600" />
-                    <span className="font-semibold text-emerald-800 text-sm">Incubation en cours</span>
+                    <Check className="w-4 h-4 text-ok" />
+                    <span className="font-semibold text-ok text-sm">Incubation en cours</span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-emerald-700">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-ok">
                     <p><span className="font-medium">Profil :</span> {currentProfile?.nom || 'Non défini'}</p>
                     <p><span className="font-medium">Début :</span> {currentDateDebut ? new Date(currentDateDebut).toLocaleDateString('fr-FR') : 'Non défini'}</p>
                     <p><span className="font-medium">Fin :</span> {currentDateFin ? new Date(currentDateFin).toLocaleDateString('fr-FR') : 'Non défini'}</p>
@@ -262,7 +262,7 @@ export default function IncubationManager({
 
               { }
               <div>
-                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Actions rapides</p>
+                <p className="text-xs font-semibold text-ink-faint uppercase tracking-wider mb-2">Actions rapides</p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <button
                     onClick={handleRenew}
@@ -286,7 +286,7 @@ export default function IncubationManager({
                       setIsOpen(false);
                       setTimeout(() => setIsOpen(true), 100);
                     }}
-                    className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-100 hover:bg-emerald-100/60 font-medium text-xs transition-colors"
+                    className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-ok-soft text-ok border border-ok/30 hover:bg-emerald-100/60 font-medium text-xs transition-colors"
                   >
                     <Play className="w-4 h-4" />
                     <span>Nouvelle</span>
@@ -294,9 +294,9 @@ export default function IncubationManager({
                 </div>
               </div>
 
-              <div className="border-t border-slate-100 pt-6">
+              <div className="border-t border-line pt-6">
                 <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-bold text-slate-800 text-sm">Démarrer une nouvelle incubation</h3>
+                  <h3 className="font-bold text-ink text-sm">Démarrer une nouvelle incubation</h3>
                   
                   { }
                   <div className="flex gap-1 bg-slate-100 p-1 rounded-xl">
@@ -304,8 +304,8 @@ export default function IncubationManager({
                       onClick={() => setMode('select')}
                       className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
                         mode === 'select'
-                          ? 'bg-white text-slate-800 shadow-xs'
-                          : 'text-slate-500 hover:text-slate-700'
+                          ? 'bg-white text-ink shadow-xs'
+                          : 'text-ink-faint hover:text-ink-soft'
                       }`}
                     >
                       Profils
@@ -314,8 +314,8 @@ export default function IncubationManager({
                       onClick={() => setMode('customize')}
                       className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
                         mode === 'customize'
-                          ? 'bg-white text-slate-800 shadow-xs'
-                          : 'text-slate-500 hover:text-slate-700'
+                          ? 'bg-white text-ink shadow-xs'
+                          : 'text-ink-faint hover:text-ink-soft'
                       }`}
                     >
                       Personnaliser
@@ -332,23 +332,23 @@ export default function IncubationManager({
                         onClick={() => setSelectedProfile(profile)}
                         className={`p-4 rounded-xl border-2 cursor-pointer transition-all ${
                           selectedProfile?.id === profile.id
-                            ? 'border-[var(--color-accent)] bg-amber-50/40 shadow-xs'
-                            : 'border-slate-100 bg-slate-50/50 hover:border-slate-200'
+                            ? 'border-[var(--color-accent)] bg-brand-soft/40 shadow-xs'
+                            : 'border-line bg-surface-muted/50 hover:border-line'
                         }`}
                       >
                         <div className="flex items-center justify-between mb-2">
-                          <h4 className="font-bold text-slate-800 text-sm">{profile.nom}</h4>
+                          <h4 className="font-bold text-ink text-sm">{profile.nom}</h4>
                           {selectedProfile?.id === profile.id && (
                             <div className="w-5 h-5 rounded-full bg-[var(--color-accent)] flex items-center justify-center text-white">
                               <Check className="w-3 h-3" />
                             </div>
                           )}
                         </div>
-                        <div className="space-y-1 text-xs text-slate-500">
-                          <p>Durée : <span className="text-slate-700 font-medium">{profile.duree_jours} jours</span></p>
-                          <p>Température : <span className="text-slate-700 font-medium">{profile.temperature_min}–{profile.temperature_max}°C</span></p>
-                          <p>Humidité : <span className="text-slate-700 font-medium">{profile.humidite_phase1}</span></p>
-                          <p>Retournements : <span className="text-slate-700 font-medium">
+                        <div className="space-y-1 text-xs text-ink-faint">
+                          <p>Durée : <span className="text-ink-soft font-medium">{profile.duree_jours} jours</span></p>
+                          <p>Température : <span className="text-ink-soft font-medium">{profile.temperature_min}–{profile.temperature_max}°C</span></p>
+                          <p>Humidité : <span className="text-ink-soft font-medium">{profile.humidite_phase1}</span></p>
+                          <p>Retournements : <span className="text-ink-soft font-medium">
                             {profile.jours_retournement?.length || 0} jour{profile.jours_retournement?.length > 1 ? 's' : ''}
                           </span></p>
                         </div>
@@ -356,29 +356,29 @@ export default function IncubationManager({
                     ))}
                   </div>
                 ) : (
-                  <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-100">
+                  <div className="space-y-4 bg-surface-muted/50 p-4 rounded-xl border border-line">
                     { }
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                        <label className="block text-xs font-medium text-ink-soft mb-1">
                           Nom du profil
                         </label>
                         <input
                           type="text"
                           value={customProfile.nom}
                           onChange={(e) => setCustomProfile({ ...customProfile, nom: e.target.value })}
-                          className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
+                          className="w-full px-3 py-2 text-xs rounded-xl border border-line bg-white text-ink focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                        <label className="block text-xs font-medium text-ink-soft mb-1">
                           Durée (jours)
                         </label>
                         <input
                           type="number"
                           value={customProfile.duree_jours}
                           onChange={(e) => setCustomProfile({ ...customProfile, duree_jours: parseInt(e.target.value) || 21 })}
-                          className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
+                          className="w-full px-3 py-2 text-xs rounded-xl border border-line bg-white text-ink focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
                           min="1"
                           max="60"
                         />
@@ -388,7 +388,7 @@ export default function IncubationManager({
                     { }
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                        <label className="block text-xs font-medium text-ink-soft mb-1">
                           Température min (°C)
                         </label>
                         <input
@@ -396,11 +396,11 @@ export default function IncubationManager({
                           step="0.1"
                           value={customProfile.temperature_min}
                           onChange={(e) => setCustomProfile({ ...customProfile, temperature_min: parseFloat(e.target.value) || 37.5 })}
-                          className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
+                          className="w-full px-3 py-2 text-xs rounded-xl border border-line bg-white text-ink focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                        <label className="block text-xs font-medium text-ink-soft mb-1">
                           Température max (°C)
                         </label>
                         <input
@@ -408,7 +408,7 @@ export default function IncubationManager({
                           step="0.1"
                           value={customProfile.temperature_max}
                           onChange={(e) => setCustomProfile({ ...customProfile, temperature_max: parseFloat(e.target.value) || 37.8 })}
-                          className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
+                          className="w-full px-3 py-2 text-xs rounded-xl border border-line bg-white text-ink focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
                         />
                       </div>
                     </div>
@@ -416,37 +416,37 @@ export default function IncubationManager({
                     { }
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                        <label className="block text-xs font-medium text-ink-soft mb-1">
                           Humidité phase 1
                         </label>
                         <input
                           type="text"
                           value={customProfile.humidite_phase1}
                           onChange={(e) => setCustomProfile({ ...customProfile, humidite_phase1: e.target.value })}
-                          className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
+                          className="w-full px-3 py-2 text-xs rounded-xl border border-line bg-white text-ink focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
                           placeholder="55-60%"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                        <label className="block text-xs font-medium text-ink-soft mb-1">
                           Humidité phase 2
                         </label>
                         <input
                           type="text"
                           value={customProfile.humidite_phase2}
                           onChange={(e) => setCustomProfile({ ...customProfile, humidite_phase2: e.target.value })}
-                          className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
+                          className="w-full px-3 py-2 text-xs rounded-xl border border-line bg-white text-ink focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
                           placeholder="65-75%"
                         />
                       </div>
                     </div>
 
                     { }
-                    <div className="border-t border-slate-200 pt-4">
+                    <div className="border-t border-line pt-4">
                       <div className="flex items-center justify-between mb-3">
                         <div>
-                          <h4 className="text-sm font-medium text-slate-700">Jours de retournement</h4>
-                          <p className="text-xs text-slate-400">
+                          <h4 className="text-sm font-medium text-ink-soft">Jours de retournement</h4>
+                          <p className="text-xs text-ink-faint">
                             {customProfile.jours_retournement.length} jour{customProfile.jours_retournement.length > 1 ? 's' : ''} programmé{customProfile.jours_retournement.length > 1 ? 's' : ''}
                           </p>
                         </div>
@@ -463,14 +463,14 @@ export default function IncubationManager({
 
                       { }
                       <div className="mb-3">
-                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                        <label className="block text-xs font-medium text-ink-soft mb-1">
                           Jour d'arrêt des retournements
                         </label>
                         <input
                           type="number"
                           value={customProfile.jour_arret_retournement}
                           onChange={(e) => handleJourArretChange(e.target.value)}
-                          className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
+                          className="w-full px-3 py-2 text-xs rounded-xl border border-line bg-white text-ink focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
                           min="1"
                           max={customProfile.duree_jours - 1}
                         />
@@ -483,7 +483,7 @@ export default function IncubationManager({
                           value={newRetournementDay}
                           onChange={(e) => setNewRetournementDay(e.target.value)}
                           placeholder="Jour (ex: 4)"
-                          className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
+                          className="flex-1 px-3 py-2 text-xs rounded-xl border border-line bg-white text-ink focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/20 focus:border-[var(--color-accent)]"
                           min="1"
                           max={customProfile.jour_arret_retournement}
                         />
@@ -499,26 +499,26 @@ export default function IncubationManager({
 
                       { }
                       {customProfile.jours_retournement.length > 0 ? (
-                        <div className="flex flex-wrap gap-2 p-3 bg-white rounded-xl border border-slate-200">
+                        <div className="flex flex-wrap gap-2 p-3 bg-white rounded-xl border border-line">
                           {customProfile.jours_retournement.map((day) => (
                             <span
                               key={day}
-                              className="flex items-center gap-1 px-3 py-1 bg-amber-50 border border-amber-200 rounded-full text-xs"
+                              className="flex items-center gap-1 px-3 py-1 bg-brand-soft border border-brand-strong rounded-full text-xs"
                             >
-                              <Calendar className="w-3 h-3 text-amber-600" />
-                              <span className="text-slate-700">Jour {day}</span>
+                              <Calendar className="w-3 h-3 text-brand-ink" />
+                              <span className="text-ink-soft">Jour {day}</span>
                               <button
                                 type="button"
                                 onClick={() => removeRetournementDay(day)}
                                 className="ml-1 p-0.5 rounded-full hover:bg-amber-200 transition-colors"
                               >
-                                <X className="w-3 h-3 text-amber-600" />
+                                <X className="w-3 h-3 text-brand-ink" />
                               </button>
                             </span>
                           ))}
                         </div>
                       ) : (
-                        <div className="text-center py-4 text-slate-400 text-xs border border-dashed border-slate-200 rounded-xl">
+                        <div className="text-center py-4 text-ink-faint text-xs border border-dashed border-line rounded-xl">
                           <AlertCircle className="w-4 h-4 mx-auto mb-1" />
                           <p>Aucun jour de retournement défini</p>
                           <p className="text-[10px]">Ajoutez des jours ou générez-les automatiquement</p>
@@ -527,7 +527,7 @@ export default function IncubationManager({
 
                       { }
                       {customProfile.jour_arret_retournement && (
-                        <div className="mt-2 text-xs text-slate-400 flex items-center gap-1">
+                        <div className="mt-2 text-xs text-ink-faint flex items-center gap-1">
                           <span>🔹 Les retournements sont autorisés jusqu'au jour {customProfile.jour_arret_retournement}</span>
                         </div>
                       )}

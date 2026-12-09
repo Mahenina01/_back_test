@@ -1,11 +1,12 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
 } from 'react';
 
-import { apiClient } from '../services/apiClient';
+import { apiClient } from '../services/cloud/apiClient';
 import { useAuth } from '../hooks/useAuth';
 
 const IncubatorContext = createContext(null);
@@ -17,8 +18,9 @@ export function IncubatorProvider({ children }) {
   const [selectedIncubator, setSelectedIncubator] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const loadIncubators = async (preferredId = null) => {
-    setLoading(true);
+  // silent : actualisation périodique sans écran de chargement.
+  const loadIncubators = async (preferredId = null, { silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const data = await apiClient.getIncubators();
       setIncubators(data || []);
@@ -46,15 +48,28 @@ export function IncubatorProvider({ children }) {
       return data;
     } catch (err) {
       console.error('Erreur chargement des couveuses:', err);
+      if (silent) return incubators;
       setIncubators([]);
       setSelectedIncubatorId(null);
       setSelectedIncubator(null);
       localStorage.removeItem('selectedIncubatorId');
       return [];
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
+
+  const refreshIncubators = useCallback(
+    () => loadIncubators(localStorage.getItem('selectedIncubatorId'), { silent: true }),
+    [],
+  );
+
+  // États de liaison et dernières mesures du parc rafraîchis toutes les 15 s.
+  useEffect(() => {
+    if (!user) return undefined;
+    const timer = setInterval(refreshIncubators, 15000);
+    return () => clearInterval(timer);
+  }, [user, refreshIncubators]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -86,6 +101,7 @@ export function IncubatorProvider({ children }) {
     selectedIncubator,
     selectIncubator,
     loadIncubators,
+    refreshIncubators,
     loading,
   };
 

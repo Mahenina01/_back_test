@@ -3,7 +3,7 @@
 //   MASTER → API : état des modules, mesures temps réel, journal horodaté
 //                  (rattrapage après coupure), états des commandes ;
 //   API → MASTER : commandes à transmettre (ciblées par adresse MAC), heure serveur.
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { query, withTenant } from './db.js';
 import {
   ApiError,
@@ -17,6 +17,7 @@ import {
   EXPIRING_ACTUATORS,
   isUuid,
   normalizeHardwareId,
+  normalizeIncubatorId,
   readingFromDevice,
 } from './validation.js';
 
@@ -34,6 +35,8 @@ export function generateDeviceKey() {
 }
 
 // Authentifie la passerelle avec SA clé (jamais une clé partagée entre comptes).
+// La clé est liée à une couveuse (CLOUD_INCUBATOR_ID) ; l'adresse matérielle
+// du module est relevée au premier contact puis ne peut plus changer.
 export async function authenticateGateway(req) {
   const hardwareId = normalizeHardwareId(req.headers['x-device-id']);
   const key = req.headers['x-device-key'];
@@ -41,18 +44,61 @@ export async function authenticateGateway(req) {
     throw new ApiError(401, 'Identifiants du module invalides.');
   }
   // Lecture hors contexte locataire (rôle propriétaire de la table) : c'est
-  // précisément ce qui permet de déterminer le locataire.
+  // précisément ce qui permet de déterminer le locataire. La clé (256 bits
+  // aléatoires) est recherchée par son empreinte.
   const result = await query(
-    'SELECT device_id, owner_user_id, key_hash FROM device_credentials WHERE hardware_id = $1',
-    [hardwareId],
+    'SELECT device_id, owner_user_id, hardware_id FROM device_credentials WHERE key_hash = $1',
+    [hashDeviceKey(key)],
   );
   const credential = result.rows[0];
-  const expected = Buffer.from(credential?.key_hash ?? '0'.repeat(64), 'hex');
-  const received = Buffer.from(hashDeviceKey(key), 'hex');
-  if (!credential || !timingSafeEqual(expected, received)) {
+  if (!credential || (credential.hardware_id && credential.hardware_id !== hardwareId)) {
     throw new ApiError(401, 'Identifiants du module invalides.');
   }
-  return { deviceId: credential.device_id, ownerId: credential.owner_user_id, hardwareId };
+  return {
+    deviceId: credential.device_id,
+    ownerId: credential.owner_user_id,
+    hardwareId,
+    firstContact: !credential.hardware_id,
+  };
+}
+
+function nodeName(value, fallback) {
+  const name = typeof value === 'string' ? value.trim().slice(0, 80) : '';
+  return name.length >= 2 ? name : fallback;
+}
+
+// Rattache un module à la couveuse dont il porte le CLOUD_INCUBATOR_ID.
+// La couveuse est créée si elle n'existe pas encore dans le compte (couveuse
+// configurée localement avant d'être connue du Cloud). Refus si l'identifiant
+// appartient à un autre compte ou à un autre module (doublon d'identifiant).
+async function bindIncubator(db, device, logicalId, name, ownerId) {
+  if (!logicalId || device.incubator_id === logicalId) return 'ok';
+  const refuse = async (reason) => {
+    // Le module ne porte plus l'identifiant de son ancienne couveuse : ses
+    // mesures ne doivent pas y être enregistrées tant que le conflit dure.
+    if (device.incubator_id) {
+      await db.query('UPDATE devices SET incubator_id = NULL WHERE id = $1', [device.id]);
+      device.incubator_id = null;
+    }
+    return reason;
+  };
+  // RLS : visible = couveuse de ce compte ; sinon l'insertion échoue en
+  // silence si l'identifiant appartient à un autre compte (clé primaire).
+  const known = await db.query('SELECT id FROM incubators WHERE id = $1', [logicalId]);
+  if (!known.rows[0]) {
+    const created = await db.query(
+      `INSERT INTO incubators (id, owner_user_id, name) VALUES ($1, $2, $3)
+       ON CONFLICT (id) DO NOTHING RETURNING id`,
+      [logicalId, ownerId, nodeName(name, 'Couveuse')],
+    );
+    if (!created.rows[0]) return refuse('foreign');
+    await logEvent(db, logicalId, 'module', 'Couveuse détectée par le réseau local', 'MASTER');
+  }
+  const holder = await db.query('SELECT id FROM devices WHERE incubator_id = $1 AND id <> $2', [logicalId, device.id]);
+  if (holder.rows[0]) return refuse('conflict');
+  await db.query('UPDATE devices SET incubator_id = $1 WHERE id = $2', [logicalId, device.id]);
+  device.incubator_id = logicalId;
+  return 'ok';
 }
 
 function asArray(value, max, label) {
@@ -136,15 +182,21 @@ async function resolveNodes(db, master, nodes, fwVersion) {
           rejected.push(hw); // MAC enregistrée par un autre compte : invisible ici
           continue;
         }
-      } else if (device.role !== 'slave') {
-        rejected.push(hw); // un MASTER ne peut pas être relayé comme SLAVE
-        continue;
-      } else if (device.gateway_id !== master.id) {
-        // Même compte, nouveau MASTER : ré-association explicite.
-        await db.query('UPDATE devices SET gateway_id = $1 WHERE id = $2', [master.id, device.id]);
+      } else if (device.role !== 'slave' || device.gateway_id !== master.id) {
+        // Organisation modifiée localement (même compte) : ce module est
+        // désormais un SLAVE de ce MASTER (rétrogradé ou rattaché ailleurs).
+        await db.query("UPDATE devices SET role = 'slave', gateway_id = $1 WHERE id = $2", [master.id, device.id]);
+        device.role = 'slave';
         device.gateway_id = master.id;
       }
       byHw.set(hw, device);
+    }
+    if (device.id !== master.id) {
+      const binding = await bindIncubator(db, device, normalizeIncubatorId(node.id), node.name, master.owner_user_id);
+      if (binding !== 'ok') {
+        rejected.push(hw); // identifiant d'un autre compte, ou déjà porté par un autre module
+        continue;
+      }
     }
     if (device.id !== master.id) {
       const online = node.online === true;
@@ -372,11 +424,48 @@ export async function gatewaySync(req, body) {
   return withTenant(gateway.ownerId, async (db) => {
     const masterResult = await db.query(
       `SELECT id, owner_user_id, hardware_id, role, gateway_id, incubator_id
-         FROM devices WHERE id = $1 AND role = 'master'`,
+         FROM devices WHERE id = $1`,
       [gateway.deviceId],
     );
     const master = masterResult.rows[0];
     if (!master) throw new ApiError(401, 'Module MASTER inconnu.');
+
+    // Identifiant logique annoncé par le MASTER (en-tête ou son propre nœud) :
+    // la clé ne vaut que pour la couveuse pour laquelle elle a été créée.
+    const ownNode = nodes.find((node) => normalizeHardwareId(node?.hw) === gateway.hardwareId);
+    const ownId = normalizeIncubatorId(req.headers['x-incubator-id']) ?? normalizeIncubatorId(ownNode?.id);
+    if (ownId && master.incubator_id && ownId !== master.incubator_id) {
+      throw new ApiError(409, 'Cette clé appartient à une autre couveuse (CLOUD_INCUBATOR_ID différent).');
+    }
+    if (gateway.firstContact) {
+      // Premier contact : l'adresse interne du module est relevée et figée.
+      try {
+        await db.query('UPDATE devices SET hardware_id = $2 WHERE id = $1', [master.id, gateway.hardwareId]);
+        await db.query('UPDATE device_credentials SET hardware_id = $2 WHERE device_id = $1',
+          [master.id, gateway.hardwareId]);
+      } catch (error) {
+        if (error.code === '23505') {
+          throw new ApiError(409, 'Ce module est déjà enregistré pour une autre couveuse.');
+        }
+        throw error;
+      }
+      master.hardware_id = gateway.hardwareId;
+      if (master.incubator_id) {
+        await logEvent(db, master.incubator_id, 'module', 'MASTER connecté au Cloud', 'MASTER');
+      }
+    }
+    if (master.role !== 'master') {
+      // Couveuse promue MASTER localement (plateforme OFFLINE ou portail).
+      await db.query("UPDATE devices SET role = 'master', gateway_id = NULL WHERE id = $1", [master.id]);
+      master.role = 'master';
+      master.gateway_id = null;
+    }
+    if (ownId && !master.incubator_id) {
+      const binding = await bindIncubator(db, master, ownId, ownNode?.name, master.owner_user_id);
+      if (binding !== 'ok') {
+        throw new ApiError(409, 'CLOUD_INCUBATOR_ID de ce MASTER déjà utilisé par un autre module ou compte.');
+      }
+    }
 
     const { byHw, rejected } = await resolveNodes(db, master, nodes, body.fw_version);
     // Tous les modules rattachés à ce MASTER, y compris ceux absents de ce lot
@@ -400,7 +489,8 @@ export async function gatewaySync(req, body) {
       const incubators = [...byHw.values()].map((device) => device.incubator_id).filter(Boolean);
       if (incubators[0]) {
         await logEvent(db, incubators[0], 'securite',
-          `Module(s) refusé(s), enregistré(s) dans un autre compte : ${rejected.join(', ')}`, master.hardware_id);
+          `Module(s) refusé(s) : enregistré(s) dans un autre compte ou CLOUD_INCUBATOR_ID déjà utilisé (${rejected.length})`,
+          'MASTER');
       }
     }
 
