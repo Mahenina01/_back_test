@@ -279,4 +279,31 @@ ALTER TABLE device_credentials ALTER COLUMN hardware_id DROP NOT NULL;
 -- Authentification par la clé seule (256 bits aléatoires) : index unique.
 CREATE UNIQUE INDEX IF NOT EXISTS device_credentials_key_hash ON device_credentials (key_hash);
 ` },
+  { version: 4, name: 'unclaimed-gateways', sql: `
+-- ===== v4 : couveuses en ligne en attente d'un propriétaire =====
+-- Un MASTER crée lui-même sa clé (aléatoire, gardée par la couveuse) et se
+-- présente au serveur avec son numéro (CLOUD_INCUBATOR_ID). Tant qu'aucun
+-- compte ne l'a ajoutée, il attend ici. Le premier compte qui saisit son
+-- numéro en devient propriétaire (POST /devices/claim) ; ses SLAVES suivent.
+-- Table hors RLS, jamais accessible au rôle locataire : un numéro en attente
+-- est un secret (le connaître permet d'ajouter la couveuse).
+CREATE TABLE IF NOT EXISTS unclaimed_gateways (
+  incubator_id TEXT PRIMARY KEY
+    CHECK (incubator_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
+  hardware_id TEXT NOT NULL CHECK (hardware_id ~ '^[0-9A-F]{12}$'),
+  key_hash TEXT NOT NULL UNIQUE,
+  name TEXT,
+  fw_version TEXT,
+  node_ids TEXT[] NOT NULL DEFAULT '{}',
+  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS unclaimed_gateways_nodes ON unclaimed_gateways USING GIN (node_ids);
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'couveuse_tenant') THEN
+    REVOKE ALL ON unclaimed_gateways FROM couveuse_tenant;
+  END IF;
+END $$;
+` },
 ];

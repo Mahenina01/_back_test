@@ -111,8 +111,8 @@ bool save(const char* networkName, const char* networkPassword) {
   return true;
 }
 
-void connect() {
-  if (!Identity::isMaster()) {
+void connect(bool essai) {
+  if (!Identity::isMaster() && !essai) {
     // Un SLAVE ne rejoint jamais le Wi-Fi Internet : sa radio doit rester sur le
     // canal du MASTER (ESP-NOW). Seul le MASTER relaie vers le serveur.
     Serial.println("Wi-Fi: couveuse non MASTER, pas de connexion Internet (configuration enregistree).");
@@ -122,6 +122,7 @@ void connect() {
   if (mode == WIFI_OFF) WiFi.mode(WIFI_STA);
   else if (mode == WIFI_AP) WiFi.mode(WIFI_AP_STA);
   WiFi.disconnect(false, false);
+  if (essai) WiFi.setAutoReconnect(true);  // un SLAVE l'avait coupee au demarrage
   WiFi.begin(activeSsid, activePassword);
 }
 

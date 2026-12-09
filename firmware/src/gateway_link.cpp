@@ -18,9 +18,9 @@
 #ifndef CLOUD_API_URL
 #define CLOUD_API_URL ""
 #endif
-// Cle PROPRE a ce MASTER, affichee une seule fois a l'activation Cloud de sa
-// couveuse (page Equipements). Saisie en local (plateforme OFFLINE / portail)
-// ou CLOUD_DEVICE_KEY : voir Identity::cloudKey(). Jamais une cle partagee.
+// Cle PROPRE a ce MASTER, creee par la couveuse elle-meme (Identity::cloudKey()).
+// Une couveuse encore sans compte se presente avec son numero et cette cle ; le
+// serveur repond « claimed: false » jusqu'a ce qu'un compte saisisse son numero.
 #ifndef CLOUD_ROOT_CA
 #define CLOUD_ROOT_CA ""
 #endif
@@ -31,6 +31,7 @@ using namespace core;
 static constexpr uint32_t SYNC_MS = 5000;
 static constexpr uint32_t BACKLOG_SYNC_MS = 1000;   // rattrapage du journal
 static constexpr uint32_t AUTH_ERROR_SYNC_MS = 30000;
+static constexpr uint32_t WAITING_SYNC_MS = 10000;  // en attente d'ajout a un compte
 static constexpr uint32_t OFFLINE_AFTER_MS = 20000;
 static constexpr size_t RECORDS_PER_SYNC = 30;
 static constexpr size_t BODY_SIZE = 28 * 1024;
@@ -41,6 +42,7 @@ static char* body = nullptr;
 static MasterCore::UploadPlan plan;
 
 static char deviceKey[129] = "";  // copie figee au demarrage (lue par la tache)
+static const char* volatile linkState = "off";  // voir gateway_link.h
 
 static bool configured() { return CLOUD_API_URL[0] && deviceKey[0]; }
 static bool usesTls() { return strncmp(CLOUD_API_URL, "https://", 8) == 0; }
@@ -52,21 +54,24 @@ static String syncUrl() {
 }
 
 // Construit la requete (src/core/sync_json.cpp, teste contre le backend).
-static SyncBodyResult buildBody() {
+// En attente d'ajout : aucun enregistrement du journal (gardes pour plus tard).
+static SyncBodyResult buildBody(size_t maxRecords) {
   MeshLink::Guard guard;
-  return buildSyncBody(MeshLink::master(), MeshLink::self(), MeshLink::ownLive(), FW_VERSION, RECORDS_PER_SYNC, plan,
+  return buildSyncBody(MeshLink::master(), MeshLink::self(), MeshLink::ownLive(), FW_VERSION, maxRecords, plan,
                        body, BODY_SIZE);
 }
 
-static void applyResponse(const String& response, const SyncBodyResult& sent, bool& backlog) {
+// false : couveuse pas encore ajoutee a un compte (rien n'est accuse).
+static bool applyResponse(const String& response, const SyncBodyResult& sent, bool& backlog) {
   DynamicJsonDocument doc(12288);
   const DeserializationError error = deserializeJson(doc, response);
   if (error) {
     Serial.printf("Serveur: reponse illisible (%s)\n", error.c_str());
-    return;
+    return true;
   }
   const uint32_t serverTime = doc["server_time"] | 0UL;
   if (serverTime > 1577836800UL) MeshLink::setServerTime(serverTime);
+  if (!(doc["claimed"] | true)) return false;
 
   for (JsonVariant rejected : doc["rejected_nodes"].as<JsonArray>()) {
     Serial.printf("Serveur: module %s refuse (enregistre dans un autre compte)\n", rejected.as<const char*>());
@@ -103,6 +108,7 @@ static void applyResponse(const String& response, const SyncBodyResult& sent, bo
       break;
     }
   }
+  return true;
 }
 
 static void syncTask(void*) {
@@ -114,18 +120,24 @@ static void syncTask(void*) {
   http.setReuse(true);  // connexion TLS conservee entre deux synchronisations
   uint32_t lastSuccess = 0;
   uint32_t interval = SYNC_MS;
+  bool waiting = false;  // derniere reponse : pas encore ajoutee a un compte
   const String url = syncUrl();
+  linkState = "connecting";
 
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(interval));
     interval = SYNC_MS;
-    if (lastSuccess && millis() - lastSuccess > OFFLINE_AFTER_MS) MeshLink::setCloudOnline(false);
+    if (lastSuccess && millis() - lastSuccess > OFFLINE_AFTER_MS) {
+      MeshLink::setCloudOnline(false);
+      linkState = "connecting";
+    }
     if (WiFi.status() != WL_CONNECTED) {
       MeshLink::setCloudOnline(false);
+      linkState = "connecting";
       continue;
     }
 
-    const SyncBodyResult sent = buildBody();
+    const SyncBodyResult sent = buildBody(waiting ? 0 : RECORDS_PER_SYNC);
     if (!sent.ok) {
       Serial.println("Serveur: requete trop volumineuse, envoi annule");
       continue;
@@ -146,9 +158,23 @@ static void syncTask(void*) {
       const String response = http.getString();
       http.end();
       bool backlog = false;
-      applyResponse(response, sent, backlog);
+      const bool claimed = applyResponse(response, sent, backlog);
       lastSuccess = millis();
+      if (!claimed) {
+        // Les SLAVES gardent leur journal tant que le MASTER n'a pas de compte.
+        if (!waiting) {
+          Serial.printf("Serveur: en ligne, en attente d'ajout a un compte (numero %s)\n", Identity::idText());
+        }
+        waiting = true;
+        MeshLink::setCloudOnline(false);
+        linkState = "waiting";
+        interval = WAITING_SYNC_MS;
+        continue;
+      }
+      if (waiting) Serial.println("Serveur: couveuse ajoutee a un compte, envoi du journal");
+      waiting = false;
       MeshLink::setCloudOnline(true);
+      linkState = "online";
       if (backlog) interval = BACKLOG_SYNC_MS;
       continue;
     }
@@ -159,22 +185,26 @@ static void syncTask(void*) {
     }
     http.end();
     if (status == 409) {
-      Serial.println("Serveur: identifiant de couveuse refuse (cle d'une autre couveuse ou doublon).");
+      Serial.println("Serveur: numero de couveuse refuse (deja utilise par une autre carte).");
+      MeshLink::setCloudOnline(false);
+      linkState = "refused";
       interval = AUTH_ERROR_SYNC_MS;
-    }
-    if (status == 401) {
-      Serial.println("Serveur: cle du MASTER refusee - activez la synchronisation de cette couveuse "
-                     "(page Equipements du Cloud) et saisissez sa cle en local.");
+    } else if (status == 401) {
+      Serial.println("Serveur: cle refusee (cle d'une autre carte).");
+      MeshLink::setCloudOnline(false);
+      linkState = "refused";
       interval = AUTH_ERROR_SYNC_MS;
     }
   }
 }
 
+const char* state() { return linkState; }
+
 void begin() {
   if (!Identity::isMaster()) return;  // un SLAVE passe par son MASTER
   strlcpy(deviceKey, Identity::cloudKey(), sizeof(deviceKey));
   if (!configured()) {
-    Serial.printf("Serveur: synchronisation desactivee (CLOUD_API_URL / cle Cloud). Couveuse %s\n",
+    Serial.printf("Serveur: synchronisation desactivee (CLOUD_API_URL absent ou cle non enregistree). Couveuse %s\n",
                   Identity::idText());
     return;
   }

@@ -2,6 +2,7 @@
 // (firmware/src/core/sync_json.cpp, généré par firmware/host_tests/run.sh dans fixtures/) est
 // soumis au vrai endpoint /gateway/sync sur PostgreSQL.
 //   ../firmware/host_tests/run.sh && TEST_DATABASE_URL=... npx vitest run server/firmware-contract.test.js
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -145,5 +146,51 @@ describeDb('contrat firmware MASTER -> /gateway/sync (PostgreSQL réel)', () => 
       expect(state.body.status).toBe(command.expect);
       if (command.expect === 'failed') expect(state.body.status_detail).toBe('Commande non prise en charge');
     }
+  });
+});
+
+// Couveuse encore sans compte : le même corps (autres cartes et numéros, ceux
+// de la fixture étant déjà pris ci-dessus) la fait attendre, sans rien
+// enregistrer ; ajoutée par le numéro d'un de ses SLAVES, elle transmet tout.
+describeDb('contrat firmware : couveuse sans compte puis ajoutée par son numéro', () => {
+  it('attente, ajout par numéro, puis journal accepté tel quel', async () => {
+    if (!handler) {
+      process.env.DATABASE_URL = DATABASE_URL;
+      process.env.JWT_SECRET = 'integration-test-secret-with-32-characters!';
+      ({ default: handler } = await import('../api/index.js'));
+    }
+    const meta = JSON.parse(readFileSync(`${fixtureDir}firmware-sync-meta.json`, 'utf8'));
+    const swaps = new Map();
+    [meta.master, ...meta.slaves].forEach((hw, index) => swaps.set(hw, `30AEA4F0${String(index).padStart(4, '0')}`));
+    Object.values(meta.ids).forEach((id) => swaps.set(id, randomUUID()));
+    let text = readFileSync(`${fixtureDir}firmware-sync-body.json`, 'utf8');
+    for (const [from, to] of swaps) text = text.split(from).join(to);
+    const body = JSON.parse(text);
+    const headers = {
+      'x-device-id': swaps.get(meta.master),
+      'x-device-key': randomBytes(32).toString('hex'),
+      'x-incubator-id': swaps.get(meta.ids[meta.master]),
+      'x-real-ip': '203.0.113.9',
+    };
+
+    const waiting = await call('POST', 'gateway/sync', { headers, body });
+    expect(waiting.status).toBe(200);
+    expect(waiting.body).toMatchObject({ claimed: false, records_ack: 0, commands: [] });
+
+    const email = `contrat-ajout-${Date.now()}@example.com`;
+    const ip = { 'x-real-ip': '203.0.113.10' };  // limite de débit des comptes : adresse propre à ce test
+    await call('POST', 'auth/register', { headers: ip, body: { full_name: 'Contrat Ajout', email, password: 'password-123' } });
+    const owner = (await call('POST', 'auth/login', { headers: ip, body: { email, password: 'password-123' } })).body.access_token;
+    const added = await call('POST', 'devices/claim', {
+      token: owner, headers: { 'x-real-ip': '203.0.113.9' }, body: { number: swaps.get(meta.ids[meta.slaves[0]]) },
+    });
+    expect(added.status).toBe(201);
+    expect(added.body.incubator.id).toBe(swaps.get(meta.ids[meta.master]));
+    expect(added.body.slaves).toBe(meta.slaves.length);
+
+    const synced = await call('POST', 'gateway/sync', { headers, body });
+    expect(synced.status).toBe(200);
+    expect(synced.body).toMatchObject({ claimed: true, records_ack: meta.records, rejected_nodes: [] });
+    expect(synced.body.records.stored).toBe(meta.records);
   });
 });

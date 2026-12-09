@@ -8,5 +8,7 @@ bool configured();
 const char* ssid();
 const char* password();
 bool save(const char* ssid, const char* password);
-void connect();
+// essai : passage en ligne demande depuis l'application, quel que soit le role
+// (la couveuse ne devient MASTER qu'une fois le Wi-Fi joint, voir Net).
+void connect(bool essai = false);
 }

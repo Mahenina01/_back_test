@@ -538,7 +538,7 @@ static void manageChannel(uint32_t now) {
   if (slaveCore->anchored()) return;
   // MASTER introuvable : balayage des canaux, sauf si un telephone est connecte
   // au point d'acces local (changer de canal le deconnecterait).
-  if (!radioOn || WiFi.softAPgetStationNum() > 0 || now - lastHopMs < CHANNEL_HOP_MS) return;
+  if (!radioOn || WiFi.softAPgetStationNum() > 0 || Net::onlineTrying() || now - lastHopMs < CHANNEL_HOP_MS) return;
   lastHopMs = now;
   const uint8_t next = currentChannel >= 13 ? 1 : currentChannel + 1;
   esp_wifi_set_channel(next, WIFI_SECOND_CHAN_NONE);
@@ -917,6 +917,26 @@ bool meshKeyHex(char* out, size_t size) {
   if (!keyOk || size < 2 * kMeshKeyLen + 1) return false;
   for (size_t i = 0; i < kMeshKeyLen; i++) snprintf(out + 2 * i, 3, "%02x", meshKey[i]);
   return true;
+}
+
+const char* ensureKey() {
+  if (keyOk) return nullptr;
+  Preferences cfg;
+  if (cfg.begin("meshcfg", true)) {
+    const bool stored = cfg.getString("key", "").length() > 0;
+    cfg.end();
+    if (stored) return nullptr;  // deja enregistree, appliquee au prochain demarrage
+  }
+  uint8_t key[kMeshKeyLen];
+  uint8_t acc = 0;
+  do {
+    esp_fill_random(key, sizeof(key));
+    acc = 0;
+    for (uint8_t b : key) acc |= b;
+  } while (!acc);
+  char hex[2 * kMeshKeyLen + 1];
+  for (size_t i = 0; i < kMeshKeyLen; i++) snprintf(hex + 2 * i, 3, "%02X", key[i]);
+  return saveMeshKey(hex);
 }
 
 const char* saveMeshKey(const char* keyHex) {

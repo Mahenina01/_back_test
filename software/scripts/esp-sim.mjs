@@ -1,7 +1,7 @@
 // Simulateur d'installation ESP32 (développement et tests sans matériel).
 // Reproduit l'API locale du firmware (firmware/src/net.cpp) : portail de secours, /api/state,
 // /api/info, /api/journal, /api/command, organisation locale (/api/modules,
-// /api/identity, /api/role, /api/cloud), WebSocket d'état, CORS et mot de passe
+// /api/identity, /api/role, /api/online), WebSocket d'état, CORS et mot de passe
 // de maintenance. Les mesures sont SIMULÉES : ne jamais l'utiliser en production.
 //
 // Une « radio » commune : plusieurs MASTER (un port HTTP chacun), leurs SLAVES et
@@ -65,18 +65,26 @@ function makeModule(name, role, base) {
   };
 }
 
+// Comme GatewayLink::state() du firmware.
+function cloudState(node) {
+  if (node.role !== 'master') return 'off';
+  if (!node.wifi.connected) return 'connecting';
+  return node.claimed ? 'online' : 'waiting';
+}
+
 const modules = [];
 const masters = [];
 const served = [];  // couveuses jointes en HTTP (MASTER et couveuses neuves)
-function serveable(node, index, { wifi = '', key = 'firmware', cloudKey = 'absente' } = {}) {
+function serveable(node, index, { wifi = '', key = 'firmware', claimed = false } = {}) {
   node.port = PORT + 2 * index;
   node.wsPort = node.port + 1;
-  node.cloud = false;
   node.wifi = { ssid: wifi, connected: false };
   node.mesh = { key };
   node.apOn = true;
   node.ap = { always: false, heldClosed: false, ssid: '', password: '' };  // comme NVS "apcfg"
-  node.cloudKey = cloudKey;
+  // Ajoutée à un compte en ligne (par son numéro) ? Sinon, une fois le Wi-Fi
+  // joint, elle attend qu'un compte l'ajoute (cloud.state = waiting).
+  node.claimed = claimed;
   node.restartPending = false;
   node.commands = new Map();
   node.ops = new Map();
@@ -86,7 +94,7 @@ function serveable(node, index, { wifi = '', key = 'firmware', cloudKey = 'absen
 }
 for (let m = 0; m < MASTERS; m += 1) {
   const master = makeModule(`Bâtiment ${String.fromCharCode(65 + m)}`, 'master', 37.6);
-  masters.push(serveable(master, m, { wifi: m === 0 ? 'Ferme' : '', cloudKey: m === 0 ? 'firmware' : 'absente' }));
+  masters.push(serveable(master, m, { wifi: m === 0 ? 'Ferme' : '', claimed: m === 0 }));
 }
 for (let i = 0; i < SLAVES; i += 1) {
   const slave = makeModule(`Couveuse ${i + 1}`, 'slave', 37.5 + i * 0.3);
@@ -154,8 +162,8 @@ const ageS = (module) => Math.round((Date.now() - module.lastSeen) / 1000);
 function statusJson(master) {
   return {
     role: master.role, id: master.id, name: master.name, hw: master.hw, fw: '0.6.0-sim', radio: true, channel: 6,
-    journal: { count: journal.length, pending: master.cloud ? 0 : 12, lost: 0 },
-    live: master.live, cloud: master.cloud,
+    journal: { count: journal.length, pending: cloudState(master) === 'online' ? 0 : 12, lost: 0 },
+    live: master.live, cloud: cloudState(master) === 'online',
     nodes: members(master).map((node) => ({
       id: node.id, name: node.name, hw: node.hw, online: node.online, last_seen_s: ageS(node), pending: node.online ? 0 : 4,
       ...(node.online ? { fw: '0.6.0-sim', live: node.live } : {}),
@@ -276,14 +284,17 @@ function info(master) {
     role: master.role, id: master.id, name: master.name, id_source: 'genere', restart_pending: master.restartPending,
     fw: '0.6.0-sim', ws_port: master.wsPort, sdk: 'simulateur', chip: 'ESP32 (simulé)', uptime_s: Math.round((Date.now() - bootAt) / 1000),
     reset_reason: 'mise sous tension', heap_free: 182000, heap_min: 151000, sketch_size: 1655703, sketch_free: 1966080,
-    wifi: { configured: master.role !== 'slave' && Boolean(master.wifi.ssid), ssid: master.wifi.ssid, connected: master.wifi.connected, ip: master.wifi.connected ? HOST : '', rssi: master.wifi.connected ? -61 : 0 },
+    wifi: {
+      configured: (master.role !== 'slave' || Boolean(master.wifi.try)) && Boolean(master.wifi.ssid), ssid: master.wifi.ssid,
+      connected: master.wifi.connected, ip: master.wifi.connected ? HOST : '', rssi: master.wifi.connected ? -61 : 0, try: master.wifi.try || 'idle',
+    },
     ap: {
       on: master.apOn, rescue: master.apOn && !master.ap.always && !master.wifi.connected, always: master.ap.always,
       held_closed: master.ap.heldClosed, custom: Boolean(master.ap.ssid || master.ap.password),
       ssid: master.ap.ssid || `Couveuse-${master.hw.slice(-4)}`, ip: master.apOn ? '192.168.4.1' : '', clients: master.apOn ? 1 : 0,
     },
     mesh: { radio: master.role !== 'unconfigured' && master.mesh.key !== 'absente', channel: 6, key: master.mesh.key, fingerprint: master.mesh.key === 'absente' ? '' : (master.mesh.fingerprint || 'A1B2C3D4') },
-    cloud: { key: master.cloudKey, online: master.cloud },
+    cloud: { state: cloudState(master), online: cloudState(master) === 'online' },
     maintenance: { default_password: false, http_ota: true, arduino_ota: false, direct: master.role === 'unconfigured' || !VIA_FARM },
   };
 }
@@ -376,8 +387,7 @@ function handler(master) {
       const command = master.commands.get(url.searchParams.get('id'));
       return command ? send(res, req, 200, command) : send(res, req, 404, { error: 'commande inconnue' });
     }
-    if (route === 'GET /api/wifi/scan') {
-      if (master.role === 'slave') return send(res, req, 409, { error: "un SLAVE n'utilise pas le Wi-Fi" });
+    if (route === 'GET /api/wifi/scan') {  // toutes les couveuses (passage en ligne)
       return send(res, req, 200, { scanning: false, networks: [{ ssid: 'Ferme', rssi: -58, channel: 6, open: false }, { ssid: 'Voisin', rssi: -80, channel: 11, open: false }] });
     }
     if (route === 'GET /api/mesh') {  // cle de l'installation : point d'acces ou mot de passe
@@ -386,12 +396,30 @@ function handler(master) {
       return hex ? send(res, req, 200, { key: hex }) : send(res, req, 404, { error: "aucune cle d'installation" });
     }
     const appRoutes = {
-      'POST /api/modules': true, 'POST /api/identity': true, 'POST /api/role': true, 'POST /api/cloud': true, 'POST /api/mesh': true, 'POST /api/reboot': true,
-      'POST /api/wifi': true, 'POST /api/ap': true, 'POST /api/factory-reset': true,
+      'POST /api/modules': true, 'POST /api/identity': true, 'POST /api/role': true, 'POST /api/mesh': true, 'POST /api/reboot': true,
+      'POST /api/wifi': true, 'POST /api/ap': true, 'POST /api/factory-reset': true, 'POST /api/online': true,
     };
     if (appRoutes[route]) {
       if (!authorizedApp(req, res, master.role === 'unconfigured')) return undefined;
       const body = new URLSearchParams((await readBody(req)).toString());
+      if (route === 'POST /api/online') {  // comme net.cpp handleOnline : rôle changé seulement si le Wi-Fi répond
+        const ssid = (body.get('ssid') || '').trim();
+        const password = body.get('password') || '';
+        if (!ssid || ssid.length > 32 || (password && password.length < 8)) return send(res, req, 400, { error: 'nom du Wi-Fi ou mot de passe invalide (8 caracteres minimum)' });
+        const becomesMaster = master.role !== 'master';
+        master.wifi = { ssid, connected: false, try: 'trying' };
+        setTimeout(() => {
+          if (password === 'mauvais-mdp') { master.wifi.try = 'failed'; return; }  // mot de passe refusé par la box
+          Object.assign(master.wifi, { connected: true, try: 'ok' });
+          if (!becomesMaster) return;
+          setTimeout(() => {
+            if (master.mesh.key === 'absente') master.mesh = { key: 'portail', hex: crypto.randomBytes(32).toString('hex'), fingerprint: 'C0FFEE42' };
+            reboot(master, { role: 'master' });
+            master.wifi = { ssid, connected: false };
+          }, 5000);
+        }, 3000);
+        return send(res, req, 200, { ok: true, becomes_master: becomesMaster });
+      }
       if (route === 'POST /api/wifi') {
         if (master.role === 'slave') return send(res, req, 409, { error: "un SLAVE n'utilise pas le Wi-Fi" });
         const ssid = body.get('ssid') || '';
@@ -436,13 +464,6 @@ function handler(master) {
         setTimeout(() => reboot(master, { role, requested: role === 'slave' ? wanted || null : null }), 1500);
         return send(res, req, 200, { ok: true, restarting: true });
       }
-      if (route === 'POST /api/cloud') {
-        const key = (body.get('key') || '').trim();
-        if (key && (key.length < 20 || !/^[A-Za-z0-9_-]+$/.test(key))) return send(res, req, 400, { error: 'cle Cloud invalide (20 a 128 caracteres)' });
-        master.cloudKey = key ? 'local' : 'absente';
-        master.restartPending = true;
-        return send(res, req, 200, { ok: true, restart_required: true });
-      }
       if (route === 'POST /api/mesh') {
         const key = (body.get('key') || '').trim();
         if (key && !/^[0-9a-fA-F]{64}$/.test(key)) return send(res, req, 400, { error: 'cle invalide (64 caracteres hexadecimaux, non nulle)' });
@@ -453,7 +474,7 @@ function handler(master) {
         setTimeout(() => reboot(master), 800);
         return send(res, req, 200, { ok: true });
       }
-      if (route === 'POST /api/factory-reset') {  // comme net.cpp factoryWipe : identifiant conservé
+      if (route === 'POST /api/factory-reset') {  // comme net.cpp factoryWipe : numéro (et compte en ligne) conservés
         if (body.get('confirm') !== '1') return send(res, req, 400, { error: 'confirmation attendue (confirm=1)' });
         setTimeout(() => {
           if (master.role === 'master') members(master).forEach((slave) => { slave.masterId = null; });
@@ -461,7 +482,7 @@ function handler(master) {
           if (index >= 0) masters.splice(index, 1);
           Object.assign(master, {
             role: 'unconfigured', name: `Couveuse ${master.id.slice(0, 4)}`, masterId: null, requested: null,
-            wifi: { ssid: '', connected: false }, mesh: { key: 'absente' }, cloudKey: 'absente', cloud: false,
+            wifi: { ssid: '', connected: false }, mesh: { key: 'absente' },
             apOn: true, ap: { always: false, heldClosed: false, ssid: '', password: '' }, restartPending: false, pendingId: null,
           });
         }, 800);

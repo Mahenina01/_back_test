@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ensureDatabase, query, rlsStatus, withTenant } from '../server/db.js';
+import { claimIncubator } from '../server/claim.js';
 import { gatewaySync } from '../server/gateway.js';
 import { handleUserRoute } from '../server/userRoutes.js';
 import {
@@ -180,7 +181,11 @@ export default async function handler(req, res) {
 
     // ---- Passerelle MASTER (authentifiée par sa propre clé) ----
     if (pathname === '/gateway/sync' && req.method === 'POST') {
-      send(res, 200, await gatewaySync(req, await readBody(req)));
+      // Une couveuse encore sans compte se présente seule : limite de débit
+      // sur les nouvelles présentations uniquement.
+      send(res, 200, await gatewaySync(req, await readBody(req), {
+        beforeRegister: () => enforceAuthRateLimit(req, 'gateway-register', 30),
+      }));
       return;
     }
     // Anciennes routes « un ESP = une couveuse » à clé globale partagée :
@@ -194,6 +199,14 @@ export default async function handler(req, res) {
 
     // ---- Application web : toujours dans le contexte du compte connecté ----
     const user = await authenticatedUser(req);
+    // Ajout d'une couveuse par son numéro : lit la liste d'attente (hors
+    // locataire) puis l'enregistre dans ce compte. Limité contre les essais en série.
+    if (pathname === '/devices/claim' && req.method === 'POST') {
+      await enforceAuthRateLimit(req, 'claim', 20);
+      const [statusCode, payload] = await claimIncubator(user, await readBody(req));
+      send(res, statusCode, payload);
+      return;
+    }
     const body = ['POST', 'PUT'].includes(req.method) ? await readBody(req) : {};
     const [statusCode, payload] = await withTenant(user.id, (db) => handleUserRoute({
       db, user, pathname, method: req.method, body, searchParams,

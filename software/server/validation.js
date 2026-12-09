@@ -64,8 +64,17 @@ export function normalizeIncubatorId(value) {
   return isUuid(value) ? value.toLowerCase() : null;
 }
 
-export function isOnline(timestamp) {
-  return Boolean(timestamp && Date.now() - new Date(timestamp).getTime() < DEVICE_ONLINE_WINDOW_MS);
+// Numéro saisi par l'utilisateur : tirets, espaces et casse indifférents
+// (32 chiffres hexadécimaux), rendu sous la forme canonique d'un UUID.
+export function parseCouveuseNumber(value) {
+  if (typeof value !== 'string') return null;
+  const hex = value.replace(/[\s-]/g, '').toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(hex)) return null;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function isOnline(timestamp, windowMs = DEVICE_ONLINE_WINDOW_MS) {
+  return Boolean(timestamp && Date.now() - new Date(timestamp).getTime() < windowMs);
 }
 
 // Valide une mesure et ne conserve que les champs connus : le corps reçu

@@ -415,8 +415,13 @@ async function incubatorRoutes(ctx) {
       return [200, result.rows[0]];
     }
     if (method === 'DELETE') {
-      // MASTER jamais connecté (sans adresse) : il n'existe que par sa couveuse.
-      await db.query('DELETE FROM devices WHERE incubator_id = $1 AND hardware_id IS NULL', [incubatorId]);
+      // Son MASTER quitte le compte avec elle (clé comprise) : la couveuse est
+      // libérée et pourra être ajoutée de nouveau par son numéro, par ce
+      // compte ou un autre. Un SLAVE, lui, suit son MASTER.
+      await db.query(
+        "DELETE FROM devices WHERE incubator_id = $1 AND (hardware_id IS NULL OR role = 'master')",
+        [incubatorId],
+      );
       await db.query('DELETE FROM incubators WHERE id = $1', [incubatorId]);
       return [204, null];
     }

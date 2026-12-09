@@ -3,16 +3,6 @@
 #include <Preferences.h>
 #include <esp_random.h>
 
-#if __has_include("cloud_secrets.h")
-#include "cloud_secrets.h"
-#endif
-#ifndef CLOUD_INCUBATOR_ID
-#define CLOUD_INCUBATOR_ID ""
-#endif
-#ifndef CLOUD_DEVICE_KEY
-#define CLOUD_DEVICE_KEY ""
-#endif
-
 namespace Identity {
 
 static constexpr const char* NS = "ident";
@@ -27,7 +17,6 @@ static char idString[37] = "";
 static const char* source = "genere";
 static char nameString[core::kMaxNameLen + 1] = "";
 static char cloudKeyString[129] = "";
-static bool cloudKeyLocal = false;
 static bool restartNeeded = false;
 
 static void lower(char* s) {
@@ -41,6 +30,22 @@ static void randomId(uint8_t out[core::kIncubatorIdLen]) {
   }
   out[6] = (out[6] & 0x0F) | 0x40;  // version 4
   out[8] = (out[8] & 0x3F) | 0x80;  // variante RFC 4122
+}
+
+// Cle de synchronisation propre a cette couveuse (voir identity.h).
+static void createCloudKey() {
+  uint8_t raw[32];
+  for (size_t i = 0; i < sizeof(raw); i += 4) {
+    const uint32_t r = esp_random();
+    memcpy(raw + i, &r, 4);
+  }
+  char key[2 * sizeof(raw) + 1];
+  for (size_t i = 0; i < sizeof(raw); i++) snprintf(key + 2 * i, 3, "%02x", raw[i]);
+  Preferences pr;
+  if (pr.begin(NS, false)) {
+    if (pr.putString("ckey", key) > 0) strlcpy(cloudKeyString, key, sizeof(cloudKeyString));
+    pr.end();
+  }
 }
 
 static bool parseId(const char* text, uint8_t out[core::kIncubatorIdLen]) {
@@ -65,8 +70,6 @@ void begin() {
 
   if (parseId(stored, idBytes)) {
     source = "local";
-  } else if (parseId(CLOUD_INCUBATOR_ID, idBytes)) {
-    source = "firmware";
   } else {
     // Couveuse jamais identifiee : identifiant unique genere une fois pour toutes.
     randomId(idBytes);
@@ -82,7 +85,7 @@ void begin() {
   if (!nameString[0] || !core::validName(nameString)) {
     snprintf(nameString, sizeof(nameString), "Couveuse %.4s", idString);
   }
-  cloudKeyLocal = cloudKeyString[0] != 0;
+  if (strlen(cloudKeyString) < 20) createCloudKey();
   Serial.printf("Identite: %s (%s, %s) role %s\n", nameString, idString, source, roleName());
 }
 
@@ -149,30 +152,6 @@ bool setRole(bool asMaster) {
   return ok;
 }
 
-const char* cloudKey() { return cloudKeyLocal ? cloudKeyString : CLOUD_DEVICE_KEY; }
-const char* cloudKeySource() {
-  if (cloudKeyLocal) return "local";
-  return CLOUD_DEVICE_KEY[0] ? "firmware" : "absente";
-}
-
-const char* setCloudKey(const char* key) {
-  const size_t len = key ? strlen(key) : 0;
-  if (len && (len < 20 || len >= sizeof(cloudKeyString))) return "cle Cloud invalide (20 a 128 caracteres)";
-  for (size_t i = 0; i < len; i++) {
-    const char c = key[i];
-    if (!isalnum((unsigned char)c) && c != '-' && c != '_') return "cle Cloud invalide (caracteres autorises : A-Z a-z 0-9 - _)";
-  }
-  Preferences pr;
-  if (!pr.begin(NS, false)) return "stockage NVS indisponible";
-  bool ok = true;
-  if (len) ok = pr.putString("ckey", key) > 0;
-  else pr.remove("ckey");
-  pr.end();
-  if (!ok) return "ecriture NVS incomplete";
-  // Lue par la tache de synchronisation : prise en compte au redemarrage
-  // (jamais modifiee pendant qu'une requete l'utilise).
-  restartNeeded = true;
-  return nullptr;
-}
+const char* cloudKey() { return cloudKeyString; }
 
 }  // namespace Identity

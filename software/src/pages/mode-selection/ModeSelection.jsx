@@ -8,7 +8,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import Brand from '../../components/shell/Brand';
 import { Alert, Badge, Toggle } from '../../components/ui';
 import { cx } from '../../lib/format';
-import { CLOUD_URL, platform } from '../../platform';
+import { platform } from '../../platform';
 
 const MODES = {
   offline: {
@@ -16,7 +16,7 @@ const MODES = {
     title: 'Hors ligne',
     lead: 'Sans Internet, directement avec vos couveuses.',
     points: [
-      { icon: Wifi, text: 'Connexion directe au MASTER (Wi-Fi du module ou réseau local)' },
+      { icon: Wifi, text: 'Connexion directe à vos couveuses (leur Wi-Fi ou celui de la ferme)' },
       { icon: HardDrive, text: 'Mesures, historique et alertes enregistrés sur cet appareil' },
       { icon: ShieldCheck, text: 'Aucun compte, aucune donnée envoyée sur Internet' },
     ],
@@ -110,7 +110,7 @@ export default function ModeSelection() {
           <PlusCircle className="h-5 w-5 flex-shrink-0 text-brand-ink" />
           <span className="min-w-0 flex-1">
             <span className="block text-body font-semibold text-ink">Ajouter une couveuse</span>
-            <span className="block text-caption text-ink-soft">Assistant d’installation : choisir son rôle (MASTER ou SLAVE), sa clé et son Wi-Fi, sur place.</span>
+            <span className="block text-caption text-ink-soft">Assistant d’installation : choisir son rôle (MASTER ou SLAVE) et son nom, sur place. Rien de technique à saisir.</span>
           </span>
           <ArrowRight className="h-4 w-4 text-ink-soft" />
         </button>
@@ -119,7 +119,6 @@ export default function ModeSelection() {
             <Toggle label="Ouvrir directement mon dernier choix au démarrage" checked={autoOpen} onChange={(next) => { platform.setAutoOpen(next); setAutoOpen(next); }} />
             Ouvrir directement mon dernier choix au démarrage
           </label>
-          <p className="num text-caption text-ink-faint">{new URL(CLOUD_URL).host}</p>
         </div>
       </div>
     </main>

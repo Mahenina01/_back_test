@@ -95,7 +95,7 @@ export default function OfflineDashboard() {
                 <dl className="space-y-2 text-body">
                   <div className="flex justify-between gap-3"><dt className="text-ink-soft">MASTER</dt><dd className="truncate" title={status.id}>{status.name || shortId(status.id)}</dd></div>
                   <div className="flex justify-between gap-3"><dt className="text-ink-soft">Liaison sans fil</dt><dd>{status.radio ? <Badge tone="ok" size="sm">Active</Badge> : <Badge tone="crit" size="sm">Coupée</Badge>}</dd></div>
-                  <div className="flex justify-between gap-3"><dt className="text-ink-soft">En ligne</dt><dd>{status.cloud ? <Badge tone="ok" size="sm">Oui</Badge> : <Badge tone="idle" size="sm">Non</Badge>}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="text-ink-soft">En ligne</dt><dd>{status.cloud ? <Badge tone="ok" size="sm">Oui</Badge> : <Link className="text-caption font-medium text-brand-ink underline" to="/offline/reseau">Non · passer en ligne</Link>}</dd></div>
                   <div className="flex justify-between gap-3"><dt className="text-ink-soft">Mesures à transmettre</dt><dd className="num">{status.journal?.pending ?? '—'}</dd></div>
                 </dl>
               </Card>

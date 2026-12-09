@@ -19,6 +19,7 @@
 
 #include "config.h"
 #include "core.h"
+#include "gateway_link.h"
 #include "identity.h"
 #include "mesh_link.h"
 #include "net.h"
@@ -65,6 +66,16 @@ static uint32_t wifiUpSince = 0;
 static uint32_t lastPush = 0;
 static uint32_t restartAt = 0;       // redemarrage differe (laisse partir la reponse)
 static bool factoryResetPending = false;  // effacement avant ce redemarrage
+// Passage en ligne demande depuis l'application (POST /api/online), quel que
+// soit le role : le Wi-Fi de la ferme est d'abord essaye, point d'acces ouvert.
+// Une couveuse non MASTER ne le devient (redemarrage) qu'une fois le Wi-Fi
+// joint : un mauvais mot de passe ne change rien a son role.
+static uint32_t onlineSince = 0;       // essai en cours depuis (0 : aucun)
+static uint32_t onlineJoinedAt = 0;    // Wi-Fi joint : role applique peu apres
+static bool onlineBecomeMaster = false;
+static const char* onlineState = "idle";  // idle | trying | ok | failed
+static constexpr uint32_t ONLINE_TRY_MS = 45000;
+static constexpr uint32_t ONLINE_APPLY_MS = 5000;  // laisse l'application lire l'adresse obtenue
 static char buffer[8192];
 
 static constexpr uint32_t RESCUE_AP_AFTER_MS = 120000;  // 2 min sans Wi-Fi -> point d'acces de secours
@@ -240,7 +251,8 @@ static void handleInfo() {
   MeshLink::MeshConfigInfo mesh;
   MeshLink::meshConfig(mesh);
   const bool master = Identity::isMaster();
-  const bool wifiCapable = master || !Identity::configured();  // a configurer : Wi-Fi preparable
+  // a configurer, ou essai de passage en ligne : Wi-Fi visible quel que soit le role
+  const bool wifiCapable = master || !Identity::configured() || strcmp(onlineState, "idle") != 0;
   const bool staUp = WiFi.status() == WL_CONNECTED;
   String staSsid = wifiCapable ? String(WifiConfig::ssid()) : String("");
   staSsid.replace("\\", "\\\\");
@@ -249,11 +261,11 @@ static void handleInfo() {
            "{\"role\":\"%s\",\"id\":\"%s\",\"name\":\"%s\",\"id_source\":\"%s\",\"restart_pending\":%s,"
            "\"fw\":\"%s\",\"ws_port\":81,\"sdk\":\"%s\",\"chip\":\"%s rev %u\",\"uptime_s\":%lu,"
            "\"reset_reason\":\"%s\",\"heap_free\":%lu,\"heap_min\":%lu,\"sketch_size\":%lu,\"sketch_free\":%lu,"
-           "\"wifi\":{\"configured\":%s,\"ssid\":\"%s\",\"connected\":%s,\"ip\":\"%s\",\"rssi\":%d},"
+           "\"wifi\":{\"configured\":%s,\"ssid\":\"%s\",\"connected\":%s,\"ip\":\"%s\",\"rssi\":%d,\"try\":\"%s\"},"
            "\"ap\":{\"on\":%s,\"rescue\":%s,\"always\":%s,\"held_closed\":%s,\"custom\":%s,"
            "\"ssid\":\"%s\",\"ip\":\"%s\",\"clients\":%d},"
            "\"mesh\":{\"radio\":%s,\"channel\":%u,\"key\":\"%s\",\"fingerprint\":\"%s\"},"
-           "\"cloud\":{\"key\":\"%s\",\"online\":%s},"
+           "\"cloud\":{\"state\":\"%s\",\"online\":%s},"
            "\"maintenance\":{\"default_password\":%s,\"http_ota\":%s,\"arduino_ota\":%s,\"direct\":%s}}",
            Identity::roleName(), Identity::idText(), Identity::name(), Identity::idSource(),
            Identity::pendingRestart() ? "true" : "false", FW_VERSION, ESP.getSdkVersion(), ESP.getChipModel(),
@@ -261,12 +273,12 @@ static void handleInfo() {
            (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(), (unsigned long)ESP.getSketchSize(),
            (unsigned long)ESP.getFreeSketchSpace(), (wifiCapable && WifiConfig::configured()) ? "true" : "false",
            staSsid.c_str(), staUp ? "true" : "false", staUp ? WiFi.localIP().toString().c_str() : "",
-           staUp ? WiFi.RSSI() : 0, apOn ? "true" : "false", rescueAp ? "true" : "false",
+           staUp ? WiFi.RSSI() : 0, onlineState, apOn ? "true" : "false", rescueAp ? "true" : "false",
            S.apEnabled ? "true" : "false", apHeldClosed ? "true" : "false",
            (apCustomSsid[0] || apCustomPass[0]) ? "true" : "false", ssid,
            apOn ? WiFi.softAPIP().toString().c_str() : "", apOn ? WiFi.softAPgetStationNum() : 0,
            MeshLink::radioEnabled() ? "true" : "false", MeshLink::channel(), mesh.keySource, mesh.fingerprint,
-           Identity::cloudKeySource(), (master && MeshLink::cloudOnline()) ? "true" : "false",
+           master ? GatewayLink::state() : "off", (master && MeshLink::cloudOnline()) ? "true" : "false",
            defaultPassword() ? "true" : "false", defaultPassword() ? "false" : "true",
            (arduinoOtaStarted && OTA_PASSWORD[0]) ? "true" : "false",
            (!Identity::configured() || viaOwnAp()) ? "true" : "false");
@@ -344,22 +356,12 @@ static void handleRole() {
   String wanted = server.arg("master");
   wanted.trim();
   wanted.toLowerCase();
+  if (role == "master") MeshLink::ensureKey();  // pourra avoir des SLAVES
   if (const char* error = MeshLink::setOwnRole(role == "master", wanted.c_str())) {
     sendError(strstr(error, "NVS") ? 500 : 400, error);
     return;
   }
   sendJson(200, Identity::pendingRestart() ? "{\"ok\":true,\"restarting\":true}" : "{\"ok\":true,\"restarting\":false}");
-}
-
-static void handleCloudKey() {
-  if (!authorizedApp()) return;
-  String key = server.arg("key");
-  key.trim();
-  if (const char* error = Identity::setCloudKey(key.c_str())) {
-    sendError(400, error);
-    return;
-  }
-  sendJson(200, "{\"ok\":true,\"restart_required\":true}");
 }
 
 static void handleJournal() {
@@ -433,12 +435,9 @@ static void handleNotFound() {
 // Un SLAVE n'utilise jamais le Wi-Fi ; une couveuse a configurer peut le preparer.
 static bool slaveRole() { return Identity::configured() && !Identity::isMaster(); }
 
+// Recherche des reseaux : toutes les couveuses (un SLAVE peut passer en ligne).
 static void handleWifiScan() {
   cors();
-  if (slaveRole()) {
-    sendJson(409, "{\"error\":\"un SLAVE n'utilise pas le Wi-Fi\"}");
-    return;
-  }
   const int16_t found = WiFi.scanComplete();
   if (found == WIFI_SCAN_FAILED) {
     WiFi.scanNetworks(true, false);
@@ -475,6 +474,26 @@ static void handleWifiSave() {
   }
   sendJson(200, "{\"ok\":true}");
   if (Identity::isMaster()) WifiConfig::connect();  // le point d'acces reste actif pendant la tentative
+}
+
+// Passage en ligne, quel que soit le role : ssid, password (vide : reseau
+// ouvert). Suivi : /api/info wifi.try = trying | ok | failed, puis cloud.state.
+// Aucune cle a saisir : la couveuse se presente seule au serveur avec son
+// numero ; son proprietaire l'ajoute ensuite a son compte avec ce numero.
+static void handleOnline() {
+  if (!authorizedApp()) return;
+  String ssid = server.arg("ssid");
+  ssid.trim();
+  if (!WifiConfig::save(ssid.c_str(), server.arg("password").c_str())) {
+    sendError(400, "nom du Wi-Fi ou mot de passe invalide (8 caracteres minimum)");
+    return;
+  }
+  onlineBecomeMaster = !Identity::isMaster();
+  onlineJoinedAt = 0;
+  onlineSince = millis() ? millis() : 1;
+  onlineState = "trying";
+  sendJson(200, onlineBecomeMaster ? "{\"ok\":true,\"becomes_master\":true}" : "{\"ok\":true,\"becomes_master\":false}");
+  WifiConfig::connect(true);  // le point d'acces reste ouvert pendant l'essai
 }
 
 static void handleMeshSave() {
@@ -663,6 +682,7 @@ static void startServer() {
   server.on("/api/command", HTTP_GET, handleCommandGet);
   server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
   server.on("/api/wifi", HTTP_POST, handleWifiSave);
+  server.on("/api/online", HTTP_POST, handleOnline);
   server.on("/api/mesh", HTTP_POST, handleMeshSave);
   server.on("/api/mesh", HTTP_GET, handleMeshGet);
   server.on("/api/modules", HTTP_GET, handleModules);
@@ -670,7 +690,6 @@ static void startServer() {
   server.on("/api/modules/op", HTTP_GET, handleModulesOp);
   server.on("/api/identity", HTTP_POST, handleIdentity);
   server.on("/api/role", HTTP_POST, handleRole);
-  server.on("/api/cloud", HTTP_POST, handleCloudKey);
   server.on("/api/ap", HTTP_POST, handleApSave);
   server.on("/api/reboot", HTTP_POST, handleReboot);
   server.on("/api/factory-reset", HTTP_POST, handleFactoryReset);
@@ -772,13 +791,47 @@ void scheduleRestart(uint32_t delayMs) {
   if (!restartAt) restartAt = 1;
 }
 
+bool onlineTrying() { return onlineSince != 0 || onlineJoinedAt != 0; }
+
+// Suivi du passage en ligne (voir handleOnline).
+static void onlineUpdate(uint32_t now) {
+  if (onlineJoinedAt) {
+    if (now - onlineJoinedAt < ONLINE_APPLY_MS) return;
+    onlineJoinedAt = 0;
+    if (onlineBecomeMaster) {
+      MeshLink::ensureKey();
+      if (const char* error = MeshLink::setOwnRole(true)) {  // redemarre en MASTER
+        Serial.printf("Passage en ligne: role MASTER impossible (%s)\n", error);
+        onlineState = "failed";
+      }
+    }
+    return;
+  }
+  if (!onlineSince) return;
+  if (WiFi.status() == WL_CONNECTED) {
+    onlineSince = 0;
+    onlineJoinedAt = now ? now : 1;
+    onlineState = "ok";
+    Serial.printf("Passage en ligne: Wi-Fi joint (%s)\n", WiFi.localIP().toString().c_str());
+  } else if (now - onlineSince > ONLINE_TRY_MS) {
+    onlineSince = 0;
+    onlineState = "failed";
+    Serial.println("Passage en ligne: Wi-Fi injoignable, role inchange");
+    if (!Identity::isMaster()) {  // reste hors ligne : radio rendue au reseau des couveuses
+      WiFi.setAutoReconnect(false);
+      WiFi.disconnect(false, false);
+    }
+  }
+}
+
 void scheduleFactoryReset(uint32_t delayMs) {
   factoryResetPending = true;
   scheduleRestart(delayMs);
 }
 
-// Efface ce que l'utilisateur a configure. Conserves : l'identifiant de la
-// couveuse (son numero pour le Cloud, comme une adresse MAC) et la calibration
+// Efface ce que l'utilisateur a configure. Conserves : le numero de la
+// couveuse et sa cle de synchronisation (son identite en ligne, comme une
+// adresse MAC : elle reste dans le compte qui l'a ajoutee) et la calibration
 // de l'ecran tactile (propre au materiel).
 static void factoryWipe() {
   MeshLink::Guard guard;  // ni journal ni organisation modifies pendant l'effacement
@@ -790,10 +843,9 @@ static void factoryWipe() {
       p.end();
     }
   }
-  if (p.begin("ident", false)) {  // role, nom et cle Cloud ; identifiant garde
+  if (p.begin("ident", false)) {  // role et nom ; numero et cle gardes
     p.remove("role");
     p.remove("name");
-    p.remove("ckey");
     p.end();
   }
   WiFi.disconnect(false, true);  // identifiants Wi-Fi gardes par le pilote
@@ -804,6 +856,7 @@ static void factoryWipe() {
 
 void update() {
   const uint32_t now = millis();
+  onlineUpdate(now);
   if (restartAt && (int32_t)(now - restartAt) >= 0) {
     outputsOff();
     if (factoryResetPending) factoryWipe();

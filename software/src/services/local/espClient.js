@@ -123,10 +123,27 @@ export function createEspClient(hostInput) {
       method: 'POST', body: { ssid, password: wifiPassword }, password,
     }),
     scanWifi: () => request(host, '/api/wifi/scan', { timeout: 8000 }),
+    // Réseaux Wi-Fi vus par la couveuse, un par nom, du plus fort au plus faible.
+    async scanNetworks() {
+      for (let i = 0; i < 12; i += 1) {
+        const result = await this.scanWifi();
+        if (!result.scanning) {
+          const unique = new Map((result.networks || []).filter((n) => n.ssid).map((n) => [n.ssid, n]));
+          return [...unique.values()].sort((a, b) => b.rssi - a.rssi);
+        }
+        await new Promise((resolve) => { setTimeout(resolve, 1500); });
+      }
+      return [];
+    },
+    // Passage en ligne, quel que soit le rôle (net.cpp handleOnline) : la couveuse
+    // essaie le Wi-Fi ; si elle n'est pas MASTER, elle le devient une fois le Wi-Fi
+    // joint et redémarre. Suivi : getInfo().wifi.try (trying | ok | failed).
+    goOnline: ({ ssid, password: wifiPassword }, password) => request(host, '/api/online', {
+      method: 'POST', body: { ssid, password: wifiPassword }, password,
+    }),
     // Point d'accès : { on: '1'|'0' } ouvre / ferme, { ssid, password } renomme,
     // { reset: '1' } revient au nom et au mot de passe du firmware.
     setAp: (fields, password) => request(host, '/api/ap', { method: 'POST', body: fields, password }),
-    setCloudKey: (key, password) => request(host, '/api/cloud', { method: 'POST', body: { key }, password }),
     setMeshKey: (key, password) => request(host, '/api/mesh', { method: 'POST', body: { key }, password }),
     // Clé de l'installation lue sur le MASTER (assistant) : sans mot de passe par
     // son point d'accès, avec le mot de passe par le Wi-Fi de la ferme.
@@ -187,6 +204,10 @@ export function createEspClient(hostInput) {
           poll();
           return;
         }
+        // Relève HTTP dès maintenant : un flux qui reste « en connexion » (adresse
+        // muette sur le Wi-Fi de la ferme) ne doit pas faire croire la couveuse
+        // injoignable. La relève s'arrête d'elle-même une fois le flux ouvert.
+        poll();
         socket.onmessage = (event) => {
           try { onState(JSON.parse(event.data)); } catch { /* trame incomplète ignorée */ }
         };

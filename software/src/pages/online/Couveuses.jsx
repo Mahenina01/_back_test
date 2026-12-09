@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Activity, Egg, MoreHorizontal, Pencil, Plus, Router, Trash2 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
+import AddCouveuseModal from '../../components/online/AddCouveuseModal';
 import { RoleBadge } from '../../components/online/IncubatorCard';
 import {
   Button, Card, ConfirmDialog, ConnectionBadge, DataList, EmptyState, Field, Modal, notify, PageHeader, Popover, Spinner,
@@ -49,11 +50,6 @@ export default function Couveuses() {
   const closeAdd = () => { setAdding(false); if (searchParams.get('ajout')) setSearchParams({}, { replace: true }); };
   const open = (incubator) => { selectIncubator(incubator.id); navigate('/supervision'); };
 
-  const create = async (name) => {
-    const created = await apiClient.postIncubator({ nom: name });
-    await loadIncubators(created.id);
-    notify.success('Couveuse créée', 'Associez-lui un module depuis Équipements.');
-  };
   const rename = async (name) => {
     await apiClient.putIncubator(renaming.id, { name });
     await loadIncubators(renaming.id);
@@ -83,7 +79,7 @@ export default function Couveuses() {
     { key: 'link', header: 'État', render: (row) => <ConnectionBadge link={row.link} size="sm" /> },
     { key: 'module', header: 'Module', render: (row) => (row.hardware_id ? (
       <span className="inline-flex items-center gap-2"><RoleBadge role={row.device_role} /><span className="num text-caption text-ink-soft">{formatMac(row.hardware_id)}</span></span>
-    ) : <Link to="/equipements" onClick={(event) => event.stopPropagation()} className="text-caption font-medium text-brand-ink hover:underline">Associer un module</Link>) },
+    ) : <span className="text-caption text-ink-soft">Jamais connectée</span>) },
     { key: 'temp', header: 'Température', className: 'text-right', render: (row) => <span className="num">{isNum(row.latest?.temperature) ? `${formatNumber(row.latest.temperature)} °C` : '—'}</span> },
     { key: 'hum', header: 'Humidité', className: 'text-right', render: (row) => <span className="num">{isNum(row.latest?.humidity) ? `${formatNumber(row.latest.humidity, 0)} %` : '—'}</span> },
     { key: 'seen', header: 'Dernière mesure', render: (row) => <span className="text-ink-soft">{row.latest?.recorded_at ? formatRelative(row.latest.recorded_at) : 'Jamais'}</span> },
@@ -108,7 +104,7 @@ export default function Couveuses() {
     <div className="space-y-6">
       <PageHeader
         title="Mes couveuses"
-        description="Chaque couveuse est reliée à un module (MASTER ou SLAVE). Sans module, elle n'affiche aucune mesure."
+        description="Les couveuses de votre compte. Pour en ajouter une, son numéro suffit : elle doit être en ligne."
         actions={(
           <>
             <Button as={Link} to="/equipements" icon={Router}>Équipements</Button>
@@ -132,12 +128,12 @@ export default function Couveuses() {
                 </div>
               </div>
             )}
-            empty={<EmptyState icon={Egg} title="Aucune couveuse" description="Ajoutez votre première couveuse pour commencer la supervision." action={<Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Ajouter une couveuse</Button>} />}
+            empty={<EmptyState icon={Egg} title="Aucune couveuse" description="Passez votre couveuse en ligne sur place (application hors ligne → Mode en ligne), puis ajoutez-la ici avec son numéro." action={<Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Ajouter une couveuse</Button>} />}
           />
         )}
       </Card>
 
-      <NameModal open={adding} title="Nouvelle couveuse" confirmLabel="Créer" onClose={closeAdd} onSubmit={create} />
+      <AddCouveuseModal open={adding} onClose={closeAdd} onAdded={(added) => loadIncubators(added?.incubator?.id)} />
       <NameModal open={Boolean(renaming)} initial={renaming?.nom} title="Renommer la couveuse" confirmLabel="Enregistrer" onClose={() => setRenaming(null)} onSubmit={rename} />
       <ConfirmDialog
         open={Boolean(deleting)}
@@ -145,7 +141,7 @@ export default function Couveuses() {
         onConfirm={remove}
         loading={deleteBusy}
         title={`Supprimer « ${deleting?.nom ?? ''} » ?`}
-        message="Son historique de mesures, ses alertes et ses incubations seront définitivement supprimés de la plateforme. Le module associé redevient disponible ; la couveuse physique continue de fonctionner."
+        message="Son historique de mesures, ses alertes et ses incubations seront définitivement supprimés de votre compte. La couveuse continue de fonctionner sur place et redevient libre : elle pourra être ajoutée de nouveau avec son numéro, par vous ou par un autre compte."
         confirmLabel="Supprimer définitivement"
       />
     </div>

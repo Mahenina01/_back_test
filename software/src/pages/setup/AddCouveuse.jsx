@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 import {
-  Check, CircleDashed, Globe, Plug, RefreshCw, Router, ShieldCheck, Wifi, X,
+  Check, CircleDashed, Globe, Loader2, Plug, RefreshCw, Router, ShieldCheck, Wifi, X,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 import { RoleBadge } from '../../components/online/IncubatorCard';
 import {
-  Alert, Button, Card, Field, notify, PageHeader, Spinner,
+  Alert, Button, Card, Field, notify, PageHeader,
 } from '../../components/ui';
 import { cx, shortId, signalLabel } from '../../lib/format';
 import { platform } from '../../platform';
@@ -81,7 +81,7 @@ function Progress({ steps, current }) {
 function Status({ ok, children }) {
   return (
     <p className={cx('flex items-start gap-2 rounded-control px-3 py-2 text-body', ok ? 'bg-ok-soft text-ok' : 'bg-surface-muted text-ink-soft')} role="status">
-      {ok ? <Check className="mt-0.5 h-4 w-4 flex-shrink-0" /> : <Spinner className="mt-0.5 h-4 w-4 flex-shrink-0" />}
+      {ok ? <Check className="mt-0.5 h-4 w-4 flex-shrink-0" /> : <Loader2 className="mt-0.5 h-4 w-4 flex-shrink-0 animate-spin" aria-hidden="true" />}
       <span>{children}</span>
     </p>
   );
@@ -242,15 +242,7 @@ export default function AddCouveuse() {
     if (!client) return;
     setScanning(true);
     try {
-      for (let i = 0; i < 12; i += 1) {
-        const result = await client.scanWifi();
-        if (!result.scanning) {
-          const unique = [...new Map((result.networks || []).filter((n) => n.ssid).map((n) => [n.ssid, n])).values()];
-          setNetworks(unique.sort((a, b) => b.rssi - a.rssi));
-          break;
-        }
-        await wait(1500);
-      }
+      setNetworks(await client.scanNetworks());
     } catch (err) {
       notify.error('Recherche impossible', err.message);
     } finally {
@@ -368,11 +360,11 @@ export default function AddCouveuse() {
         <div className="space-y-5">
           <fieldset className="space-y-2">
             <legend className="mb-1.5 text-body font-medium text-ink">Rôle de la couveuse</legend>
-            <Choice name="role" value="master" checked={isMaster} onChange={() => update({ role: 'master' })} title="Première couveuse (MASTER)">
-              Elle crée le réseau de l’installation. Les autres couveuses s’y relient sans fil ; elle peut aussi se connecter au Wi-Fi de la ferme pour être suivie en ligne.
+            <Choice name="role" value="master" checked={isMaster} onChange={() => update({ role: 'master' })} title="MASTER">
+              Une couveuse qui peut avoir des SLAVES : d’autres couveuses reliées à elle sans fil, qu’elle pilote. Elle peut aussi se connecter au Wi-Fi de la ferme pour être suivie en ligne.
             </Choice>
-            <Choice name="role" value="slave" checked={!isMaster} onChange={() => update({ role: 'slave' })} title="Couveuse supplémentaire (SLAVE)">
-              Reliée sans fil au MASTER de l’installation, qui la pilote et la relaie. Aucun Wi-Fi ni clé à saisir.
+            <Choice name="role" value="slave" checked={!isMaster} onChange={() => update({ role: 'slave' })} title="SLAVE">
+              Une couveuse reliée sans fil à un MASTER, qui la pilote et la montre en ligne avec lui. Rien à saisir.
             </Choice>
           </fieldset>
 
@@ -525,7 +517,7 @@ export default function AddCouveuse() {
             return (
               <li key={op.key} className="flex items-center gap-2.5 text-body">
                 {state === 'ok' ? <Check className="h-4 w-4 text-ok" /> : state === 'failed' ? <X className="h-4 w-4 text-crit" />
-                  : state === 'running' ? <Spinner className="h-4 w-4" /> : <CircleDashed className="h-4 w-4 text-ink-faint" />}
+                  : state === 'running' ? <Loader2 className="h-4 w-4 animate-spin text-ink-soft" aria-hidden="true" /> : <CircleDashed className="h-4 w-4 text-ink-faint" />}
                 <span className={state === 'ok' ? 'text-ink' : 'text-ink-soft'}>{op.label}</span>
               </li>
             );
@@ -596,7 +588,7 @@ export default function AddCouveuse() {
         <div className="space-y-2 text-body text-ink-soft">
           <p>« <span className="text-ink">{data.name.trim()}</span> » est configurée en <RoleBadge role={data.role} />.</p>
           {isMaster
-            ? <p>Ajoutez maintenant les autres couveuses : choisissez « Couveuse supplémentaire (SLAVE) », sans clé ni identifiant à saisir.</p>
+            ? <p>Ajoutez maintenant les autres couveuses : choisissez « SLAVE », sans rien de technique à saisir.</p>
             : <p>Elle est pilotée par son MASTER et apparaît dans « Mes couveuses ».</p>}
         </div>
         <Actions>

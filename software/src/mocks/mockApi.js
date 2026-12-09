@@ -376,9 +376,9 @@ export async function getMockResponse(path, options = {}) {
         fw_version: "0.6.0", last_seen_at: recent, online: true, has_key: false, awaiting_first_contact: false },
     ];
   }
-  if (path === "/devices" && options.method === "POST") {
-    // Démonstration : clé fictive, affichée une fois comme avec l'API réelle.
-    return { id: "mock-new", device_key: `demo-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}` };
+  if (path === "/devices/claim" && options.method === "POST") {
+    // Démonstration : aucune couveuse réelle en attente d'ajout.
+    throw new Error("Mode démonstration : l’ajout d’une couveuse par son numéro nécessite l’API réelle.");
   }
   if (path.startsWith("/devices")) {
     throw new Error("Mode démonstration : la gestion des équipements nécessite l’API réelle.");

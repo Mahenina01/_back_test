@@ -18,6 +18,7 @@ const OfflineAlertes = lazy(() => import('./pages/offline/OfflineAlertes'));
 const OfflineConnexion = lazy(() => import('./pages/offline/OfflineConnexion'));
 const OfflineEquipements = lazy(() => import('./pages/offline/OfflineEquipements'));
 const OfflineReseau = lazy(() => import('./pages/offline/OfflineReseau'));
+const OfflineSysteme = lazy(() => import('./pages/offline/OfflineSysteme'));
 const AddCouveuse = lazy(() => import('./pages/setup/AddCouveuse'));
 const OfflineParametres = lazy(() => import('./pages/offline/OfflineParametres'));
 
@@ -46,6 +47,7 @@ export default function AppPlatform() {
             <Route path="connexion" element={<OfflineConnexion />} />
             <Route path="equipements" element={<OfflineEquipements />} />
             <Route path="reseau" element={<OfflineReseau />} />
+            <Route path="systeme" element={<OfflineSysteme />} />
             <Route path="ajout" element={<AddCouveuse />} />
             <Route path="parametres" element={<OfflineParametres />} />
           </Route>

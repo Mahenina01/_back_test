@@ -1,7 +1,7 @@
 import React from 'react';
 
 import {
-  Activity, ArrowLeftRight, Bell, Cpu, Egg, Globe, LayoutDashboard, LineChart, PlusCircle, Settings, Wifi,
+  Activity, ArrowLeftRight, Bell, Cpu, Egg, Globe, LayoutDashboard, LineChart, PlusCircle, Settings, Wifi, Wrench,
 } from 'lucide-react';
 
 import AppShell from '../../components/shell/AppShell';
@@ -26,8 +26,9 @@ function buildNav(activeAlerts) {
       items: [
         { path: '/offline/ajout', label: 'Ajouter une couveuse', icon: PlusCircle },
         { path: '/offline/connexion', label: 'Connexion au MASTER', icon: Wifi },
-        { path: '/offline/reseau', label: 'Wi-Fi et point d’accès', icon: Globe },
+        { path: '/offline/reseau', label: 'Mode en ligne et Wi-Fi', icon: Globe },
         { path: '/offline/equipements', label: 'Équipements', icon: Cpu },
+        { path: '/offline/systeme', label: 'Système', icon: Wrench },
         { path: '/offline/parametres', label: 'Paramètres', icon: Settings },
       ],
     },

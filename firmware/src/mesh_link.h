@@ -68,6 +68,9 @@ struct MeshConfigInfo {
 };
 void meshConfig(MeshConfigInfo& info);
 const char* saveMeshKey(const char* keyHex);  // nullptr si OK
+// Couveuse qui devient MASTER sans cle d'installation : cle aleatoire creee et
+// enregistree (appliquee au redemarrage), pour qu'elle puisse avoir des SLAVES.
+const char* ensureKey();
 bool meshKeyHex(char* out, size_t size);      // cle active en hexadecimal (65 octets)
 // Journal local exporte en JSON : mesures de sequence > afterSeq.
 size_t journalJson(uint32_t afterSeq, size_t maxRecords, char* out, size_t size);

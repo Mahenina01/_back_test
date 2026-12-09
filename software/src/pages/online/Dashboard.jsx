@@ -38,7 +38,7 @@ const EVENT_LABELS = { cycle: 'Incubation', commande: 'Commande', consigne: 'Con
 
 function Onboarding() {
   const steps = [
-    { icon: Egg, title: 'Créez vos couveuses', text: 'Une fiche par couveuse physique.', to: '/couveuses', action: 'Ajouter une couveuse' },
+    { icon: Egg, title: 'Ajoutez vos couveuses', text: 'Avec le numéro de chaque couveuse en ligne.', to: '/couveuses?ajout=1', action: 'Ajouter une couveuse' },
     { icon: Router, title: 'Enregistrez le MASTER', text: 'Sa clé le relie à votre compte.', to: '/equipements', action: 'Ouvrir Équipements' },
     { icon: Activity, title: 'Associez les modules', text: 'Chaque SLAVE à sa couveuse.', to: '/equipements', action: 'Associer' },
   ];

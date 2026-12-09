@@ -49,7 +49,7 @@ export default function IncubatorSwitcher() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-body font-medium text-ink">{incubator.nom}</span>
                       <span className="block truncate text-caption text-ink-soft">
-                        {incubator.device_role ? `${incubator.device_role === 'master' ? 'MASTER' : 'SLAVE'} · ID ${shortId(incubator.id)}` : 'Aucun module associé'}
+                        {incubator.device_role ? `${incubator.device_role === 'master' ? 'MASTER' : 'SLAVE'} · n° ${shortId(incubator.id)}` : 'Aucune couveuse reliée'}
                       </span>
                     </span>
                     <ConnectionBadge link={incubator.link} size="sm" />

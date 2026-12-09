@@ -11,10 +11,10 @@ Ce guide explique comment installer une couveuse et choisir son rôle : **MASTER
 | Terme | Signification |
 |---|---|
 | **Couveuse** | L'appareil complet : carte ESP32, capteurs, écran. Chaque couveuse se régule seule, avec ou sans réseau. |
-| **MASTER** | Couveuse qui regroupe d'autres couveuses (ses SLAVES) par radio. Elle peut aussi se connecter au Wi-Fi de la ferme et au Cloud. Elle couve ses propres œufs et peut fonctionner sans SLAVE. |
+| **MASTER** | Une couveuse **qui peut avoir des SLAVES** (d'autres couveuses reliées à elle sans fil). Elle couve ses propres œufs, peut fonctionner sans SLAVE et peut se connecter au Wi-Fi de la ferme pour être suivie en ligne. |
 | **SLAVE** | Couveuse reliée par radio (ESP-NOW) à un MASTER. Elle n'utilise jamais Internet : c'est son MASTER qui la relaie. |
 | **À configurer** | Couveuse neuve dont le rôle n'est pas encore choisi. Son point d'accès Wi-Fi est ouvert et elle attend l'assistant. |
-| **Identifiant (ID)** | Le `CLOUD_INCUBATOR_ID` de la couveuse, par exemple `6f233a97-67ce-4c74-af1b-8c79fe37877a`. C'est lui qui la désigne partout ; on l'abrège en `ID 6f233a97`. Vous n'avez jamais d'adresse MAC à saisir. |
+| **Numéro de la couveuse** | Son identifiant unique (`CLOUD_INCUBATOR_ID`), par exemple `6f233a97-67ce-4c74-af1b-8c79fe37877a`, créé par la couveuse à son premier démarrage. C'est lui qui la désigne partout ; on l'abrège en `N° 6f233a97`. Il sert aussi à l'ajouter à votre compte en ligne (§6). Vous n'avez jamais d'adresse MAC à saisir. |
 | **Clé de l'installation** | Clé secrète qui protège la liaison radio entre le MASTER et ses SLAVES. **Vous ne la voyez jamais** : l'application la crée en installant le premier MASTER, la mémorise, puis la transmet elle-même à chaque SLAVE. |
 | **Mot de passe de maintenance** | **Jamais demandé dans l'assistant.** Connecté au Wi-Fi (point d'accès) d'une couveuse, le téléphone est sur place : la couveuse accepte ses réglages sans mot de passe. Il n'est demandé que si l'on passe par le Wi-Fi de la ferme, et pour la mise à jour par le portail. |
 
@@ -100,20 +100,43 @@ L'association est enregistrée dans les deux couveuses et survit aux coupures de
 
 ---
 
-## 6. Synchronisation avec le Cloud (facultatif)
+## 6. Voir la couveuse à distance (facultatif)
 
-Seul le MASTER se connecte au Cloud. Ses SLAVES y apparaissent automatiquement : il n'y a rien à créer dans le Cloud pour un SLAVE.
+Deux étapes, **sans aucune clé à copier** : passer la couveuse en ligne sur place, puis l'ajouter à votre compte avec son **numéro**. Seul le MASTER se connecte à Internet ; ses SLAVES apparaissent automatiquement avec lui.
 
-1. **Avant l'installation, avec Internet** : Cloud → *Équipements* → **Ajouter une couveuse** → rôle *MASTER* → **Préparer la synchronisation Cloud**.
-   - *Nouvelle couveuse* : donnez un nom. Un identifiant est créé dans votre compte.
-   - *Déjà dans le compte* ou *Identifiant de la couveuse* : pour une couveuse existante.
-2. Cliquez **Générer la clé**. L'**identifiant** et la **clé** s'affichent **une seule fois** : copiez-les.
-3. Une fois le MASTER installé **en mode en ligne** : application en mode OFFLINE → *Équipements → Cette couveuse* → collez l'identifiant et la clé → **Redémarrer**.
-4. Dans le Cloud, le MASTER passe de « En attente du premier contact » à « Connecté au serveur ». Ses SLAVES s'affichent dessous.
+### Étape 1 : passer la couveuse en ligne (sur place)
 
-Pour un MASTER **déjà installé** : application en mode OFFLINE → *Équipements → Cette couveuse → Clé de synchronisation Cloud* → collez la clé → **Redémarrer**.
+Téléphone connecté au Wi-Fi de la couveuse (`Couveuse-XXXX`) :
 
-Si vous perdez la clé : Cloud, menu **⋯** du MASTER → **Générer une nouvelle clé**, puis saisissez-la comme ci-dessus. L'ancienne clé ne fonctionne plus.
+1. Menu → **Mode en ligne et Wi-Fi**.
+2. **Rechercher les Wi-Fi**, choisissez celui de la ferme, saisissez son mot de passe.
+3. **Passer en ligne** → confirmer.
+
+La couveuse essaie d'abord le Wi-Fi, son point d'accès restant ouvert :
+- **Wi-Fi joint** : un MASTER reste MASTER. Une couveuse *à configurer* ou *SLAVE* **devient MASTER** (une couveuse qui peut avoir des SLAVES) et redémarre, connectée à Internet. Une SLAVE quitte alors son ancien MASTER. Pour garder une SLAVE avec son MASTER, passez plutôt **le MASTER** en ligne : ses SLAVES sont visibles en ligne avec lui.
+- **Mauvais mot de passe ou box hors de portée** : message « Wi-Fi injoignable », **rien ne change** sur la couveuse.
+
+Une fois en ligne, la couveuse se présente seule au serveur. L'application affiche « **À ajouter à votre compte** » et son **numéro**, avec un bouton **Copier** (aussi dans *Système → Numéro de la couveuse*).
+
+### Étape 2 : l'ajouter à votre compte (espace en ligne)
+
+1. Espace en ligne → **Ajouter une couveuse** (page *Mes couveuses* ou *Équipements*).
+2. Collez le **numéro** de la couveuse, par exemple `6f233a97-67ce-4c74-af1b-8c79fe37877a` (tirets et majuscules indifférents). Le nom est facultatif.
+3. **Ajouter**. Ses mesures, et celles de ses SLAVES, arrivent aussitôt, y compris celles enregistrées en attendant.
+
+Règles :
+- La couveuse doit être **en ligne** au moment de l'ajout. Sinon : « Aucune couveuse en ligne avec ce numéro ».
+- **Le premier compte qui saisit le numéro en devient propriétaire.** Aucun autre compte ne peut plus l'ajouter (« Cette couveuse appartient déjà à un autre compte »). Gardez ce numéro pour vous.
+- Le numéro d'un SLAVE fonctionne aussi : il ajoute tout le groupe (son MASTER et les autres SLAVES).
+- Chaque couveuse a son propre numéro, créé à son premier démarrage. Il ne change pas, même après une remise à l'état d'usine.
+
+### Retirer ou céder une couveuse
+
+| Je veux… | Action |
+|---|---|
+| Ne plus recevoir ses mesures, mais la garder réservée | *Équipements* → menu **⋯** → **Retirer du compte**. Vous pourrez la rajouter avec son numéro ; aucun autre compte ne le peut. |
+| La céder à un autre compte (vente) | *Mes couveuses* → **Supprimer** (son historique est effacé). Elle redevient libre : le nouveau propriétaire l'ajoute avec son numéro. |
+| Remplacer une carte en panne en gardant l'historique | Sur la nouvelle carte : application hors ligne → *Équipements → Cette couveuse* → **Reprendre le numéro** de l'ancienne, redémarrez, passez-la en ligne, puis **Ajouter une couveuse** avec ce numéro. |
 
 ---
 
@@ -125,7 +148,7 @@ Chaque couveuse sert sa propre page web :
 2. Ouvrez **http://192.168.4.1**.
 3. Connecté à son point d'accès, aucun mot de passe n'est demandé (sauf pour la mise à jour du firmware : utilisateur `admin`).
 
-Dans l'onglet **MASTER / SLAVE**, une couveuse *À configurer* propose **Configurer en MASTER** et **Configurer en SLAVE**. On y règle aussi le nom, la clé d'installation et la clé Cloud.
+Dans l'onglet **MASTER / SLAVE**, une couveuse *À configurer* propose **Configurer en MASTER** et **Configurer en SLAVE**. On y règle aussi le nom, le numéro et la clé d'installation.
 
 Une couveuse configurée en SLAVE depuis le portail est **libre** : associez-la ensuite depuis son MASTER (application, *Équipements → Associer*).
 
@@ -142,7 +165,8 @@ Ces actions se font dans **Équipements**, connecté au MASTER concerné.
 | Transformer un SLAVE en MASTER | **Rôle MASTER** → confirmer. Vous pouvez aussi relancer l'assistant avec le rôle MASTER. |
 | Transformer un MASTER en SLAVE | Relancez l'assistant sur cette couveuse avec le rôle SLAVE. Ses anciens SLAVES sont libérés. |
 | Retrouver physiquement une couveuse | **Identifier** : elle bipe. |
-| Repartir de zéro (couveuse revendue, déplacée, mal configurée) | **Remise à l'état d'usine** : écran tactile *Menu → Système → Etat d'usine* (appuyer deux fois : « Confirmer ? »), ou application *Équipements → Cette couveuse → Remettre à l'état d'usine*, ou portail onglet *Maintenance*. Effacés : rôle, nom, Wi-Fi, point d'accès, réglages d'incubation, alarmes, journal des mesures. Conservés : l'identifiant et la calibration de l'écran. Elle redémarre « À CONFIGURER ». Un MASTER remis à zéro doit être réinstallé, puis ses SLAVES rajoutés avec l'assistant. |
+| Redémarrer une couveuse | Application *Système → Redémarrer* (ou écran tactile). |
+| Repartir de zéro (couveuse revendue, déplacée, mal configurée) | **Remise à l'état d'usine** : écran tactile *Menu → Système → Etat d'usine* (appuyer deux fois : « Confirmer ? »), ou application *Système → Remettre à l'état d'usine*, ou portail onglet *Maintenance*. Effacés : rôle, nom, Wi-Fi, point d'accès, réglages d'incubation, alarmes, journal des mesures. Conservés : le numéro, le compte en ligne auquel elle appartient et la calibration de l'écran. Elle redémarre « À CONFIGURER ». Un MASTER remis à zéro doit être réinstallé, puis ses SLAVES rajoutés avec l'assistant. |
 
 ---
 
@@ -155,8 +179,10 @@ Ces actions se font dans **Équipements**, connecté au MASTER concerné.
 | « La couveuse demande un mot de passe » | Le téléphone passe par le Wi-Fi de la ferme, pas par le Wi-Fi de la couveuse | Connectez le téléphone directement au Wi-Fi (point d'accès) de la couveuse : plus aucun mot de passe n'est demandé. |
 | Le SLAVE reste « en attente du MASTER » | MASTER éteint ou hors de portée, ou clé différente (MASTER réinstallé depuis un autre appareil) | Rapprochez les couveuses. Sinon comparez l'**empreinte** de la clé (8 caractères) dans *Équipements* sur les deux, et relancez l'assistant sur le SLAVE. |
 | « 19 SLAVES au maximum par MASTER » | MASTER plein | Installez un second MASTER. |
-| Badge **ID en double** | Deux couveuses portent le même ID (même `cloud_secrets.h` flashé deux fois) | Sur l'une des deux : *Équipements → Cette couveuse → Générer un nouvel ID* → **Redémarrer**. |
+| Badge **ID en double**, ou « Numéro refusé » en ligne | Deux cartes portent le même numéro (numéro recopié de l'une à l'autre) | Sur l'une des deux : *Équipements → Cette couveuse → Générer un nouveau numéro* → **Redémarrer**. |
 | La couveuse redémarre sans raison | Alimentation trop faible, ou plantage | Relevez la ligne « cause du demarrage » sur le port série : **9** indique une alimentation trop faible. |
-| MASTER « Hors ligne » dans le Cloud | Pas de Wi-Fi, ou clé Cloud refusée | Vérifiez le Wi-Fi de la ferme et la clé (§6). |
+| MASTER « Hors ligne » dans l'espace en ligne | Pas de Wi-Fi, ou Internet coupé | Vérifiez le Wi-Fi de la ferme (§6, étape 1). |
+| « Aucune couveuse en ligne avec ce numéro » | Couveuse pas encore en ligne, ou numéro mal recopié | Application hors ligne → *Système* : l'état doit être « En ligne, à ajouter à votre compte ». Utilisez **Copier** plutôt que de recopier le numéro. |
+| « Cette couveuse appartient déjà à un autre compte » | Un autre compte l'a ajoutée en premier | Seul ce compte peut la libérer (*Mes couveuses → Supprimer*). |
 
 **Rappel :** aucune panne de réseau, de MASTER ou de Cloud n'arrête le chauffage, l'humidification ou le retournement. Chaque couveuse se régule toujours seule.

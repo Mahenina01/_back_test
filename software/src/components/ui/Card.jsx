@@ -12,7 +12,9 @@ export default function Card({
   return (
     <Component
       className={cx(
-        'rounded-card border border-line bg-surface shadow-card',
+        // min-w-0 : dans une grille, un texte long (numéro, nom de Wi-Fi) ne doit
+        // jamais élargir la carte au-delà de l'écran (téléphone).
+        'min-w-0 rounded-card border border-line bg-surface shadow-card',
         onClick && 'cursor-pointer transition-colors hover:border-line-strong',
         className,
       )}

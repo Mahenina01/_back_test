@@ -13,6 +13,9 @@ void scheduleRestart(uint32_t delayMs);  // sorties coupees puis redemarrage
 // Remise a l'etat d'usine (ecran, portail, application) : sorties coupees,
 // reglages effaces puis redemarrage en couveuse neuve « A CONFIGURER ».
 void scheduleFactoryReset(uint32_t delayMs);
+// Passage en ligne en cours (essai du Wi-Fi de la ferme) : la radio ne change
+// pas de canal pendant l'essai.
+bool onlineTrying();
 String ip();
 int clients();
 }

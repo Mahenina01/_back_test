@@ -37,28 +37,84 @@ export function generateDeviceKey() {
 // Authentifie la passerelle avec SA clé (jamais une clé partagée entre comptes).
 // La clé est liée à une couveuse (CLOUD_INCUBATOR_ID) ; l'adresse matérielle
 // du module est relevée au premier contact puis ne peut plus changer.
+// Clé inconnue mais numéro de couveuse annoncé : couveuse pas encore ajoutée
+// à un compte (ou retirée). Elle a créé sa propre clé et attend qu'un compte
+// saisisse son numéro (voir registerUnclaimed et claim.js).
 export async function authenticateGateway(req) {
   const hardwareId = normalizeHardwareId(req.headers['x-device-id']);
   const key = req.headers['x-device-key'];
   if (!hardwareId || typeof key !== 'string' || key.length < 20 || key.length > 200) {
     throw new ApiError(401, 'Identifiants du module invalides.');
   }
+  const keyHash = hashDeviceKey(key);
   // Lecture hors contexte locataire (rôle propriétaire de la table) : c'est
   // précisément ce qui permet de déterminer le locataire. La clé (256 bits
   // aléatoires) est recherchée par son empreinte.
   const result = await query(
     'SELECT device_id, owner_user_id, hardware_id FROM device_credentials WHERE key_hash = $1',
-    [hashDeviceKey(key)],
+    [keyHash],
   );
   const credential = result.rows[0];
-  if (!credential || (credential.hardware_id && credential.hardware_id !== hardwareId)) {
+  if (!credential) {
+    const incubatorId = normalizeIncubatorId(req.headers['x-incubator-id']);
+    if (!incubatorId) throw new ApiError(401, 'Identifiants du module invalides.');
+    return { unclaimed: true, hardwareId, incubatorId, keyHash };
+  }
+  if (credential.hardware_id && credential.hardware_id !== hardwareId) {
     throw new ApiError(401, 'Identifiants du module invalides.');
   }
   return {
     deviceId: credential.device_id,
     ownerId: credential.owner_user_id,
     hardwareId,
+    keyHash,
     firstContact: !credential.hardware_id,
+  };
+}
+
+export const NUMBER_TAKEN = 'Numéro de couveuse déjà utilisé par une autre couveuse.';
+let unclaimedCleanupCount = 0;
+
+// Couveuse en ligne sans propriétaire : elle est notée (numéro, adresse, clé,
+// numéros de ses SLAVES) puis attend qu'un compte l'ajoute. Rien d'autre n'est
+// enregistré : ses mesures restent dans son journal jusqu'à l'ajout.
+// beforeInsert : limite de débit, appliquée aux seules nouvelles couveuses.
+async function registerUnclaimed(gateway, nodes, fwVersion, beforeInsert) {
+  const ownNode = nodes.find((node) => normalizeHardwareId(node?.hw) === gateway.hardwareId);
+  const nodeIds = [...new Set(nodes.map((node) => normalizeIncubatorId(node?.id))
+    .filter((id) => id && id !== gateway.incubatorId))];
+  const known = await query('SELECT key_hash FROM unclaimed_gateways WHERE incubator_id = $1', [gateway.incubatorId]);
+  if (known.rows[0] && known.rows[0].key_hash !== gateway.keyHash) throw new ApiError(409, NUMBER_TAKEN);
+  if (!known.rows[0]) {
+    await beforeInsert?.();
+    // Même couveuse annoncée sous un autre numéro (numéro changé sur place).
+    await query('DELETE FROM unclaimed_gateways WHERE key_hash = $1', [gateway.keyHash]);
+  }
+  const saved = await query(
+    `INSERT INTO unclaimed_gateways (incubator_id, hardware_id, key_hash, name, fw_version, node_ids)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (incubator_id) DO UPDATE
+       SET hardware_id = EXCLUDED.hardware_id, name = EXCLUDED.name, fw_version = EXCLUDED.fw_version,
+           node_ids = EXCLUDED.node_ids, last_seen_at = NOW()
+       WHERE unclaimed_gateways.key_hash = EXCLUDED.key_hash
+     RETURNING incubator_id`,
+    [gateway.incubatorId, gateway.hardwareId, gateway.keyHash, nodeName(ownNode?.name, null),
+      typeof fwVersion === 'string' ? fwVersion.slice(0, 32) : null, nodeIds],
+  );
+  if (!saved.rows[0]) throw new ApiError(409, NUMBER_TAKEN);
+  unclaimedCleanupCount += 1;
+  if (unclaimedCleanupCount >= 200) {
+    unclaimedCleanupCount = 0;
+    await query("DELETE FROM unclaimed_gateways WHERE last_seen_at < NOW() - INTERVAL '30 days'");
+  }
+  // records_ack = 0 : la couveuse garde son journal, transmis après l'ajout.
+  return {
+    server_time: Math.floor(Date.now() / 1000),
+    claimed: false,
+    records_ack: 0,
+    rejected_nodes: [],
+    nodes: [],
+    commands: [],
   };
 }
 
@@ -412,12 +468,13 @@ async function deliverCommands(db, chainIds) {
     }));
 }
 
-export async function gatewaySync(req, body) {
+export async function gatewaySync(req, body, { beforeRegister } = {}) {
   const gateway = await authenticateGateway(req);
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new ApiError(400, 'Corps de synchronisation invalide.');
   }
   const nodes = asArray(body.nodes, MAX_NODES, 'nodes');
+  if (gateway.unclaimed) return registerUnclaimed(gateway, nodes, body.fw_version, beforeRegister);
   const records = asArray(body.records, MAX_RECORDS, 'records');
   const updates = asArray(body.updates, MAX_UPDATES, 'updates');
 
@@ -500,6 +557,7 @@ export async function gatewaySync(req, body) {
     );
     return {
       server_time: Math.floor(Date.now() / 1000),
+      claimed: true,
       records_ack: records.length,
       records: recordStats,
       invalid_live: invalidLive,
@@ -508,5 +566,7 @@ export async function gatewaySync(req, body) {
       nodes: assignment.rows.map((row) => ({ hw: row.hardware_id, assigned: Boolean(row.incubator_id) })),
       commands,
     };
-  });
+  // Couveuse ajoutée pendant qu'elle se présentait encore comme « en attente » :
+  // cette trace n'a plus lieu d'être (rôle de connexion, même transaction).
+  }, (db) => db.query('DELETE FROM unclaimed_gateways WHERE key_hash = $1', [gateway.keyHash]));
 }

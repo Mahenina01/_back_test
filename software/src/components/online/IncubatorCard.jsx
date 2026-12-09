@@ -45,7 +45,7 @@ export default function IncubatorCard({ incubator, onOpen }) {
             <h3 className="truncate text-title text-ink">{incubator.nom}</h3>
             <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-caption text-ink-soft">
               <RoleBadge role={incubator.device_role} />
-              <span className="num" title={incubator.id}>{incubator.device_role ? `ID ${shortId(incubator.id)}` : 'Aucune couveuse reliée'}</span>
+              <span className="num" title={incubator.id}>{incubator.device_role ? `N° ${shortId(incubator.id)}` : 'Aucune couveuse reliée'}</span>
             </p>
           </div>
           <ConnectionBadge link={incubator.link} size="sm" />

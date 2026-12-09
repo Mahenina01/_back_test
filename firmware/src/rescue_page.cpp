@@ -130,9 +130,6 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
     <label for="mk">Clé réseau de l'installation (64 caractères hexadécimaux)</label><input id="mk" autocomplete="off" spellcheck="false" placeholder="vide = clé du firmware">
     <div class="row"><button class="p" id="meshSave">Enregistrer</button><button id="meshGen">Générer une clé</button></div>
     <div class="msg" id="meshMsg" role="status"></div>
-    <label for="ck">Clé de synchronisation Cloud (MASTER)</label><input id="ck" type="password" autocomplete="off" placeholder="vide = retirer la clé">
-    <div class="row"><button id="ckSave">Enregistrer</button></div>
-    <div class="msg" id="ckMsg" role="status"></div>
     <p class="note">Même clé réseau (même empreinte) sur toutes les couveuses d'une installation. Appliqué au prochain redémarrage ; les mesures sont conservées.</p>
   </div>
 </section>
@@ -237,10 +234,10 @@ function info(){return api('/api/info').then(function(i){I=i;
 rows('wifiState',i.role=='slave'?[['Rôle','SLAVE : pas de Wi-Fi, liaison par le MASTER']]:[['Réseau enregistré',i.wifi.configured?esc(i.wifi.ssid):badge('Aucun','warn')],['État',i.wifi.connected?badge('Connecté','ok'):badge('Déconnecté','crit')],['Adresse IP',i.wifi.ip||'—'],['Signal',i.wifi.connected?i.wifi.rssi+' dBm':'—']]);
 $('wifiForm').style.display=i.role=='slave'?'none':'';
 rows('meshState',[['Radio ESP-NOW',i.mesh.radio?badge('Active · canal '+i.mesh.channel,'ok'):badge('Coupée (clé absente)','crit')],['Clé réseau',i.mesh.key=='absente'?badge('Absente','crit'):'définie par le '+esc(i.mesh.key)],['Empreinte de la clé',i.mesh.fingerprint?'<code>'+esc(i.mesh.fingerprint)+'</code>':'—'],
-['Clé Cloud',i.cloud?(i.cloud.key=='absente'?badge('Absente','idle'):esc(i.cloud.key)+(i.cloud.online?' · '+badge('Serveur joint','ok'):'')):'—']]);
+['En ligne',i.cloud?({online:badge('Dans un compte','ok'),waiting:badge('En attente d’ajout à un compte','warn'),connecting:badge('Serveur pas encore joint','idle'),refused:badge('Numéro refusé par le serveur','crit')}[i.cloud.state]||badge('Non','idle')):'—']]);
 rows('idState',[['Rôle',badge(rn(i.role),i.role=='master'?'ok':i.role=='slave'?'idle':'warn')],['Nom',esc(i.name)],['CLOUD_INCUBATOR_ID','<code>'+esc(i.id)+'</code> ('+esc(i.id_source)+')'],['Redémarrage nécessaire',i.restart_pending?badge('Oui','warn'):'non']]);
 if(document.activeElement!=$('nm'))$('nm').value=i.name||'';
-var nw=i.role=='unconfigured';$('roleSw').textContent=nw?'Configurer en MASTER':i.role=='master'?'Passer en SLAVE':'Passer en MASTER';$('roleSl').style.display=nw?'':'none';$('ck').disabled=i.role!='master';
+var nw=i.role=='unconfigured';$('roleSw').textContent=nw?'Configurer en MASTER':i.role=='master'?'Passer en SLAVE':'Passer en MASTER';$('roleSl').style.display=nw?'':'none';
 $('otaState').innerHTML=i.maintenance.http_ota?'Mise à jour par le portail '+badge('Activée','ok'):'Mise à jour par le portail '+badge('Désactivée','warn')+' : définissez <code>MAINTENANCE_PASSWORD</code> (ou <code>OTA_PASSWORD</code>) dans <code>include/secrets.h</code> puis reflashez par USB. Le mot de passe par défaut ne protège pas suffisamment.';
 $('otaSend').disabled=!i.maintenance.http_ota;
 $('apState').innerHTML='Point d’accès <code>'+esc(i.ap.ssid)+'</code> : '+(i.ap.on?badge(i.ap.rescue?'Ouvert (secours automatique)':'Ouvert','ok')+' · '+i.ap.clients+' appareil(s)':badge('Fermé','idle'));
@@ -280,7 +277,6 @@ api('/api/identity',{regenerate:'1'}).then(function(){idDone('Nouvel identifiant
 function setRole(r){var nw=I&&I.role=='unconfigured';if(!confirm(nw?'Configurer cette couveuse en '+r.toUpperCase()+' ? Elle redémarre.':r=='slave'?'Passer en SLAVE ? Les SLAVES de ce MASTER seront libérés et la couveuse redémarre.':'Passer en MASTER ? La couveuse quitte son MASTER et redémarre.'))return;
 api('/api/role',{role:r}).then(function(){msg('idMsg','Rôle enregistré : redémarrage…','ok');setTimeout(function(){location.reload()},12000)}).catch(function(e){msg('idMsg',e.message,'crit')})}
 $('roleSw').onclick=function(){setRole(I&&I.role=='master'?'slave':'master')};$('roleSl').onclick=function(){setRole('slave')};
-$('ckSave').onclick=function(){api('/api/cloud',{key:$('ck').value.trim()}).then(function(){$('ck').value='';msg('ckMsg','Clé Cloud enregistrée : redémarrez pour l’appliquer.','ok');setTimeout(info,800)}).catch(function(e){msg('ckMsg',e.message,'crit')})};
 var OPS={join:'Associer',leave:'Retirer',identify:'Identifier',promote:'Rôle MASTER'};
 function opBtns(n,ops){return ops.map(function(o){return'<button data-id="'+esc(n.id)+'" data-op="'+o+'" data-as="'+(n.assigned&&!n.member?esc(n.master_name||sid(n.master_id)):'')+'">'+OPS[o]+'</button>'}).join('')}
 function org(){if(location.hash!='#reseau')return;fetch('/api/modules').then(function(r){return r.json()}).then(function(m){var h='';

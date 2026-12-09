@@ -122,7 +122,8 @@ static void wifiWatch() {
     // Une seule radio : chercher la box balaie les canaux et deconnecte les
     // telephones relies au point d'acces de la couveuse. Tant qu'un appareil y
     // est connecte, on ne cherche plus la box (reprise des qu'il se deconnecte).
-    const bool apInUse = WiFi.softAPgetStationNum() > 0;
+    // Passage en ligne demande depuis l'application : l'essai n'est pas suspendu.
+    const bool apInUse = WiFi.softAPgetStationNum() > 0 && !Net::onlineTrying();
     static bool pausedForAp = false;
     if (wifiStatus != WL_CONNECTED && apInUse) {
       if (!pausedForAp) {

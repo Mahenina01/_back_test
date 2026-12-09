@@ -124,12 +124,16 @@ export async function transaction(callback) {
 // Exécute fn dans une transaction limitée aux données d'un seul compte.
 // La RLS PostgreSQL filtre toutes les tables métier : même une requête
 // applicative oubliant un filtre ne peut ni lire ni modifier un autre compte.
-export async function withTenant(userId, fn) {
+// prelude (facultatif) s'exécute d'abord, dans la même transaction, avec le
+// rôle de connexion : tables hors locataire (couveuses en attente d'ajout).
+// Son résultat est passé à fn.
+export async function withTenant(userId, fn, prelude) {
   if (!userId) throw new Error('Contexte locataire manquant.');
   return transaction(async (client) => {
+    const before = prelude ? await prelude(client) : undefined;
     if (tenantRoleAvailable) await client.query('SET LOCAL ROLE couveuse_tenant');
     await client.query("SELECT set_config('app.user_id', $1, true)", [userId]);
-    return fn(client);
+    return fn(client, before);
   });
 }
 

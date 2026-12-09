@@ -4,8 +4,6 @@
 #define CLOUD_WIFI_PASSWORD "11111111"
 // #define CLOUD_API_URL "http://192.168.137.1:8000"
 #define CLOUD_API_URL "https://esp32-led-control-sage.vercel.app/api"
-#define CLOUD_INCUBATOR_ID "6f233a97-67ce-4c74-af1b-8c79fe37877a"
-#define CLOUD_DEVICE_KEY "ARoEUyrcQvSrfTDWdZLkFpz0EdY1GUVMsNnWdxPNg12iRq46mowYES-oITJXc0mI"
 #define CLOUD_ROOT_CA \
   "-----BEGIN CERTIFICATE-----\n" \
   "MIIFVzCCAz+gAwIBAgINAgPlk28xsBNJiGuiFzANBgkqhkiG9w0BAQwFADBHMQsw\n" \

@@ -315,10 +315,11 @@ export const apiClient = {
 
   // Équipements (MASTER / SLAVE) du compte.
   getDevices: () => request("/devices"),
-  // La clé du MASTER n'est renvoyée qu'une seule fois : à afficher immédiatement.
-  registerMaster: (payload) => request("/devices", json("POST", payload)),
+  // Ajout d'une couveuse en ligne par son numéro : le premier compte qui le
+  // saisit en devient propriétaire (ses SLAVES suivent). Réponse :
+  // { incubator: { id, name }, slaves }.
+  claimIncubator: (number, name) => request("/devices/claim", json("POST", { number, ...(name ? { name } : {}) })),
   updateDevice: (deviceId, payload) => request(`/devices/${deviceId}`, json("PUT", payload)),
-  rotateDeviceKey: (deviceId) => request(`/devices/${deviceId}/rotate-key`, { method: "POST" }),
   deleteDevice: (deviceId) => request(`/devices/${deviceId}`, { method: "DELETE" }),
 
   postCommand: (id, actuator, action) => request(`/incubators/${id}/commands`, json("POST", { actuator, action })),
