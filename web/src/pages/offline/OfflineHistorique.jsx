@@ -3,12 +3,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Download, LineChart } from 'lucide-react';
 
 import MeasureChart from '../../components/charts/MeasureChart';
+import RecentAlertsCard from '../../components/RecentAlertsCard';
 import {
   Button, Card, EmptyState, Metric, PageHeader, Segmented, Spinner,
 } from '../../components/ui';
 import { formatNumber } from '../../lib/format';
 import { findGaps, inTolerance, seriesStats } from '../../lib/stats';
 import { localDb, RETENTION_DAYS } from '../../services/storage/localDb';
+import { useLocal } from '../../services/local/LocalContext';
 import ModulePicker from './ModulePicker';
 import { useSelectedModule } from './useSelectedModule';
 
@@ -18,6 +20,11 @@ export default function OfflineHistorique() {
   const { module, modules, select } = useSelectedModule();
   const [period, setPeriod] = useState('24h');
   const [rows, setRows] = useState(null);
+  const { alerts } = useLocal();
+  const recentAlerts = useMemo(() => alerts
+    .filter((alert) => alert.uid === module?.uid)
+    .sort((a, b) => b.startedAt - a.startedAt)
+    .map((alert) => ({ id: alert.id, message: alert.message, at: alert.startedAt, active: !alert.endedAt })), [alerts, module?.uid]);
 
   useEffect(() => {
     if (!module?.uid) return undefined;
@@ -79,6 +86,8 @@ export default function OfflineHistorique() {
           </Card>
         </>
       )}
+
+      <RecentAlertsCard alerts={recentAlerts} allTo="/offline/alertes" />
     </div>
   );
 }

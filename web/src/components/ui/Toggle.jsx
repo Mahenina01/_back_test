@@ -16,7 +16,8 @@ export default function Toggle({ checked, onChange, disabled, label, pending = f
       onClick={() => onChange?.(!checked)}
       className={cx(
         'relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-        checked ? 'bg-ok' : 'bg-line-strong',
+        // Allumé : jaune de la charte ; éteint : gris.
+        checked ? 'bg-brand ring-1 ring-inset ring-brand-strong/50' : 'bg-line-strong',
         pending && 'animate-pulse',
         className,
       )}

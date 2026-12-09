@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Download, LineChart, Table2 } from 'lucide-react';
 
 import MeasureChart from '../../components/charts/MeasureChart';
+import RecentAlertsCard from '../../components/RecentAlertsCard';
 import {
   Alert, Button, Card, DataList, EmptyState, Field, PageHeader, Popover, Segmented, Spinner,
 } from '../../components/ui';
@@ -60,6 +61,17 @@ export default function Historique() {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   const [visible, setVisible] = useState(PAGE);
+  const [alarms, setAlarms] = useState(null);
+
+  useEffect(() => {
+    if (!selectedIncubatorId) return undefined;
+    let alive = true;
+    setAlarms(null);
+    apiClient.getIncubatorAlarms(selectedIncubatorId)
+      .then((data) => { if (alive) setAlarms(data); })
+      .catch(() => { if (alive) setAlarms([]); });
+    return () => { alive = false; };
+  }, [selectedIncubatorId]);
 
   const query = period === 'custom' ? (range.from && range.to && range.from <= range.to ? `${range.from}_${range.to}` : null) : period;
 
@@ -156,6 +168,13 @@ export default function Historique() {
           <Card title="Activité du chauffage" description="Puissance demandée à la résistance (0–100 %)">
             <MeasureChart points={points} series={['heating']} height={160} emptyText="Aucune donnée de chauffage sur cette période." />
           </Card>
+
+          <RecentAlertsCard
+            allTo="/alertes"
+            alerts={alarms && [...alarms]
+              .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+              .map((alarm) => ({ id: alarm.id, message: alarm.message, at: alarm.timestamp, active: alarm.active }))}
+          />
 
           <Card title="Données brutes" icon={Table2} padding="none" description={rows.some((row) => row.time_estimated) ? '* heure estimée : mesure prise avant la synchronisation de l’horloge du module' : undefined}>
             <DataList
