@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
-  AlertTriangle, CalendarDays, Clock, Droplets, Flame, LineChart, RotateCw, Thermometer,
+  CalendarDays, Clock, Droplets, Flame, LineChart, RotateCw, Thermometer,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -234,22 +234,6 @@ export default function Supervision() {
           <MeasureChart points={points} targets={{ temperature: reading?.target_temperature, humidity: reading?.target_humidity }} />
         )}
       </Card>
-
-      {alarms.length > 0 && (
-        <Card title="Alertes récentes" icon={AlertTriangle} padding="none" actions={<Link to="/alertes" className="text-body font-medium text-ink-soft hover:text-ink">Toutes</Link>}>
-          <ul className="divide-y divide-line">
-            {alarms.slice(0, 4).map((alarm) => (
-              <li key={alarm.id} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
-                <div className="min-w-0">
-                  <p className="truncate text-body text-ink">{alarm.message}</p>
-                  <p className="text-caption text-ink-soft">{formatRelative(alarm.timestamp)}</p>
-                </div>
-                <Badge tone={alarm.active ? 'crit' : 'idle'} dot>{alarm.active ? 'Active' : 'Résolue'}</Badge>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
 
       <ConfirmDialog
         open={confirmTurn}
