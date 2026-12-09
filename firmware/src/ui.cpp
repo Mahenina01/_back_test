@@ -434,8 +434,27 @@ static bool loadCal() {
   return ok;
 }
 
+// Calibration absente (carte neuve ou memoire entierement effacee) : la
+// calibration par defaut ne correspond pas a l'ecran, chaque appui tomberait
+// ailleurs. Le premier appui, ou qu'il soit, lance donc la calibration.
+static bool calMissing = false;
+
+// La calibration bloque la boucle principale (regulation comprise) jusqu'au
+// dernier coin touche : chauffage, humidificateur, pompe et moteur coupes
+// pendant ce temps. La regulation les reprend des la fin.
+static void outputsSafe() {
+  digitalWrite(PIN_HEATER, OUT_OFF);
+  digitalWrite(PIN_HUMIDIFIER, OUT_OFF);
+#if FEATURE_PUMP
+  digitalWrite(PIN_PUMP, OUT_OFF);
+#endif
+  digitalWrite(PIN_MOTOR_IN1, OUT_OFF);
+  digitalWrite(PIN_MOTOR_IN2, OUT_OFF);
+}
+
 static void runCal() {
   Core::wdtPause();
+  outputsSafe();
   resetScreen(C_BG);
   put("Touchez les coins", 160, 120, F_MED, C_INK, C_BG, MC_DATUM);
   useFont(F_SMALL);
@@ -445,6 +464,7 @@ static void runCal() {
   p.putBytes(calKey(), cal, sizeof(cal));
   p.end();
   tft.setTouch(cal);
+  calMissing = false;
   Core::wdtResume();
 }
 
@@ -1139,7 +1159,9 @@ void begin() {
   if (loadCal()) {
     tft.setTouch(cal);
   } else {
-    Serial.println("Calibration tactile absente. Envoyez 'c' au moniteur serie pour la lancer.");
+    calMissing = true;
+    Serial.println("Calibration tactile absente : touchez l'ecran n'importe ou pour la lancer "
+                   "(ou envoyez 'c' au moniteur serie).");
   }
   lastActivity = millis();
   go(S_DASH);
@@ -1158,6 +1180,14 @@ void update() {
     if (!t && now - lastDbg > 300) {
       uint16_t z = tft.getTouchRawZ();
       if (z > 100) { lastDbg = now; Serial.printf("Tactile Z=%u (seuil %u)\n", z, (unsigned)TOUCH_Z_MIN); }
+    }
+    if (t && !wasT && calMissing) {
+      // Ecran jamais calibre : cet appui lance la calibration, il n'actionne rien.
+      lastActivity = now;
+      runCal();
+      go(S_DASH);
+      wasT = false;
+      return;
     }
     if (t && !wasT) {
       lastActivity = now;
