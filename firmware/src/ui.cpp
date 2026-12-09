@@ -508,8 +508,11 @@ static void drawWifi() {
   tft.setTextDatum(TL_DATUM);
   tft.setTextPadding(0);
   tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  tft.drawString("Acces local: " AP_SSID, 8, 65, 1);
-  tft.drawString("Mot de passe AP: " AP_PASS, 8, 81, 1);
+  char b[56];  // nom et mot de passe choisis dans l'application (sinon ceux du firmware)
+  snprintf(b, sizeof b, "Acces local: %.36s", Net::apName().c_str());
+  tft.drawString(b, 8, 65, 1);
+  snprintf(b, sizeof b, "Mot de passe AP: %.32s", Net::apKey().c_str());
+  tft.drawString(b, 8, 81, 1);
   tft.drawString("WebSocket: 81  OTA: couveuse.local", 8, 97, 1);
   drawBtn(B_WIFI_CONFIG);
   drawBtn(B_BACK);

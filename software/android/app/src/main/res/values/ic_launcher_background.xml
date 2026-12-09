@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#FFFFFF</color>
+    <!-- Fond de l'icône : jaune clair de l'application (brand-soft) -->
+    <color name="ic_launcher_background">#FDF4D7</color>
+    <!-- Écran de lancement : fond de l'application (canvas) -->
+    <color name="splash_background">#FAF8F4</color>
 </resources>

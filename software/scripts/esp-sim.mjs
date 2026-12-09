@@ -70,6 +70,7 @@ function serveable(node, index, { wifi = '', key = 'firmware', cloudKey = 'absen
   node.wifi = { ssid: wifi, connected: false };
   node.mesh = { key };
   node.apOn = true;
+  node.ap = { always: false, heldClosed: false, ssid: '', password: '' };  // comme NVS "apcfg"
   node.cloudKey = cloudKey;
   node.restartPending = false;
   node.commands = new Map();
@@ -271,7 +272,11 @@ function info(master) {
     fw: '0.6.0-sim', ws_port: master.wsPort, sdk: 'simulateur', chip: 'ESP32 (simulé)', uptime_s: Math.round((Date.now() - bootAt) / 1000),
     reset_reason: 'mise sous tension', heap_free: 182000, heap_min: 151000, sketch_size: 1655703, sketch_free: 1966080,
     wifi: { configured: master.role !== 'slave' && Boolean(master.wifi.ssid), ssid: master.wifi.ssid, connected: master.wifi.connected, ip: master.wifi.connected ? HOST : '', rssi: master.wifi.connected ? -61 : 0 },
-    ap: { on: master.apOn, rescue: !master.wifi.connected, ssid: `Couveuse-ESP32-${master.hw.slice(-4)}`, ip: '192.168.4.1', clients: 1 },
+    ap: {
+      on: master.apOn, rescue: master.apOn && !master.ap.always && !master.wifi.connected, always: master.ap.always,
+      held_closed: master.ap.heldClosed, custom: Boolean(master.ap.ssid || master.ap.password),
+      ssid: master.ap.ssid || `Couveuse-ESP32-${master.hw.slice(-4)}`, ip: master.apOn ? '192.168.4.1' : '', clients: master.apOn ? 1 : 0,
+    },
     mesh: { radio: master.role !== 'unconfigured' && master.mesh.key !== 'absente', channel: 6, key: master.mesh.key, fingerprint: master.mesh.key === 'absente' ? '' : (master.mesh.fingerprint || 'A1B2C3D4') },
     cloud: { key: master.cloudKey, online: master.cloud },
     maintenance: { default_password: false, http_ota: true, arduino_ota: false },
@@ -370,7 +375,7 @@ function handler(master) {
     }
     const appRoutes = {
       'POST /api/modules': true, 'POST /api/identity': true, 'POST /api/role': true, 'POST /api/cloud': true, 'POST /api/mesh': true, 'POST /api/reboot': true,
-      'POST /api/wifi': true,
+      'POST /api/wifi': true, 'POST /api/ap': true,
     };
     if (appRoutes[route]) {
       if (!authorizedApp(req, res)) return undefined;
@@ -436,8 +441,26 @@ function handler(master) {
         setTimeout(() => reboot(master), 800);
         return send(res, req, 200, { ok: true });
       }
+      if (route === 'POST /api/ap') {  // comme net.cpp handleApSave
+        const printable = (v) => /^[\x20-\x7e]*$/.test(v);
+        const ssid = (body.get('ssid') || '').trim();
+        const password = body.get('password') || '';
+        if (ssid && (ssid.length > 32 || !printable(ssid))) return send(res, req, 400, { error: "nom du point d'acces : 1 a 32 caracteres (lettres, chiffres, ponctuation)" });
+        if (password && (password.length < 8 || password.length > 63 || !printable(password))) return send(res, req, 400, { error: "mot de passe du point d'acces : 8 a 63 caracteres" });
+        const changed = body.get('reset') === '1' || Boolean(ssid) || Boolean(password);
+        if (body.get('reset') === '1') Object.assign(master.ap, { ssid: '', password: '' });
+        if (ssid) master.ap.ssid = ssid;
+        if (password) master.ap.password = password;
+        if (body.has('on')) {
+          const on = body.get('on') === '1';
+          master.apOn = on;
+          master.ap.always = on;
+          master.ap.heldClosed = !on;
+        }
+        return send(res, req, 200, changed ? { ok: true, reconnect: true } : { ok: true });
+      }
     }
-    const maintenance = { 'POST /api/ap': true, 'POST /api/ota': true };
+    const maintenance = { 'POST /api/ota': true };
     if (maintenance[route]) {
       if (!authorized(req, res)) return undefined;
       const raw = await readBody(req);
@@ -447,8 +470,6 @@ function handler(master) {
         if (raw[start] !== 0xe9) return send(res, req, 400, { error: 'mise a jour refusee : Wrong Magic Byte' });
         return send(res, req, 200, { ok: true, restarting: true });
       }
-      const body = new URLSearchParams(raw.toString());
-      if (route === 'POST /api/ap') master.apOn = body.get('on') === '1';
       return send(res, req, 200, { ok: true });
     }
     return send(res, req, 404, { error: 'introuvable' });

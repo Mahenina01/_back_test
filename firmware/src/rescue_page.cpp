@@ -313,7 +313,7 @@ var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stri
 a.download='journal_'+(S?S.hw:'module')+'.json';a.click();msg('journalMsg',all.length+' mesures exportées.','ok')}).catch(function(){msg('journalMsg','Lecture impossible','crit')})})()};
 // Maintenance
 $('apOn').onclick=function(){api('/api/ap',{on:'1'}).then(function(){msg('apMsg','Le point d’accès restera ouvert.','ok');setTimeout(info,1000)}).catch(function(e){msg('apMsg',e.message,'crit')})};
-$('apOff').onclick=function(){if(!confirm('Fermer le point d’accès ? Si vous y êtes connecté, vous serez déconnecté. Il se rouvrira automatiquement si le Wi-Fi est perdu.'))return;
+$('apOff').onclick=function(){if(!confirm('Fermer le point d’accès ? Si vous y êtes connecté, vous serez déconnecté. Il restera fermé jusqu’au prochain redémarrage (ou réouverture depuis l’écran).'))return;
 api('/api/ap',{on:'0'}).then(function(){msg('apMsg','Point d’accès fermé.','ok')}).catch(function(e){msg('apMsg',e.message,'crit')})};
 $('reboot').onclick=function(){if(!confirm('Redémarrer la couveuse maintenant ?'))return;api('/api/reboot',{go:'1'}).then(function(){msg('rebootMsg','Redémarrage… reconnexion automatique.','ok');setTimeout(function(){location.reload()},12000)}).catch(function(e){msg('rebootMsg',e.message,'crit')})};
 </script>

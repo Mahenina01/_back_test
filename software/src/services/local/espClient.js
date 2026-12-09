@@ -88,6 +88,9 @@ export function createEspClient(hostInput) {
       method: 'POST', body: { ssid, password: wifiPassword }, password,
     }),
     scanWifi: () => request(host, '/api/wifi/scan', { timeout: 8000 }),
+    // Point d'accès : { on: '1'|'0' } ouvre / ferme, { ssid, password } renomme,
+    // { reset: '1' } revient au nom et au mot de passe du firmware.
+    setAp: (fields, password) => request(host, '/api/ap', { method: 'POST', body: fields, password }),
     setCloudKey: (key, password) => request(host, '/api/cloud', { method: 'POST', body: { key }, password }),
     setMeshKey: (key, password) => request(host, '/api/mesh', { method: 'POST', body: { key }, password }),
     reboot: (password) => request(host, '/api/reboot', { method: 'POST', body: {}, password }),

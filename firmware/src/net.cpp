@@ -9,6 +9,7 @@
 // (http://192.168.4.1) et, pour le MASTER, le reseau Wi-Fi local.
 // La synchronisation avec le serveur Cloud est dans gateway_link.cpp (MASTER).
 #include <ArduinoOTA.h>
+#include <Preferences.h>
 #include <Update.h>
 #include <WebServer.h>
 #include <WebSocketsServer.h>
@@ -49,6 +50,15 @@ static WebSocketsServer ws(81);
 static bool serverStarted = false;
 static bool arduinoOtaStarted = false;
 static bool rescueAp = false;        // point d'acces ouvert automatiquement (non memorise)
+// Fermeture demandee (ecran, portail, application) : le point d'acces de secours
+// ne le rouvre plus avant une reouverture manuelle ou le prochain demarrage.
+static bool apHeldClosed = false;
+static uint32_t apRestartAt = 0;     // nouveau nom / mot de passe : relance differee
+// Nom et mot de passe du point d'acces choisis dans l'application (NVS "apcfg").
+// Vides : nom Couveuse-ESP32-XXXX et mot de passe du firmware.
+static char apCustomSsid[33] = "";
+static char apCustomPass[64] = "";
+static constexpr const char* AP_NS = "apcfg";
 static uint32_t wifiDownSince = 0;   // MASTER : debut de la perte du Wi-Fi
 static uint32_t wifiUpSince = 0;
 static uint32_t lastPush = 0;
@@ -100,24 +110,10 @@ static void sendJson(int code, const char* json) {
   server.send(code, "application/json", json);
 }
 
-// Actions de maintenance : en-tete Authorization explicite (pas de dialogue
-// navigateur, donc pas d'identifiants rejoues par une autre page) et meme origine.
-static bool authorized() {
-  const String origin = server.header("Origin");
-  if (origin.length() && !sameOrigin(origin)) {
-    sendJson(403, "{\"error\":\"origine refusee\"}");
-    return false;
-  }
-  if (!server.authenticate("admin", maintenancePassword())) {
-    sendJson(401, "{\"error\":\"mot de passe de maintenance requis\"}");
-    return false;
-  }
-  return true;
-}
-
-// Organisation locale depuis la plateforme OFFLINE (APK / Desktop) : memes
-// exigences (mot de passe de maintenance en en-tete explicite), mais l'origine
-// peut aussi etre celle de l'application.
+// Actions de maintenance (portail et plateforme OFFLINE APK / Desktop) :
+// mot de passe de maintenance en en-tete Authorization explicite (pas de
+// dialogue navigateur, donc pas d'identifiants rejoues par une autre page) ;
+// origine : le portail lui-meme ou l'application.
 static bool authorizedApp() {
   cors();
   const String origin = server.header("Origin");
@@ -170,9 +166,43 @@ static const char* resetReason() {
   }
 }
 
-static void apSsid(char* out, size_t size) {
+static void apSsid(char* out, size_t size, bool custom = true) {
+  if (custom && apCustomSsid[0]) {
+    strlcpy(out, apCustomSsid, size);
+    return;
+  }
   const core::MacAddr& mac = MeshLink::self();
   snprintf(out, size, "%s-%02X%02X", AP_SSID, mac.b[4], mac.b[5]);  // unique par module
+}
+
+static const char* apPassword() {
+  if (apCustomPass[0]) return apCustomPass;
+  return strlen(LOCAL_AP_PASSWORD) >= 8 ? LOCAL_AP_PASSWORD : AP_PASS;
+}
+
+static void loadApConfig() {
+  Preferences p;
+  if (!p.begin(AP_NS, true)) return;  // namespace absent : valeurs par defaut
+  p.getString("ssid", apCustomSsid, sizeof(apCustomSsid));
+  p.getString("pass", apCustomPass, sizeof(apCustomPass));
+  p.end();
+}
+
+// Nom : 1 a 32 caracteres imprimables. Mot de passe WPA2 : 8 a 63 caracteres.
+static const char* validApText(const String& value, size_t minLen, size_t maxLen) {
+  if (value.length() < minLen || value.length() > maxLen) return "longueur";
+  for (size_t i = 0; i < value.length(); i++)
+    if ((uint8_t)value[i] < 32 || (uint8_t)value[i] > 126) return "caractere";
+  return nullptr;
+}
+
+static void json(char* out, size_t size, const char* text) {  // echappe " et \ pour /api/info
+  size_t n = 0;
+  for (const char* c = text; *c && n + 2 < size; c++) {
+    if (*c == '"' || *c == '\\') out[n++] = '\\';
+    out[n++] = *c;
+  }
+  out[n] = 0;
 }
 
 // ------------------------------------------------------------ API locale
@@ -187,8 +217,9 @@ static void handleState() {
 
 static void handleInfo() {
   cors();
-  char ssid[32];
-  apSsid(ssid, sizeof(ssid));
+  char rawSsid[33], ssid[67];
+  apSsid(rawSsid, sizeof(rawSsid));
+  json(ssid, sizeof(ssid), rawSsid);
   MeshLink::MeshConfigInfo mesh;
   MeshLink::meshConfig(mesh);
   const bool master = Identity::isMaster();
@@ -202,7 +233,8 @@ static void handleInfo() {
            "\"fw\":\"%s\",\"ws_port\":81,\"sdk\":\"%s\",\"chip\":\"%s rev %u\",\"uptime_s\":%lu,"
            "\"reset_reason\":\"%s\",\"heap_free\":%lu,\"heap_min\":%lu,\"sketch_size\":%lu,\"sketch_free\":%lu,"
            "\"wifi\":{\"configured\":%s,\"ssid\":\"%s\",\"connected\":%s,\"ip\":\"%s\",\"rssi\":%d},"
-           "\"ap\":{\"on\":%s,\"rescue\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"clients\":%d},"
+           "\"ap\":{\"on\":%s,\"rescue\":%s,\"always\":%s,\"held_closed\":%s,\"custom\":%s,"
+           "\"ssid\":\"%s\",\"ip\":\"%s\",\"clients\":%d},"
            "\"mesh\":{\"radio\":%s,\"channel\":%u,\"key\":\"%s\",\"fingerprint\":\"%s\"},"
            "\"cloud\":{\"key\":\"%s\",\"online\":%s},"
            "\"maintenance\":{\"default_password\":%s,\"http_ota\":%s,\"arduino_ota\":%s}}",
@@ -212,7 +244,9 @@ static void handleInfo() {
            (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(), (unsigned long)ESP.getSketchSize(),
            (unsigned long)ESP.getFreeSketchSpace(), (wifiCapable && WifiConfig::configured()) ? "true" : "false",
            staSsid.c_str(), staUp ? "true" : "false", staUp ? WiFi.localIP().toString().c_str() : "",
-           staUp ? WiFi.RSSI() : 0, apOn ? "true" : "false", rescueAp ? "true" : "false", ssid,
+           staUp ? WiFi.RSSI() : 0, apOn ? "true" : "false", rescueAp ? "true" : "false",
+           S.apEnabled ? "true" : "false", apHeldClosed ? "true" : "false",
+           (apCustomSsid[0] || apCustomPass[0]) ? "true" : "false", ssid,
            apOn ? WiFi.softAPIP().toString().c_str() : "", apOn ? WiFi.softAPgetStationNum() : 0,
            MeshLink::radioEnabled() ? "true" : "false", MeshLink::channel(), mesh.keySource, mesh.fingerprint,
            Identity::cloudKeySource(), (master && MeshLink::cloudOnline()) ? "true" : "false",
@@ -437,11 +471,55 @@ static void handleMeshSave() {
   sendJson(200, "{\"ok\":true,\"restart_required\":true}");
 }
 
+// Point d'acces : ouverture/fermeture (on=1/0), nom (ssid), mot de passe
+// (password) ou retour aux valeurs du firmware (reset=1). Portail et application.
 static void handleApSave() {
-  if (!authorized()) return;
-  const bool on = server.arg("on") == "1";
-  sendJson(200, "{\"ok\":true}");
-  setAp(on);  // desactive : le portail reste joignable sur le Wi-Fi local du MASTER
+  if (!authorizedApp()) return;
+  const bool reset = server.arg("reset") == "1";
+  const bool hasSsid = server.hasArg("ssid") && server.arg("ssid").length();
+  const bool hasPass = server.hasArg("password") && server.arg("password").length();
+  String ssid = server.arg("ssid");
+  ssid.trim();
+  if (hasSsid && validApText(ssid, 1, 32)) {
+    sendJson(400, "{\"error\":\"nom du point d'acces : 1 a 32 caracteres (lettres, chiffres, ponctuation)\"}");
+    return;
+  }
+  if (hasPass && validApText(server.arg("password"), 8, 63)) {
+    sendJson(400, "{\"error\":\"mot de passe du point d'acces : 8 a 63 caracteres\"}");
+    return;
+  }
+  const bool changed = reset || hasSsid || hasPass;
+  if (changed) {
+    if (reset) {
+      apCustomSsid[0] = 0;
+      apCustomPass[0] = 0;
+    }
+    if (hasSsid) strlcpy(apCustomSsid, ssid.c_str(), sizeof(apCustomSsid));
+    if (hasPass) strlcpy(apCustomPass, server.arg("password").c_str(), sizeof(apCustomPass));
+    Preferences p;
+    if (p.begin(AP_NS, false)) {
+      p.putString("ssid", apCustomSsid);
+      p.putString("pass", apCustomPass);
+      p.end();
+    }
+  }
+  sendJson(200, changed ? "{\"ok\":true,\"reconnect\":true}" : "{\"ok\":true}");
+  // La reponse part avant toute coupure du point d'acces (client peut-etre dessus).
+  if (server.hasArg("on")) {
+    const bool on = server.arg("on") == "1";
+    if (!on) {
+      setAp(false);
+      return;
+    }
+    if (!apOn) {
+      setAp(true);
+      return;
+    }
+    S.apEnabled = true;
+    settingsSave();
+    apHeldClosed = false;
+  }
+  if (changed && apOn) apRestartAt = millis() + 800;
 }
 
 // Redemarrage : portail ou plateforme OFFLINE (applique un identifiant, une cle
@@ -507,8 +585,8 @@ static void handleOtaDone() {
 // ------------------------------------------------------------ Demarrage
 static void startArduinoOta() {
   if (arduinoOtaStarted || !OTA_PASSWORD[0]) return;
-  char ssid[32];
-  apSsid(ssid, sizeof(ssid));
+  char ssid[33];
+  apSsid(ssid, sizeof(ssid), false);  // nom d'hote : jamais le nom libre (espaces...)
   ArduinoOTA.setHostname(ssid);
   ArduinoOTA.setPassword(OTA_PASSWORD);
   // Le televersement bloque loop() (~30 s) : chauffage, humidificateur et
@@ -556,9 +634,9 @@ static void startServer() {
 
 static void startAp(bool rescue) {
   WiFi.mode(WIFI_AP_STA);
-  char ssid[32];
+  char ssid[33];
   apSsid(ssid, sizeof(ssid));
-  const char* password = strlen(LOCAL_AP_PASSWORD) >= 8 ? LOCAL_AP_PASSWORD : AP_PASS;
+  const char* password = apPassword();
   // Meme canal que la liaison ESP-NOW (une seule radio).
   WiFi.softAP(ssid, password, MeshLink::channel());
   apOn = true;
@@ -576,20 +654,35 @@ static void stopAp() {
 }
 
 void begin() {
+  loadApConfig();
   startServer();
   if (S.apEnabled) startAp(false);
 }
 
+// Choix explicite (ecran, portail, application) : toujours respecte. Fermer
+// suspend aussi le point d'acces de secours jusqu'au prochain demarrage.
 void setAp(bool on) {
   S.apEnabled = on;
   settingsSave();
+  apHeldClosed = !on;
   if (on == apOn) {
     rescueAp = false;
     return;
   }
   if (on) startAp(false);
   else stopAp();
+  Serial.printf("Point d'acces %s a la demande.\n", on ? "ouvert" : "ferme");
 }
+
+bool apClosedByUser() { return apHeldClosed; }
+
+String apName() {
+  char ssid[33];
+  apSsid(ssid, sizeof(ssid));
+  return String(ssid);
+}
+
+String apKey() { return String(apPassword()); }
 
 String ip() { return apOn ? WiFi.softAPIP().toString() : String("-"); }
 int clients() { return apOn ? WiFi.softAPgetStationNum() : 0; }
@@ -597,6 +690,7 @@ int clients() { return apOn ? WiFi.softAPgetStationNum() : 0; }
 // MASTER sans Wi-Fi pendant 2 min (ou jamais configure) : le point d'acces de
 // secours s'ouvre pour qu'on puisse le reconfigurer depuis le portail.
 static void rescueApWatch(uint32_t now) {
+  if (apHeldClosed) return;  // ferme a la demande : pas de reouverture automatique
   if (!Identity::configured()) {
     // Couveuse neuve : point d'acces ouvert pour l'assistant d'installation.
     if (!apOn) startAp(true);
@@ -634,6 +728,14 @@ void update() {
   if (restartAt && (int32_t)(now - restartAt) >= 0) {
     outputsOff();
     ESP.restart();
+  }
+  if (apRestartAt && (int32_t)(now - apRestartAt) >= 0) {
+    apRestartAt = 0;
+    if (apOn) {  // nouveau nom / mot de passe : les clients doivent se reconnecter
+      const bool rescue = rescueAp;
+      WiFi.softAPdisconnect(false);
+      startAp(rescue);
+    }
   }
   rescueApWatch(now);
   server.handleClient();
