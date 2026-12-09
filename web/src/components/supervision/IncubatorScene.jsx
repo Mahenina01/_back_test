@@ -6,17 +6,20 @@ const TRAY_ANGLE = 9;   // inclinaison du plateau (degrés)
 const EGG_ANGLE = 22;   // inclinaison des œufs sur le plateau
 const opposite = (side) => (side === 'left' ? 'right' : side === 'right' ? 'left' : null);
 
-// Côté du plateau d'après les butées de fin de course transmises par la couveuse.
+// Position du plateau d'après les butées de fin de course transmises par la
+// couveuse : 'left' (incliné à gauche), 'right' (incliné à droite), 'level'
+// (aucune butée appuyée : à plat, position stable normale), null sans mesure.
 export function traySideOf(reading) {
-  if (reading?.motor_endstop_left) return 'left';
-  if (reading?.motor_endstop_right) return 'right';
-  return null;
+  if (!reading) return null;
+  if (reading.motor_endstop_left) return 'left';
+  if (reading.motor_endstop_right) return 'right';
+  return 'level';
 }
 
 // Illustration de la chambre d'incubation. Elle suit l'état réel transmis par la
-// couveuse : plateau incliné du côté de la butée atteinte, bascule animée vers
-// l'autre côté pendant que le moteur tourne, valeurs « — » sans mesure.
-//   traySide  : 'left' | 'right' | null (butées)
+// couveuse : trois positions (gauche, droite, à plat), bascule animée pendant que
+// le moteur tourne, valeurs « — » sans mesure.
+//   traySide  : 'left' | 'right' | 'level' | null (voir traySideOf)
 //   turning   : moteur en marche
 //   requested : retournement demandé, pas encore commencé
 export default function IncubatorScene({
@@ -29,26 +32,31 @@ export default function IncubatorScene({
   pwmChauffage,
   compact = false,
 }) {
-  // Dernier côté connu : pendant la bascule, aucune butée n'est appuyée.
-  const [knownSide, setKnownSide] = useState(traySide);
+  // Dernière inclinaison connue (gauche/droite) : la bascule part de ce côté vers
+  // l'autre ; pendant le mouvement, aucune butée n'est appuyée.
+  const [lastTilt, setLastTilt] = useState(traySide === 'left' || traySide === 'right' ? traySide : null);
   const [justTurned, setJustTurned] = useState(false);
-  const previous = useRef(traySide);
+  const lastTiltRef = useRef(lastTilt);
+  const sawTurning = useRef(false);
   useEffect(() => {
-    if (!traySide) return undefined;
-    const changed = previous.current && previous.current !== traySide;
-    previous.current = traySide;
-    setKnownSide(traySide);
-    if (!changed) return undefined;
-    // Le plateau a changé de côté (même si le mouvement a eu lieu entre deux mesures).
+    if (turning) { sawTurning.current = true; return undefined; }
+    if (traySide !== 'left' && traySide !== 'right') return undefined;
+    // Arrivée sur une butée après un mouvement (vu ou survenu entre deux mesures).
+    const arrived = sawTurning.current || (lastTiltRef.current && lastTiltRef.current !== traySide);
+    sawTurning.current = false;
+    lastTiltRef.current = traySide;
+    setLastTilt(traySide);
+    if (!arrived) return undefined;
     setJustTurned(true);
     const timer = setTimeout(() => setJustTurned(false), 6000);
     return () => clearTimeout(timer);
-  }, [traySide]);
+  }, [traySide, turning]);
 
-  // Pendant la bascule : vers le côté opposé au dernier côté connu.
-  const shownSide = turning ? (opposite(knownSide) ?? null) : (traySide ?? knownSide);
-  const rocking = turning && !knownSide;  // côté de départ inconnu : balancement
-  const sign = shownSide === 'right' ? 1 : shownSide === 'left' ? -1 : 0;
+  // Position dessinée : pendant la bascule, vers le côté opposé à la dernière
+  // inclinaison ; sinon la position réelle (à plat si aucune butée).
+  const target = turning ? opposite(lastTilt) : traySide;
+  const rocking = turning && !target;  // côté de départ inconnu : balancement
+  const sign = target === 'right' ? 1 : target === 'left' ? -1 : 0;
   const trayAngle = sign * TRAY_ANGLE;
   const eggAngle = sign * EGG_ANGLE;
   const status = turning
@@ -58,8 +66,10 @@ export default function IncubatorScene({
       : justTurned
         ? { tone: 'ok', text: 'Œufs retournés' }
         : null;
-  const positionText = shownSide === 'left' ? 'Plateau incliné à gauche'
-    : shownSide === 'right' ? 'Plateau incliné à droite' : 'Position du plateau inconnue';
+  const positionText = traySide === 'left' ? 'Plateau incliné à gauche'
+    : traySide === 'right' ? 'Plateau incliné à droite'
+      : traySide === 'level' ? 'Plateau à plat (position stable)'
+        : 'Position du plateau inconnue';
 
   const eggs = [
     { x: 226, delay: 0 },

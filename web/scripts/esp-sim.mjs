@@ -8,6 +8,7 @@
 // des couveuses non associées, toutes identifiées par CLOUD_INCUBATOR_ID.
 //   node scripts/esp-sim.mjs [--port 8090] [--masters 2] [--slaves 2] [--free 3] [--duplicate 1]
 //                            [--new 1] [--host 127.0.0.1] [--password secret-maintenance] [--ferme 1]
+//                            [--plateau gauche|droite|plat]
 // MASTER n : HTTP port + 2n, WebSocket port + 2n + 1 (annoncé par /api/info.ws_port).
 // --new : couveuses neuves « à configurer » (assistant d'installation), servies
 // après les MASTER sur les ports suivants, comme sur leur point d'accès.
@@ -28,6 +29,8 @@ const PASSWORD = args.password || 'secret-maintenance';
 // maintenance exige). Par defaut : connectee au point d'acces de la couveuse,
 // sans mot de passe (comme net.cpp viaOwnAp).
 const VIA_FARM = Boolean(Number(args.ferme ?? 0));
+// --plateau : position de départ du plateau (gauche par défaut ; plat = aucune butée).
+const TRAY = ['gauche', 'droite', 'plat'].includes(args.plateau) ? args.plateau : 'gauche';
 const SIM_FIRMWARE_KEY = 'a1'.repeat(32);  // cle du firmware simule
 const MASTERS = Math.max(1, Number(args.masters ?? 2));
 const SLAVES = Number(args.slaves ?? 2);
@@ -61,7 +64,7 @@ function makeModule(name, role, base) {
       temperature: base, humidity: 55, sensor_fault: false, heating_pwm: 30, target_temperature: 37.7, target_humidity: 55,
       heater_on: true, mixing_fan_on: true, humidifier_on: false, pump_on: false, debug_led_on: false, water_level_low: false,
       water_level_empty: false, motor_running: false, motor_fault: false, temp_high_alarm: false, temp_low_alarm: false,
-      turn_auto: true, phase_auto: false, motor_endstop_left: true, motor_endstop_right: false, turn_interval_h: 3, phase: 1,
+      turn_auto: true, phase_auto: false, motor_endstop_left: TRAY === 'gauche', motor_endstop_right: TRAY === 'droite', turn_interval_h: 3, phase: 1,
       incubation_day: 7, next_turn_s: 3600, device_time: Math.floor(Date.now() / 1000),
     },
   };
