@@ -1,45 +1,52 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 import {
-  Check, CircleDashed, Cloud, KeyRound, Plug, RefreshCw, Router, Wifi, X,
+  Check, CircleDashed, Globe, Plug, RefreshCw, Router, ShieldCheck, Wifi, X,
 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 
 import { RoleBadge } from '../../components/online/IncubatorCard';
 import {
   Alert, Button, Card, Field, notify, PageHeader, Spinner,
 } from '../../components/ui';
-import { cx, shortId } from '../../lib/format';
+import { cx, shortId, signalLabel } from '../../lib/format';
 import { platform } from '../../platform';
-import { createEspClient, DEFAULT_HOST, INCUBATOR_ID } from '../../services/local/espClient';
+import { createEspClient, DEFAULT_HOST } from '../../services/local/espClient';
 import { useLocal } from '../../services/local/LocalContext';
-import { flow, randomKey, validInstallKey } from './wizardModel';
+import {
+  apNameError, apPassError, defaultMaster, flow, randomKey, suggestApName, validInstallKey,
+} from './wizardModel';
 
-// Assistant d'installation d'une couveuse (même parcours que l'assistant
-// « Installer un module » du projet de référence) :
-// couveuse et rôle → alimentation → connexion à son point d'accès → Wi-Fi
-// (MASTER) → application de la configuration → retour sur le réseau habituel.
-// Le rôle MASTER / SLAVE est choisi ICI, jamais au téléversement du firmware.
-// Chaque réglage est confirmé par la couveuse (API locale, mot de passe de
-// maintenance) ; l'appareil est connecté au Wi-Fi de la NOUVELLE couveuse.
+// Assistant d'installation d'une couveuse, sur le modèle du projet de référence
+// (« Installer un module ») :
+//   rôle et nom → mise sous tension → connexion à son point d'accès →
+//   (MASTER : réseau de l'installation et Wi-Fi de la ferme) → configuration →
+//   retour sur le réseau du MASTER.
+// L'utilisateur ne saisit ni clé, ni identifiant : la clé de l'installation est
+// générée pour le premier MASTER puis transmise par l'application aux SLAVES ;
+// le SLAVE demande son MASTER, qui l'associe automatiquement (son identifiant
+// et son adresse MAC suffisent).
+// Aucun mot de passe de maintenance : l'application parle à chaque couveuse par
+// son propre point d'accès, ce que le firmware accepte sans mot de passe.
+// SLAVE : sur le Wi-Fi du MASTER → sur celui de la nouvelle couveuse → retour
+// sur le Wi-Fi du MASTER, qui l'associe.
 
 const STATE_KEY = 'couveuse.ajout';  // reprise si la page se recharge pendant l'installation
 const AP_PASSWORD_HINT = 'couveuse123';
 const TITLES = {
-  identity: 'Couveuse', power: 'Alimentation', connect: 'Connexion', wifi: 'Wi-Fi', apply: 'Configuration', back: 'Retour', done: 'Terminé',
+  identity: 'Couveuse', power: 'Alimentation', connect: 'Connexion', network: 'Réseau', apply: 'Configuration', back: 'Retour', done: 'Terminé',
 };
 
 const EMPTY = {
   step: 'identity',
   name: '',
   role: 'master',
-  masterChoice: 'known',
-  masterId: '',
-  meshKey: '',
-  cloudId: '',
-  cloudKey: '',
+  masterId: '',      // SLAVE : MASTER de rattachement
   host: DEFAULT_HOST,
-  ssid: '',
+  apName: '',        // MASTER : nouveau nom du point d'accès (vide : inchangé)
+  apPassSet: false,  // un nouveau mot de passe du point d'accès a été saisi
+  ssid: '',          // MASTER : Wi-Fi de la ferme (vide : hors ligne)
+  wifiPassSet: false,
   device: null,      // couveuse jointe : { id, name, ap, role }
   finalId: '',
   results: {},
@@ -100,15 +107,15 @@ export default function AddCouveuse() {
   const navigate = useNavigate();
   const local = useLocal();
   const [data, setData] = useState(loadState);
-  const [password, setPasswordField] = useState(local.password || '');
+  const [apPassword, setApPassword] = useState('');
   const [wifiPassword, setWifiPassword] = useState('');
+  const [storedKey, setStoredKey] = useState(null);                      // null : lecture en cours
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [found, setFound] = useState(null);      // /api/info de la couveuse jointe
   const [networks, setNetworks] = useState([]);
   const [scanning, setScanning] = useState(false);
-  const [association, setAssociation] = useState(null);  // SLAVE : état vu par son MASTER
-  const [storedKey, setStoredKey] = useState('');
+  const [watch, setWatch] = useState(null);      // étape « Retour » : état vu sur le réseau
   const alive = useRef(true);
 
   useEffect(() => {
@@ -116,14 +123,12 @@ export default function AddCouveuse() {
     return () => { alive.current = false; };
   }, []);
   useEffect(() => {
-    try { sessionStorage.setItem(STATE_KEY, JSON.stringify({ ...data, cloudKey: '' })); } catch { /* non mémorisé */ }
+    try { sessionStorage.setItem(STATE_KEY, JSON.stringify(data)); } catch { /* non mémorisé */ }
   }, [data]);
   useEffect(() => {
-    local.getInstallKey().then((key) => {
-      if (!alive.current || !key) return;
-      setStoredKey(key);
-      setData((current) => (current.meshKey ? current : { ...current, meshKey: key }));
-    }).catch(() => {});
+    local.getInstallKey()
+      .then((key) => { if (alive.current) setStoredKey(validInstallKey(key) ? key.trim().toLowerCase() : ''); })
+      .catch(() => { if (alive.current) setStoredKey(''); });
   }, []);  // lecture unique au chargement
 
   const update = (patch) => setData((current) => ({ ...current, ...patch }));
@@ -131,34 +136,81 @@ export default function AddCouveuse() {
   const go = (step) => { setError(''); update({ step }); window.scrollTo?.(0, 0); };
   const next = () => go(steps[steps.indexOf(data.step) + 1]);
   const prev = () => go(steps[Math.max(0, steps.indexOf(data.step) - 1)]);
-  const reset = () => {
+  const reset = (role = 'master') => {
     try { sessionStorage.removeItem(STATE_KEY); } catch { /* idem */ }
-    setFound(null); setAssociation(null); setWifiPassword(''); setError('');
-    setData({ ...EMPTY, meshKey: storedKey });
+    setFound(null); setWatch(null); setApPassword(''); setWifiPassword(''); setError('');
+    setData({ ...EMPTY, role });
   };
 
   const knownMasters = local.masters.filter((item) => item.uid);
-  const chosenMaster = data.masterChoice === 'known' ? knownMasters.find((item) => item.uid === data.masterId) : null;
-  const masterId = (data.masterChoice === 'known' ? data.masterId : data.masterId.trim()).toLowerCase();
+  const masterId = data.masterId || defaultMaster(knownMasters, local.masterUid);
+  const chosenMaster = knownMasters.find((item) => item.uid === masterId) || null;
+  const isMaster = data.role === 'master';
+  // Point d'accès de la couveuse : aucun mot de passe. Celui de la session n'est
+  // envoyé que s'il a été saisi ailleurs (accès par le Wi-Fi de la ferme).
+  const maintenance = local.password || '';
+  const refused = (err) => (err.status === 401
+    ? 'La couveuse demande un mot de passe : connectez cet appareil directement à son Wi-Fi (point d’accès), pas au Wi-Fi de la ferme.'
+    : err.message);
 
-  // ---------------------------------------------------------------- Étape 1
-  const validateIdentity = () => {
+  // ---------------------------------------------------------------- Étape 1 : rôle et nom
+  const identityNext = async () => {
     const name = data.name.trim();
-    if (name.length < 2 || new TextEncoder().encode(name).length > 24 || /["\\]/.test(name)) return 'Nom : 2 à 24 caractères, sans guillemet.';
-    if (data.role === 'slave' && !INCUBATOR_ID.test(masterId)) return 'Choisissez le MASTER auquel rattacher cette couveuse.';
-    if (!validInstallKey(data.meshKey)) {
-      return data.role === 'master'
-        ? 'Clé de l’installation : générez-la ou collez celle de vos autres couveuses (64 caractères hexadécimaux).'
-        : 'Clé de l’installation : collez celle de son MASTER (64 caractères hexadécimaux).';
+    if (name.length < 2 || new TextEncoder().encode(name).length > 24 || /["\\]/.test(name)) {
+      setError('Nom : 2 à 24 caractères, sans guillemet.');
+      return;
     }
-    if (data.cloudId.trim() && !INCUBATOR_ID.test(data.cloudId.trim())) return 'Identifiant Cloud : format UUID attendu (8-4-4-4-12).';
-    if (data.cloudKey.trim() && data.cloudKey.trim().length < 20) return 'Clé de synchronisation Cloud trop courte.';
-    return '';
+    if (isMaster) {
+      // Premier MASTER : clé de l'installation créée ici, mémorisée sur cet appareil.
+      if (!storedKey) {
+        const key = randomKey();
+        await local.setInstallKey(key).catch(() => {});
+        setStoredKey(key);
+      }
+      if (!data.apName) update({ apName: suggestApName(name) });
+      next();
+      return;
+    }
+    // SLAVE : l'appareil est sur le Wi-Fi du MASTER. L'application le reconnaît
+    // et lui demande la clé de l'installation, sans rien faire saisir.
+    setBusy(true);
+    setError('');
+    try {
+      await platform.ensureLocalNetwork();
+      let master = chosenMaster;
+      if (!master) {
+        const info = await createEspClient(DEFAULT_HOST).getInfo().catch(() => null);
+        if (info?.role !== 'master') {
+          throw new Error(knownMasters.length > 1
+            ? 'Choisissez le MASTER auquel relier cette couveuse.'
+            : 'MASTER introuvable : connectez cet appareil au Wi-Fi du MASTER, puis réessayez.');
+        }
+        master = { uid: String(info.id).toLowerCase(), host: DEFAULT_HOST, name: info.name };
+        await local.rememberMaster(master);
+      }
+      const answer = await createEspClient(master.host).getMeshKey(maintenance).catch((err) => {
+        if (storedKey) return null;  // MASTER hors de portée : clé déjà connue ici
+        throw new Error(err.status === 401 ? refused(err)
+          : `MASTER « ${master.name || 'MASTER'} » injoignable : connectez cet appareil à son Wi-Fi, puis réessayez.`);
+      });
+      if (answer) {
+        if (!validInstallKey(answer.key)) throw new Error('Le MASTER n’a pas de clé d’installation : terminez d’abord son installation.');
+        const key = answer.key.toLowerCase();
+        await local.setInstallKey(key).catch(() => {});
+        setStoredKey(key);
+      }
+      update({ masterId: master.uid });
+      next();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   // ---------------------------------------------------------------- Étape 3 : recherche de la couveuse
   const client = (() => { try { return createEspClient(data.host); } catch { return null; } })();
-  const searching = data.step === 'connect' || data.step === 'wifi';
+  const searching = data.step === 'connect' || data.step === 'network';
   useEffect(() => {
     if (!searching || !client) return undefined;
     let stopped = false;
@@ -177,25 +229,15 @@ export default function AddCouveuse() {
     return () => { stopped = true; clearTimeout(timer); };
   }, [searching, data.host]);
 
-  const sameAsMaster = found && ((data.role === 'slave' && found.id === masterId) || knownMasters.some((item) => item.uid === found.id && found.role === 'master' && item.uid !== data.device?.id));
+  const stillOnMaster = found && knownMasters.find((item) => item.uid === found.id);
 
-  const connectNext = async () => {
-    if (!found || !client) return;
-    setBusy(true);
-    setError('');
-    try {
-      await client.setIdentity({}, password);  // vérifie le mot de passe, ne modifie rien
-      local.setPassword(password);
-      update({ device: { id: found.id, name: found.name, ap: found.ap?.ssid ?? '', role: found.role } });
-      next();
-    } catch (err) {
-      setError(err.status === 401 ? 'Mot de passe de maintenance incorrect.' : err.message);
-    } finally {
-      setBusy(false);
-    }
+  const connectNext = () => {
+    if (!found) return;
+    update({ device: { id: found.id, name: found.name, ap: found.ap?.ssid ?? '', role: found.role } });
+    next();
   };
 
-  // ---------------------------------------------------------------- Étape 4 : Wi-Fi
+  // ---------------------------------------------------------------- Étape 4 (MASTER) : réseau
   const scan = async () => {
     if (!client) return;
     setScanning(true);
@@ -215,21 +257,30 @@ export default function AddCouveuse() {
       setScanning(false);
     }
   };
-  const wifiNext = () => {
-    if (data.ssid.trim() && wifiPassword && wifiPassword.length < 8) { setError('Mot de passe du Wi-Fi : 8 caractères minimum.'); return; }
-    if (data.cloudKey.trim() && !data.ssid.trim()) { setError('La synchronisation Cloud passe par le Wi-Fi de la ferme : indiquez le réseau.'); return; }
+  const networkNext = () => {
+    if (apNameError(data.apName)) { setError(`Nom du réseau : ${apNameError(data.apName)}.`); return; }
+    if (apPassError(apPassword)) { setError(`Mot de passe du réseau : ${apPassError(apPassword)}.`); return; }
+    if (data.ssid.trim() && wifiPassword && wifiPassword.length < 8) { setError('Mot de passe du Wi-Fi de la ferme : 8 caractères minimum.'); return; }
+    update({ apPassSet: Boolean(apPassword), wifiPassSet: Boolean(data.ssid.trim() && wifiPassword) });
     next();
   };
 
-  // ---------------------------------------------------------------- Étape 5 : application
+  // ---------------------------------------------------------------- Étape 5 : configuration
+  const apName = data.apName.trim();
+  const apChange = isMaster && ((apName && apName !== data.device?.ap) || data.apPassSet);
   const operations = [
-    { key: 'name', label: 'Nom' + (data.cloudId.trim() ? ' et identifiant Cloud' : '') },
-    { key: 'mesh', label: 'Clé de l’installation' },
-    ...(data.role === 'master' && data.ssid.trim() ? [{ key: 'wifi', label: `Wi-Fi « ${data.ssid.trim()} »` }] : []),
-    ...(data.role === 'master' && data.cloudKey.trim() ? [{ key: 'cloud', label: 'Clé de synchronisation Cloud' }] : []),
-    { key: 'role', label: data.role === 'master' ? 'Rôle MASTER' : `Rôle SLAVE de « ${chosenMaster?.name || shortId(masterId)} »` },
+    { key: 'name', label: `Nom « ${data.name.trim()} »` },
+    { key: 'mesh', label: 'Liaison sans fil sécurisée de l’installation' },
+    ...(apChange ? [{ key: 'ap', label: `Réseau de l’installation « ${apName || data.device?.ap} »` }] : []),
+    ...(isMaster && data.ssid.trim() ? [{ key: 'wifi', label: `Mode en ligne : Wi-Fi « ${data.ssid.trim()} »` }] : []),
+    { key: 'role', label: isMaster ? 'Rôle MASTER' : `Rôle SLAVE de « ${chosenMaster?.name || shortId(masterId)} »` },
     { key: 'reboot', label: 'Redémarrage de la couveuse' },
   ];
+  // Page rechargée : les mots de passe Wi-Fi ne sont gardés qu'en mémoire.
+  const missing = {
+    ap: isMaster && data.apPassSet && !apPassword,
+    wifi: isMaster && data.wifiPassSet && !wifiPassword,
+  };
   const apply = async () => {
     if (!client) return;
     setBusy(true);
@@ -241,57 +292,69 @@ export default function AddCouveuse() {
       try { await work(); mark(key, 'ok'); } catch (err) { mark(key, 'failed'); throw err; }
     };
     try {
-      const cloudId = data.cloudId.trim().toLowerCase();
-      const finalId = cloudId || data.device?.id;
-      await step('name', () => client.setIdentity(cloudId ? { name: data.name.trim(), id: cloudId } : { name: data.name.trim() }, password));
-      await step('mesh', () => client.setMeshKey(data.meshKey.trim().toLowerCase(), password));
-      if (data.role === 'master' && data.ssid.trim()) await step('wifi', () => client.setWifi(data.ssid.trim(), wifiPassword, password));
-      if (data.role === 'master' && data.cloudKey.trim()) await step('cloud', () => client.setCloudKey(data.cloudKey.trim(), password));
+      const key = (await local.getInstallKey().catch(() => '')) || storedKey;
+      if (!validInstallKey(key)) throw new Error('Clé de l’installation introuvable sur cet appareil : recommencez l’assistant.');
+      await step('name', () => client.setIdentity({ name: data.name.trim() }, maintenance));
+      await step('mesh', () => client.setMeshKey(key.trim().toLowerCase(), maintenance));
+      if (apChange) {
+        // Appliqué au redémarrage : le point d'accès ne coupe pas pendant l'assistant.
+        const fields = { later: '1' };
+        if (apName && apName !== data.device?.ap) fields.ssid = apName;
+        if (apPassword) fields.password = apPassword;
+        await step('ap', () => client.setAp(fields, maintenance));
+      }
+      if (isMaster && data.ssid.trim()) await step('wifi', () => client.setWifi(data.ssid.trim(), wifiPassword, maintenance));
       let restarting = false;
       await step('role', async () => {
-        const answer = await client.setRole(data.role, password, data.role === 'slave' ? masterId : undefined);
+        const answer = await client.setRole(data.role, maintenance, isMaster ? undefined : masterId);
         restarting = Boolean(answer.restarting);
       });
-      await step('reboot', async () => { if (!restarting) await client.reboot(password); });
-      const installKey = data.meshKey.trim().toLowerCase();
-      await local.setInstallKey(installKey).catch(() => {});
-      setStoredKey(installKey);  // proposée pour la couveuse suivante
-      if (data.role === 'master') await local.rememberMaster({ uid: finalId, host: data.host, name: data.name.trim() });
-      update({ finalId, cloudKey: '' });
+      await step('reboot', async () => { if (!restarting) await client.reboot(maintenance); });
+      const finalId = data.device?.id;
+      if (isMaster) await local.rememberMaster({ uid: finalId, host: data.host, name: data.name.trim() });
+      update({ finalId });
+      setApPassword('');
       setWifiPassword('');
       await wait(1200);
       if (alive.current) go('back');
     } catch (err) {
-      setError(err.status === 401 ? 'Mot de passe de maintenance incorrect.' : err.message);
+      setError(refused(err));
     } finally {
       setBusy(false);
     }
   };
 
-  // ---------------------------------------------------------------- Étape 6 : SLAVE associé par son MASTER
-  const watchMaster = data.step === 'back' && data.role === 'slave' && chosenMaster;
+  // ---------------------------------------------------------------- Étape 6 : retour sur le réseau
+  // SLAVE : son MASTER l'associe dès qu'il la reçoit. MASTER hors ligne : il
+  // revient sur son point d'accès (nouveau nom éventuel).
+  const watching = data.step === 'back' && (isMaster ? !data.ssid.trim() : Boolean(chosenMaster));
   useEffect(() => {
-    if (!watchMaster) return undefined;
+    if (!watching) return undefined;
     let stopped = false;
     let timer = null;
-    const masterClient = createEspClient(chosenMaster.host);
     const poll = async () => {
       try {
-        const organisation = await masterClient.getModules();
-        const member = organisation.members?.find((item) => item.id === data.finalId);
-        const seen = organisation.detected?.find((item) => item.id === data.finalId);
-        if (!stopped) setAssociation(member ? 'member' : seen ? 'seen' : 'reachable');
+        await platform.ensureLocalNetwork();
+        if (isMaster) {
+          const info = await createEspClient(data.host).getInfo();
+          if (!stopped) setWatch(info.id === data.finalId && info.role === 'master' ? 'ok' : 'other');
+        } else {
+          const organisation = await createEspClient(chosenMaster.host).getModules();
+          const member = organisation.members?.find((item) => item.id === data.finalId);
+          const seen = organisation.detected?.find((item) => item.id === data.finalId);
+          if (!stopped) setWatch(member ? 'ok' : seen ? 'seen' : 'reachable');
+        }
       } catch {
-        if (!stopped) setAssociation('unreachable');
+        if (!stopped) setWatch('unreachable');
       }
       if (!stopped) timer = setTimeout(poll, 3000);
     };
     poll();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [watchMaster, data.finalId]);
+  }, [watching, data.finalId]);
 
   const finish = async () => {
-    if (data.role === 'master') await local.selectMaster(data.finalId).catch(() => {});
+    if (isMaster) await local.selectMaster(data.finalId).catch(() => {});
     else if (chosenMaster) await local.selectMaster(chosenMaster.uid).catch(() => {});
     go('done');
   };
@@ -301,87 +364,52 @@ export default function AddCouveuse() {
   if (data.step === 'identity') {
     body = (
       <Card title="Ajouter une couveuse" icon={Router}
-        description="Donnez-lui un nom et choisissez son rôle. Rien n’est encore envoyé à la couveuse.">
+        description="Choisissez son rôle et donnez-lui un nom. Rien n’est encore envoyé à la couveuse.">
         <div className="space-y-5">
-          <Field label="Nom de la couveuse" required hint="Affiché sur l’écran, par les autres couveuses et le Cloud (24 caractères).">
+          <fieldset className="space-y-2">
+            <legend className="mb-1.5 text-body font-medium text-ink">Rôle de la couveuse</legend>
+            <Choice name="role" value="master" checked={isMaster} onChange={() => update({ role: 'master' })} title="Première couveuse (MASTER)">
+              Elle crée le réseau de l’installation. Les autres couveuses s’y relient sans fil ; elle peut aussi se connecter au Wi-Fi de la ferme pour être suivie en ligne.
+            </Choice>
+            <Choice name="role" value="slave" checked={!isMaster} onChange={() => update({ role: 'slave' })} title="Couveuse supplémentaire (SLAVE)">
+              Reliée sans fil au MASTER de l’installation, qui la pilote et la relaie. Aucun Wi-Fi ni clé à saisir.
+            </Choice>
+          </fieldset>
+
+          <Field label="Nom de la couveuse" required hint="Affiché sur son écran, par le MASTER et en ligne (24 caractères).">
             <input className="input-field" maxLength={24} autoComplete="off" placeholder="ex. Bâtiment A" value={data.name}
               onChange={(event) => update({ name: event.target.value })} />
           </Field>
 
-          <fieldset className="space-y-2">
-            <legend className="mb-1.5 text-body font-medium text-ink">Rôle de la couveuse</legend>
-            <Choice name="role" value="master" checked={data.role === 'master'} onChange={() => update({ role: 'master' })} title="MASTER">
-              Elle regroupe des SLAVES par radio et, si vous le souhaitez, se connecte au Wi-Fi de la ferme et au Cloud. Un MASTER peut fonctionner seul.
-            </Choice>
-            <Choice name="role" value="slave" checked={data.role === 'slave'} onChange={() => update({ role: 'slave' })} title="SLAVE d’un MASTER existant">
-              Sans Wi-Fi : reliée par radio (ESP-NOW) à son MASTER, qui la relaie. Installez d’abord le MASTER.
-            </Choice>
-          </fieldset>
-
-          {data.role === 'slave' && (
+          {!isMaster && (knownMasters.length === 0 ? (
+            <Alert tone="info" title="Connectez-vous au Wi-Fi du MASTER">
+              Dans les réglages Wi-Fi de cet appareil, rejoignez le réseau de votre MASTER, puis appuyez sur « Commencer » :
+              l’application le reconnaît toute seule. Pas encore de MASTER ? Installez d’abord la première couveuse.
+            </Alert>
+          ) : (
             <div className="space-y-3 rounded-card border border-line p-3">
-              {knownMasters.length > 0 && (
-                <Field label="MASTER de rattachement" required>
-                  <select className="input-field" value={data.masterChoice === 'known' ? data.masterId : '__other'}
-                    onChange={(event) => (event.target.value === '__other'
-                      ? update({ masterChoice: 'pasted', masterId: '' })
-                      : update({ masterChoice: 'known', masterId: event.target.value }))}>
+              {knownMasters.length > 1 ? (
+                <Field label="MASTER de l’installation" required>
+                  <select className="input-field" value={masterId} onChange={(event) => update({ masterId: event.target.value })}>
                     <option value="">— Choisir —</option>
-                    {knownMasters.map((item) => <option key={item.uid} value={item.uid}>{item.name || 'MASTER'} · ID {shortId(item.uid)}</option>)}
-                    <option value="__other">Autre MASTER (identifiant)…</option>
+                    {knownMasters.map((item) => <option key={item.uid} value={item.uid}>{item.name || 'MASTER'}</option>)}
                   </select>
                 </Field>
+              ) : (
+                <p className="flex flex-wrap items-center gap-2 text-body text-ink">
+                  <Check className="h-4 w-4 text-ok" /> Elle sera reliée au MASTER <span className="font-semibold">« {chosenMaster?.name || 'MASTER'} »</span>
+                </p>
               )}
-              {(data.masterChoice === 'pasted' || knownMasters.length === 0) && (
-                <Field label="Identifiant du MASTER" required hint="Affiché par le MASTER (Équipements → Cette couveuse, portail ou Cloud).">
-                  <input className="input-field num" spellCheck={false} autoComplete="off" placeholder="xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx"
-                    value={data.masterChoice === 'pasted' ? data.masterId : ''} onChange={(event) => update({ masterChoice: 'pasted', masterId: event.target.value })} />
-                </Field>
-              )}
+              <p className="text-caption text-ink-soft">Restez connecté au Wi-Fi de ce MASTER pour commencer : rien à saisir, l’application s’occupe du reste.</p>
             </div>
-          )}
-
-          <div className="space-y-2 border-t border-line pt-4">
-            <p className="flex items-center gap-2 text-body font-medium text-ink"><KeyRound className="h-4 w-4 text-ink-soft" /> Clé de l’installation</p>
-            <p className="text-caption text-ink-soft">
-              La même sur toutes les couveuses de l’installation : sans elle, MASTER et SLAVES ne se reconnaissent pas.
-              {storedKey ? ' Une clé est mémorisée sur cet appareil.' : ''}
-            </p>
-            <div className="flex flex-wrap items-end gap-2">
-              <Field label="Clé (64 caractères hexadécimaux)" className="min-w-[16rem] flex-1">
-                <input className="input-field num" spellCheck={false} autoComplete="off" value={data.meshKey}
-                  onChange={(event) => update({ meshKey: event.target.value.trim() })} />
-              </Field>
-              {data.role === 'master' && !storedKey && <Button onClick={() => update({ meshKey: randomKey() })}>Générer une clé</Button>}
-            </div>
-            {data.role === 'master' && !storedKey && data.meshKey && (
-              <Alert tone="warn" title="Conservez cette clé">Elle sera mémorisée sur cet appareil ; notez-la aussi pour configurer vos couveuses depuis un autre appareil.</Alert>
-            )}
-          </div>
-
-          {data.role === 'master' && (
-            <details className="rounded-card border border-line p-3" open={Boolean(data.cloudId || data.cloudKey)}>
-              <summary className="flex cursor-pointer items-center gap-2 text-body font-medium text-ink"><Cloud className="h-4 w-4 text-ink-soft" /> Synchronisation Cloud (facultatif)</summary>
-              <p className="mt-2 text-caption text-ink-soft">
-                Dans le Cloud : Équipements → Ajouter une couveuse → Préparer la synchronisation. Collez ici l’identifiant et la clé obtenus. Vous pourrez aussi le faire plus tard.
-              </p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <Field label="Identifiant Cloud de la couveuse">
-                  <input className="input-field num" spellCheck={false} autoComplete="off" placeholder="xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx"
-                    value={data.cloudId} onChange={(event) => update({ cloudId: event.target.value.trim() })} />
-                </Field>
-                <Field label="Clé de synchronisation Cloud">
-                  <input className="input-field num" type="password" spellCheck={false} autoComplete="off"
-                    value={data.cloudKey} onChange={(event) => update({ cloudKey: event.target.value.trim() })} />
-                </Field>
-              </div>
-            </details>
-          )}
+          ))}
 
           {error && <Alert tone="crit">{error}</Alert>}
         </div>
         <Actions>
-          <Button variant="primary" onClick={() => { const message = validateIdentity(); if (message) setError(message); else next(); }}>Commencer l’installation</Button>
+          <Button variant="primary" loading={busy} disabled={storedKey === null} onClick={identityNext}>
+            Commencer l’installation
+          </Button>
         </Actions>
       </Card>
     );
@@ -390,8 +418,8 @@ export default function AddCouveuse() {
       <Card title="Mise sous tension" icon={Plug}>
         <div className="space-y-3 text-body text-ink-soft">
           <p>Branchez la couveuse et mettez-la sous tension.</p>
-          <p>Sur son écran (page <span className="text-ink">Système</span>), une couveuse neuve affiche <span className="num font-semibold text-ink">A CONFIGURER</span> : son point d’accès Wi-Fi s’ouvre automatiquement.</p>
-          <p className="text-caption">Couveuse déjà installée ? L’assistant la reconfigure : elle prend le nouveau rôle et quitte son ancienne organisation. Ouvrez son point d’accès depuis l’écran tactile : menu Wi-Fi → <span className="text-ink">Point d’accès local : ON</span>.</p>
+          <p>Une couveuse neuve affiche <span className="num font-semibold text-ink">A CONFIGURER</span> (écran Système) et ouvre automatiquement son point d’accès Wi-Fi.</p>
+          <p className="text-caption">Couveuse déjà utilisée ? Ouvrez son point d’accès depuis le Dashboard de son écran (bouton <span className="text-ink">POINT D’ACCES</span>) : l’assistant la reconfigure, sans mot de passe.</p>
         </div>
         <Actions>
           <Button onClick={prev}>Retour</Button>
@@ -405,78 +433,91 @@ export default function AddCouveuse() {
         <div className="space-y-4">
           <p className="text-body text-ink-soft">La couveuse a créé son propre réseau Wi-Fi. Dans les réglages Wi-Fi de cet appareil, connectez-vous à :</p>
           <p className="rounded-control bg-surface-muted px-3 py-2 text-body text-ink">
-            <span className="font-semibold">Couveuse-ESP32-XXXX</span> — mot de passe du point d’accès (par défaut <code className="num">{AP_PASSWORD_HINT}</code>)
+            <span className="font-semibold">Couveuse-XXXX</span> — mot de passe <code className="num">{AP_PASSWORD_HINT}</code>
             <br /><span className="text-caption text-ink-soft">XXXX est propre à chaque couveuse. Revenez ensuite dans l’application.</span>
           </p>
           {platform.kind === 'web' && window.location.protocol === 'https:' && (
-            <Alert tone="warn" title="Navigateur en HTTPS">Le navigateur bloque la connexion locale à la couveuse : utilisez l’application (APK ou Desktop).</Alert>
+            <Alert tone="warn" title="Navigateur internet">Le navigateur ne peut pas joindre la couveuse : utilisez l’application sur téléphone ou ordinateur.</Alert>
           )}
           {found
-            ? sameAsMaster
-              ? <Alert tone="warn" title={`« ${found.name} » est déjà un MASTER enregistré`}>Vous êtes sans doute encore connecté à son réseau : connectez-vous au Wi-Fi de la NOUVELLE couveuse.</Alert>
+            ? stillOnMaster
+              ? <Alert tone="warn" title={`Vous êtes encore connecté à « ${stillOnMaster.name || found.name} »`}>Connectez cet appareil au Wi-Fi de la NOUVELLE couveuse.</Alert>
               : (
                 <div className="rounded-card border border-ok/40 bg-ok-soft/40 p-3">
-                  <p className="flex flex-wrap items-center gap-2 text-body font-semibold text-ink"><Check className="h-4 w-4 text-ok" /> Couveuse détectée : {found.name} <RoleBadge role={found.role} /></p>
-                  <p className="num mt-1 text-caption text-ink-soft">ID {found.id} · {found.ap?.ssid}</p>
+                  <p className="flex flex-wrap items-center gap-2 text-body font-semibold text-ink"><Check className="h-4 w-4 text-ok" /> Couveuse détectée : {found.ap?.ssid || found.name} <RoleBadge role={found.role} /></p>
                 </div>
               )
             : <Status ok={false}>Recherche de la couveuse… Une fois connecté à son réseau, elle apparaît ici automatiquement.</Status>}
-          <Field label="Mot de passe de maintenance" required hint="Sur une couveuse neuve, c’est le mot de passe de son point d’accès (sauf mot de passe défini dans le firmware).">
-            <input className="input-field" type="password" autoComplete="current-password" value={password} onChange={(event) => setPasswordField(event.target.value)} />
-          </Field>
-          <details>
-            <summary className="cursor-pointer text-caption text-ink-soft">Adresse de la couveuse (avancé)</summary>
-            <Field label="Adresse" className="mt-2 max-w-xs" hint="192.168.4.1 sur son point d’accès.">
-              <input className="input-field num" value={data.host} onChange={(event) => update({ host: event.target.value.trim() })} />
-            </Field>
-          </details>
           {error && <Alert tone="crit">{error}</Alert>}
         </div>
         <Actions>
           <Button onClick={prev}>Retour</Button>
-          <Button variant="primary" loading={busy} disabled={!found || sameAsMaster || !password} onClick={connectNext}>Suivant</Button>
+          <Button variant="primary" loading={busy} disabled={!found || Boolean(stillOnMaster)} onClick={connectNext}>Suivant</Button>
         </Actions>
       </Card>
     );
-  } else if (data.step === 'wifi') {
+  } else if (data.step === 'network') {
     body = (
-      <Card title="Wi-Fi de la ferme" icon={Wifi}
-        description="Le MASTER se connecte à votre box pour joindre le Cloud. Sans Wi-Fi, il fonctionne en local uniquement (mode OFFLINE).">
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-end gap-2">
-            <Field label="Nom du réseau (SSID)" className="min-w-[14rem] flex-1">
-              <input className="input-field" list="wifi-networks" autoComplete="off" value={data.ssid} onChange={(event) => update({ ssid: event.target.value })} />
-            </Field>
-            <datalist id="wifi-networks">{networks.map((n) => <option key={n.ssid} value={n.ssid}>{`${n.rssi} dBm${n.open ? ' · ouvert' : ''}`}</option>)}</datalist>
-            <Button icon={RefreshCw} loading={scanning} disabled={!found} onClick={scan}>Rechercher les réseaux</Button>
-          </div>
-          {networks.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {networks.slice(0, 8).map((n) => (
-                <button key={n.ssid} type="button" onClick={() => update({ ssid: n.ssid })}
-                  className={cx('rounded-full border px-3 py-1 text-caption', data.ssid === n.ssid ? 'border-brand-strong bg-brand-soft text-brand-ink' : 'border-line text-ink-soft hover:border-line-strong')}>
-                  {n.ssid} <span className="num text-ink-faint">{n.rssi} dBm</span>
-                </button>
-              ))}
+      <Card title="Réseau du MASTER" icon={ShieldCheck}>
+        <div className="space-y-5">
+          <section className="space-y-3">
+            <p className="flex items-center gap-2 text-body font-semibold text-ink"><ShieldCheck className="h-4 w-4 text-ink-soft" /> Réseau de l’installation</p>
+            <p className="text-caption text-ink-soft">
+              Le MASTER diffuse ce Wi-Fi pour piloter les couveuses sans Internet. Remplacez le mot de passe par défaut
+              (<code className="num">{AP_PASSWORD_HINT}</code>) : sinon n’importe qui à proximité peut s’y connecter.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Nom du réseau" error={apNameError(data.apName)}>
+                <input className="input-field" maxLength={32} autoComplete="off" spellCheck={false} value={data.apName}
+                  placeholder={data.device?.ap} onChange={(event) => update({ apName: event.target.value })} />
+              </Field>
+              <Field label="Nouveau mot de passe" hint="8 caractères minimum. Vide : mot de passe actuel." error={apPassError(apPassword)}>
+                <input className="input-field" type="password" maxLength={63} autoComplete="new-password" value={apPassword}
+                  onChange={(event) => setApPassword(event.target.value)} />
+              </Field>
             </div>
-          )}
-          <Field label="Mot de passe du Wi-Fi" hint="Vide pour un réseau ouvert. Il n’est pas conservé par l’application.">
-            <input className="input-field" type="password" autoComplete="new-password" value={wifiPassword} onChange={(event) => setWifiPassword(event.target.value)} />
-          </Field>
+          </section>
+
+          <section className="space-y-3 border-t border-line pt-4">
+            <p className="flex items-center gap-2 text-body font-semibold text-ink"><Globe className="h-4 w-4 text-ink-soft" /> Mode en ligne (facultatif)</p>
+            <p className="text-caption text-ink-soft">Le MASTER se connecte à la box de la ferme pour être suivi depuis Internet. Laissez vide pour un fonctionnement local uniquement.</p>
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label="Wi-Fi de la ferme" className="min-w-[14rem] flex-1">
+                <input className="input-field" list="wifi-networks" autoComplete="off" value={data.ssid} onChange={(event) => update({ ssid: event.target.value })} />
+              </Field>
+              <datalist id="wifi-networks">{networks.map((n) => <option key={n.ssid} value={n.ssid}>{`${signalLabel(n.rssi)}${n.open ? ' · sans mot de passe' : ''}`}</option>)}</datalist>
+              <Button icon={RefreshCw} loading={scanning} disabled={!found} onClick={scan}>Rechercher</Button>
+            </div>
+            {networks.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {networks.slice(0, 8).map((n) => (
+                  <button key={n.ssid} type="button" onClick={() => update({ ssid: n.ssid })}
+                    className={cx('rounded-full border px-3 py-1 text-caption', data.ssid === n.ssid ? 'border-brand-strong bg-brand-soft text-brand-ink' : 'border-line text-ink-soft hover:border-line-strong')}>
+                    {n.ssid} <span className="text-ink-faint">{signalLabel(n.rssi)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {data.ssid.trim() && (
+              <Field label="Mot de passe du Wi-Fi de la ferme" hint="Vide pour un réseau ouvert. Il n’est pas conservé par l’application.">
+                <input className="input-field" type="password" autoComplete="new-password" value={wifiPassword} onChange={(event) => setWifiPassword(event.target.value)} />
+              </Field>
+            )}
+          </section>
           {!found && <Status ok={false}>Couveuse non jointe : reconnectez-vous à son réseau Wi-Fi…</Status>}
           {error && <Alert tone="crit">{error}</Alert>}
         </div>
         <Actions>
           <Button onClick={prev}>Retour</Button>
-          {!data.cloudKey.trim() && <Button onClick={() => { update({ ssid: '' }); setWifiPassword(''); next(); }}>Sans Wi-Fi (local uniquement)</Button>}
-          <Button variant="primary" disabled={!data.ssid.trim()} onClick={wifiNext}>Suivant</Button>
+          <Button variant="primary" onClick={networkNext}>Suivant</Button>
         </Actions>
       </Card>
     );
   } else if (data.step === 'apply') {
     const started = Object.keys(data.results).length > 0;
+    const blocked = missing.ap || missing.wifi;
     body = (
-      <Card title={`Configurer « ${data.name.trim()} » en ${data.role === 'master' ? 'MASTER' : 'SLAVE'}`} icon={Router}
+      <Card title={`Configurer « ${data.name.trim()} » en ${isMaster ? 'MASTER' : 'SLAVE'}`} icon={Router}
         description="Chaque réglage est confirmé par la couveuse. Elle redémarre ensuite avec sa nouvelle configuration.">
         <ul className="space-y-2">
           {operations.map((op) => {
@@ -490,59 +531,62 @@ export default function AddCouveuse() {
             );
           })}
         </ul>
-        {!password && (
-          // Page rechargée : les mots de passe ne sont gardés qu'en mémoire.
+        {blocked && (
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <Field label="Mot de passe de maintenance" required>
-              <input className="input-field" type="password" autoComplete="current-password" value={password} onChange={(event) => setPasswordField(event.target.value)} />
-            </Field>
-            {data.role === 'master' && data.ssid.trim() && (
-              <Field label="Mot de passe du Wi-Fi" hint="Vide pour un réseau ouvert.">
+            {missing.ap && (
+              <Field label="Nouveau mot de passe du réseau" required error={apPassError(apPassword)}>
+                <input className="input-field" type="password" autoComplete="new-password" value={apPassword} onChange={(event) => setApPassword(event.target.value)} />
+              </Field>
+            )}
+            {missing.wifi && (
+              <Field label="Mot de passe du Wi-Fi de la ferme" required>
                 <input className="input-field" type="password" autoComplete="new-password" value={wifiPassword} onChange={(event) => setWifiPassword(event.target.value)} />
               </Field>
             )}
           </div>
         )}
-        {data.role === 'slave' && (
-          <p className="mt-4 text-caption text-ink-soft">Après son redémarrage, la couveuse s’annonce à son MASTER, qui l’associe automatiquement dès qu’il la reçoit.</p>
+        {!isMaster && (
+          <p className="mt-4 text-caption text-ink-soft">Après son redémarrage, la couveuse appelle son MASTER, qui la reconnaît et l’associe automatiquement.</p>
         )}
         {error && <Alert tone="crit" className="mt-4">{error}</Alert>}
         <Actions>
           <Button onClick={prev} disabled={busy}>Retour</Button>
-          <Button variant="primary" loading={busy} disabled={!password} onClick={apply}>{started && error ? 'Réessayer' : 'Configurer la couveuse'}</Button>
+          <Button variant="primary" loading={busy} disabled={blocked} onClick={apply}>
+            {started && error ? 'Réessayer' : `Configurer en ${isMaster ? 'MASTER' : 'SLAVE'}`}
+          </Button>
         </Actions>
       </Card>
     );
   } else if (data.step === 'back') {
-    const isMaster = data.role === 'master';
+    const network = apName || data.device?.ap || 'Couveuse-XXXX';
+    const waitingSlave = !isMaster && chosenMaster && watch !== 'ok';
     body = (
       <Card title="Retour sur votre réseau" icon={Wifi}>
         <div className="space-y-4 text-body text-ink-soft">
           {isMaster && data.ssid.trim() && (
-            <p>La couveuse se connecte au Wi-Fi <span className="font-semibold text-ink">« {data.ssid.trim()} »</span> : son point d’accès va disparaître. Reconnectez cet appareil à votre réseau habituel.
-              Sur le Wi-Fi de la ferme, indiquez son adresse IP (écran de la couveuse, menu Wi-Fi) dans <span className="text-ink">Connexion au MASTER</span>.</p>
+            <p>Le MASTER redémarre et se connecte au Wi-Fi <span className="font-semibold text-ink">« {data.ssid.trim()} »</span>.
+              Reconnectez cet appareil à ce Wi-Fi, puis touchez <span className="text-ink">Rechercher le MASTER</span> dans « Connexion au MASTER » : l’application le retrouve toute seule.</p>
           )}
           {isMaster && !data.ssid.trim() && (
-            <p>Ce MASTER fonctionne sans Internet : restez connecté (ou reconnectez-vous) à son Wi-Fi <span className="font-semibold text-ink">{data.device?.ap || 'Couveuse-ESP32-XXXX'}</span> pour le superviser.</p>
+            <>
+              <p>Le MASTER redémarre. Connectez cet appareil à son réseau <span className="font-semibold text-ink">« {network} »</span>
+                {data.apPassSet ? ' avec le nouveau mot de passe' : ''}.</p>
+              {watch === 'ok' ? <Status ok>MASTER joint sur son réseau.</Status> : <Status ok={false}>En attente du MASTER…</Status>}
+            </>
           )}
           {!isMaster && (
             <>
-              <p>Connectez cet appareil au réseau de son MASTER <span className="font-semibold text-ink">« {chosenMaster?.name || shortId(masterId)} »</span> (son point d’accès ou le Wi-Fi de la ferme).</p>
-              {chosenMaster ? (
-                association === 'member'
-                  ? <Status ok>Couveuse associée à son MASTER.</Status>
-                  : <Status ok={false}>{association === 'seen' ? 'Couveuse détectée par le MASTER : association en cours…'
-                    : association === 'reachable' ? 'MASTER joint : en attente de la couveuse (redémarrage, quelques secondes)…'
-                      : 'En attente du MASTER…'}</Status>
-              ) : (
-                <p className="text-caption">Le MASTER l’associera automatiquement dès qu’il la recevra.</p>
-              )}
+              <p>Reconnectez cet appareil au réseau du MASTER <span className="font-semibold text-ink">« {chosenMaster?.name || 'MASTER'} »</span>.</p>
+              {watch === 'ok' ? <Status ok>Couveuse reliée à son MASTER.</Status>
+                : <Status ok={false}>{watch === 'seen' ? 'Couveuse détectée par le MASTER : association en cours…'
+                  : watch === 'reachable' ? 'MASTER joint : la couveuse redémarre et l’appelle (quelques secondes)…'
+                    : 'En attente du MASTER…'}</Status>}
             </>
           )}
         </div>
         <Actions>
-          {!isMaster && chosenMaster && association !== 'member' && <Button onClick={finish}>Terminer sans attendre</Button>}
-          <Button variant="primary" disabled={!isMaster && chosenMaster && association !== 'member'} onClick={finish}>Terminer l’installation</Button>
+          {waitingSlave && <Button onClick={finish}>Terminer sans attendre</Button>}
+          <Button variant="primary" disabled={Boolean(waitingSlave)} onClick={finish}>Terminer l’installation</Button>
         </Actions>
       </Card>
     );
@@ -551,12 +595,13 @@ export default function AddCouveuse() {
       <Card title="Installation terminée" icon={Check}>
         <div className="space-y-2 text-body text-ink-soft">
           <p>« <span className="text-ink">{data.name.trim()}</span> » est configurée en <RoleBadge role={data.role} />.</p>
-          <p className="num text-caption">ID {data.finalId}</p>
-          {data.role === 'master' && data.cloudKey === '' && data.results.cloud === 'ok' && <p>Elle apparaîtra dans le Cloud à son premier contact.</p>}
+          {isMaster
+            ? <p>Ajoutez maintenant les autres couveuses : choisissez « Couveuse supplémentaire (SLAVE) », sans clé ni identifiant à saisir.</p>
+            : <p>Elle est pilotée par son MASTER et apparaît dans « Mes couveuses ».</p>}
         </div>
         <Actions>
-          <Button onClick={reset}>Ajouter une autre couveuse</Button>
-          <Button variant="primary" onClick={() => { reset(); navigate('/offline/equipements'); }}>Voir les équipements</Button>
+          <Button onClick={() => reset('slave')}>Ajouter une couveuse SLAVE</Button>
+          <Button variant="primary" onClick={() => { reset(); navigate('/offline/couveuses'); }}>Voir mes couveuses</Button>
         </Actions>
       </Card>
     );
@@ -565,8 +610,8 @@ export default function AddCouveuse() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <PageHeader title="Ajouter une couveuse"
-        description="Le rôle MASTER ou SLAVE se choisit ici, sur place : la couveuse est configurée par son propre Wi-Fi."
-        actions={data.step !== 'identity' && data.step !== 'done' ? <Button variant="ghost" onClick={reset}>Recommencer</Button> : <Link to="/offline/equipements" className="text-body text-ink-soft hover:text-ink">Équipements</Link>} />
+        description="La couveuse est configurée sur place, par son propre Wi-Fi."
+        actions={data.step !== 'identity' && data.step !== 'done' ? <Button variant="ghost" onClick={() => reset(data.role)}>Recommencer</Button> : null} />
       <Progress steps={steps} current={data.step} />
       {body}
     </div>

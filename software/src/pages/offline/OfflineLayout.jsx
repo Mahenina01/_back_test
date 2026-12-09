@@ -1,7 +1,7 @@
 import React from 'react';
 
 import {
-  Activity, ArrowLeftRight, Bell, Cpu, Egg, LayoutDashboard, LineChart, PlusCircle, Settings, Wifi,
+  Activity, ArrowLeftRight, Bell, Cpu, Egg, Globe, LayoutDashboard, LineChart, PlusCircle, Settings, Wifi,
 } from 'lucide-react';
 
 import AppShell from '../../components/shell/AppShell';
@@ -26,6 +26,7 @@ function buildNav(activeAlerts) {
       items: [
         { path: '/offline/ajout', label: 'Ajouter une couveuse', icon: PlusCircle },
         { path: '/offline/connexion', label: 'Connexion au MASTER', icon: Wifi },
+        { path: '/offline/reseau', label: 'Wi-Fi et point d’accès', icon: Globe },
         { path: '/offline/equipements', label: 'Équipements', icon: Cpu },
         { path: '/offline/parametres', label: 'Paramètres', icon: Settings },
       ],
@@ -36,14 +37,14 @@ function buildNav(activeAlerts) {
 // Choix du MASTER affiché quand plusieurs sont enregistrés sur cet appareil.
 function MasterSwitcher() {
   const {
-    masters, masterUid, host, selectMaster,
+    masters, masterUid, selectMaster,
   } = useLocal();
   const named = masters.filter((item) => item.uid);
   if (named.length < 2) {
     const current = named.find((item) => item.uid === masterUid);
     return (
       <span className="hidden items-center gap-2 text-caption text-ink-soft md:inline-flex">
-        MASTER <span className="text-ink">{current?.name || host || '…'}</span>
+        MASTER <span className="text-ink">{current?.name || '…'}</span>
       </span>
     );
   }
@@ -51,7 +52,7 @@ function MasterSwitcher() {
     <label className="hidden items-center gap-2 text-caption text-ink-soft md:inline-flex">
       MASTER
       <select className="input-field h-8 py-0 text-caption" value={masterUid ?? ''} onChange={(event) => selectMaster(event.target.value)}>
-        {named.map((item) => <option key={item.uid} value={item.uid}>{item.name || item.uid.slice(0, 8)} · {item.host}</option>)}
+        {named.map((item) => <option key={item.uid} value={item.uid}>{item.name || 'MASTER'}</option>)}
       </select>
     </label>
   );
@@ -62,7 +63,7 @@ export default function OfflineLayout() {
   return (
     <AppShell
       navGroups={buildNav(activeAlerts.length)}
-      subtitle="Plateforme locale · OFFLINE"
+      subtitle="Hors ligne, sur place"
       topbarActions={(
         <>
           <MasterSwitcher />

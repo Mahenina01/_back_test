@@ -10,7 +10,7 @@ import { useIncubator } from '../../context/IncubatorContext';
 import { useLiveData } from '../../context/LiveDataContext';
 import { useCommands } from '../../hooks/useCommands';
 import {
-  formatDateTime, formatMac, formatRelative, isNum,
+  formatDateTime, formatRelative, isNum,
 } from '../../lib/format';
 import { apiClient } from '../../services/cloud/apiClient';
 
@@ -156,9 +156,8 @@ export default function Parametres() {
           <dl className="divide-y divide-line">
             <InfoRow label="Liaison"><ConnectionBadge link={selectedIncubator.link} /></InfoRow>
             <InfoRow label="Rôle"><RoleBadge role={selectedIncubator.device_role} size="md" />{!selectedIncubator.device_role && '—'}</InfoRow>
-            <InfoRow label="Adresse matérielle"><span className="num">{formatMac(selectedIncubator.hardware_id)}</span></InfoRow>
-            {selectedIncubator.device_role === 'slave' && <InfoRow label="Relayé par le MASTER"><span className="num">{formatMac(selectedIncubator.gateway_hardware_id ?? device?.gateway_hardware_id)}</span></InfoRow>}
-            <InfoRow label="Version du firmware"><span className="num">{selectedIncubator.fw_version ?? device?.fw_version ?? '—'}</span></InfoRow>
+            {selectedIncubator.device_role === 'slave' && <InfoRow label="Relayée par son MASTER">Oui</InfoRow>}
+            <InfoRow label="Version du logiciel de la couveuse"><span className="num">{selectedIncubator.fw_version ?? device?.fw_version ?? '—'}</span></InfoRow>
             <InfoRow label="Dernière communication">{formatRelative(selectedIncubator.last_seen_at ?? device?.last_seen_at)}</InfoRow>
           </dl>
         </Card>

@@ -108,7 +108,7 @@ export default function Commandes() {
   const toggleLed = async (next) => {
     if (!mqttConnected) { run('led', 'debug_led', next ? 'on' : 'off', 'LED de diagnostic'); return; }
     setLedBusy(true);
-    try { await publishDebugLed(next ? 'on' : 'off'); notify.success('LED de diagnostic', 'Confirmée par l’ESP32 (MQTT).'); } catch (err) { notify.error('LED de diagnostic', err.message); } finally { setLedBusy(false); }
+    try { await publishDebugLed(next ? 'on' : 'off'); notify.success('LED de diagnostic', 'Confirmée par la couveuse.'); } catch (err) { notify.error('LED de diagnostic', err.message); } finally { setLedBusy(false); }
   };
 
   const ledState = mqttLedState !== null && mqttConnected ? mqttLedState : reading?.debug_led_on;
@@ -120,7 +120,7 @@ export default function Commandes() {
         title="Commandes"
         description="Chaque commande passe par le MASTER puis le module. Un état n'est affiché comme appliqué qu'après confirmation du module."
       />
-      {directEsp32 && <Alert tone="info" title="Connexion directe en lecture seule">Les commandes passent uniquement par la plateforme Cloud.</Alert>}
+      {directEsp32 && <Alert tone="info" title="Connexion directe en lecture seule">Les commandes passent uniquement par la plateforme en ligne.</Alert>}
       {link === 'no_device' && <Alert tone="warn" title="Aucun module associé">Associez un module à cette couveuse dans Équipements pour la piloter.</Alert>}
       {link && link !== 'online' && link !== 'no_device' && (
         <Alert tone="warn" title="Couveuse injoignable pour le moment">
@@ -174,7 +174,7 @@ export default function Commandes() {
           <li className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="flex items-center gap-2 text-body font-medium text-ink"><Lightbulb className="h-4 w-4 text-ink-soft" /> LED de diagnostic</p>
-              <p className="text-caption text-ink-soft">{mqttConnected ? 'Commande directe par MQTT.' : 'Commande transmise par le MASTER.'}</p>
+              <p className="text-caption text-ink-soft">{mqttConnected ? 'Commande directe.' : 'Commande transmise par le MASTER.'}</p>
               <CommandStatus command={commands.led} className="mt-2" compact />
             </div>
             <Toggle label="LED de diagnostic" checked={Boolean(ledState)} pending={ledBusy || isBusy('led')} disabled={disabled && !mqttConnected} onChange={toggleLed} />

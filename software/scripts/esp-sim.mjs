@@ -7,7 +7,7 @@
 // Une « radio » commune : plusieurs MASTER (un port HTTP chacun), leurs SLAVES et
 // des couveuses non associées, toutes identifiées par CLOUD_INCUBATOR_ID.
 //   node scripts/esp-sim.mjs [--port 8090] [--masters 2] [--slaves 2] [--free 3] [--duplicate 1]
-//                            [--new 1] [--host 127.0.0.1] [--password secret-maintenance]
+//                            [--new 1] [--host 127.0.0.1] [--password secret-maintenance] [--ferme 1]
 // MASTER n : HTTP port + 2n, WebSocket port + 2n + 1 (annoncé par /api/info.ws_port).
 // --new : couveuses neuves « à configurer » (assistant d'installation), servies
 // après les MASTER sur les ports suivants, comme sur leur point d'accès.
@@ -24,6 +24,11 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, value, index,
 const PORT = Number(args.port || 8090);
 const HOST = args.host || '127.0.0.1';
 const PASSWORD = args.password || 'secret-maintenance';
+// --ferme 1 : l'application passe par le Wi-Fi de la ferme (mot de passe de
+// maintenance exige). Par defaut : connectee au point d'acces de la couveuse,
+// sans mot de passe (comme net.cpp viaOwnAp).
+const VIA_FARM = Boolean(Number(args.ferme ?? 0));
+const SIM_FIRMWARE_KEY = 'a1'.repeat(32);  // cle du firmware simule
 const MASTERS = Math.max(1, Number(args.masters ?? 2));
 const SLAVES = Number(args.slaves ?? 2);
 const FREE = Number(args.free ?? 3);
@@ -275,11 +280,11 @@ function info(master) {
     ap: {
       on: master.apOn, rescue: master.apOn && !master.ap.always && !master.wifi.connected, always: master.ap.always,
       held_closed: master.ap.heldClosed, custom: Boolean(master.ap.ssid || master.ap.password),
-      ssid: master.ap.ssid || `Couveuse-ESP32-${master.hw.slice(-4)}`, ip: master.apOn ? '192.168.4.1' : '', clients: master.apOn ? 1 : 0,
+      ssid: master.ap.ssid || `Couveuse-${master.hw.slice(-4)}`, ip: master.apOn ? '192.168.4.1' : '', clients: master.apOn ? 1 : 0,
     },
     mesh: { radio: master.role !== 'unconfigured' && master.mesh.key !== 'absente', channel: 6, key: master.mesh.key, fingerprint: master.mesh.key === 'absente' ? '' : (master.mesh.fingerprint || 'A1B2C3D4') },
     cloud: { key: master.cloudKey, online: master.cloud },
-    maintenance: { default_password: false, http_ota: true, arduino_ota: false },
+    maintenance: { default_password: false, http_ota: true, arduino_ota: false, direct: master.role === 'unconfigured' || !VIA_FARM },
   };
 }
 
@@ -316,9 +321,11 @@ function authorized(req, res) {
   return true;
 }
 // Organisation : portail ou plateforme OFFLINE (origines de l'application).
-function authorizedApp(req, res) {
+// fresh : couveuse neuve ; par son point d'acces : sans mot de passe (comme net.cpp authorizedApp).
+function authorizedApp(req, res, fresh = false) {
   const origin = req.headers.origin;
   if (origin && !sameOrigin(req, origin) && !ALLOWED_ORIGINS.includes(origin)) { send(res, req, 403, { error: 'origine refusee' }, { corsOk: false }); return false; }
+  if (fresh || !VIA_FARM) return true;
   if (req.headers.authorization !== expectedAuth) { send(res, req, 401, { error: 'mot de passe de maintenance requis' }); return false; }
   return true;
 }
@@ -373,12 +380,17 @@ function handler(master) {
       if (master.role === 'slave') return send(res, req, 409, { error: "un SLAVE n'utilise pas le Wi-Fi" });
       return send(res, req, 200, { scanning: false, networks: [{ ssid: 'Ferme', rssi: -58, channel: 6, open: false }, { ssid: 'Voisin', rssi: -80, channel: 11, open: false }] });
     }
+    if (route === 'GET /api/mesh') {  // cle de l'installation : point d'acces ou mot de passe
+      if (!authorizedApp(req, res)) return undefined;
+      const hex = master.mesh.hex || (master.mesh.key === 'firmware' ? SIM_FIRMWARE_KEY : '');
+      return hex ? send(res, req, 200, { key: hex }) : send(res, req, 404, { error: "aucune cle d'installation" });
+    }
     const appRoutes = {
       'POST /api/modules': true, 'POST /api/identity': true, 'POST /api/role': true, 'POST /api/cloud': true, 'POST /api/mesh': true, 'POST /api/reboot': true,
-      'POST /api/wifi': true, 'POST /api/ap': true,
+      'POST /api/wifi': true, 'POST /api/ap': true, 'POST /api/factory-reset': true,
     };
     if (appRoutes[route]) {
-      if (!authorizedApp(req, res)) return undefined;
+      if (!authorizedApp(req, res, master.role === 'unconfigured')) return undefined;
       const body = new URLSearchParams((await readBody(req)).toString());
       if (route === 'POST /api/wifi') {
         if (master.role === 'slave') return send(res, req, 409, { error: "un SLAVE n'utilise pas le Wi-Fi" });
@@ -434,12 +446,26 @@ function handler(master) {
       if (route === 'POST /api/mesh') {
         const key = (body.get('key') || '').trim();
         if (key && !/^[0-9a-fA-F]{64}$/.test(key)) return send(res, req, 400, { error: 'cle invalide (64 caracteres hexadecimaux, non nulle)' });
-        master.mesh = { key: key ? 'portail' : 'firmware', fingerprint: key ? crypto.createHash('sha256').update(Buffer.from(key, 'hex')).digest('hex').slice(0, 8).toUpperCase() : '' };
+        master.mesh = { key: key ? 'portail' : 'firmware', hex: key.toLowerCase(), fingerprint: key ? crypto.createHash('sha256').update(Buffer.from(key, 'hex')).digest('hex').slice(0, 8).toUpperCase() : '' };
         return send(res, req, 200, { ok: true, restart_required: true });
       }
       if (route === 'POST /api/reboot') {
         setTimeout(() => reboot(master), 800);
         return send(res, req, 200, { ok: true });
+      }
+      if (route === 'POST /api/factory-reset') {  // comme net.cpp factoryWipe : identifiant conservé
+        if (body.get('confirm') !== '1') return send(res, req, 400, { error: 'confirmation attendue (confirm=1)' });
+        setTimeout(() => {
+          if (master.role === 'master') members(master).forEach((slave) => { slave.masterId = null; });
+          const index = masters.indexOf(master);
+          if (index >= 0) masters.splice(index, 1);
+          Object.assign(master, {
+            role: 'unconfigured', name: `Couveuse ${master.id.slice(0, 4)}`, masterId: null, requested: null,
+            wifi: { ssid: '', connected: false }, mesh: { key: 'absente' }, cloudKey: 'absente', cloud: false,
+            apOn: true, ap: { always: false, heldClosed: false, ssid: '', password: '' }, restartPending: false, pendingId: null,
+          });
+        }, 800);
+        return send(res, req, 200, { ok: true, restarting: true });
       }
       if (route === 'POST /api/ap') {  // comme net.cpp handleApSave
         const printable = (v) => /^[\x20-\x7e]*$/.test(v);
@@ -511,7 +537,8 @@ for (const master of served) {
   wsServer.listen(master.wsPort, HOST);
   console.log(`${master.role === 'master' ? 'MASTER' : 'Couveuse neuve'} « ${master.name} » ${master.id} : http://${HOST}:${master.port} (WebSocket ${master.wsPort})`);
 }
-console.log(`Mot de passe de maintenance « ${PASSWORD} » — ${modules.length} couveuses sur la radio`);
+console.log(VIA_FARM ? `Wi-Fi de la ferme : mot de passe de maintenance « ${PASSWORD} »` : 'Point d’accès de la couveuse : aucun mot de passe de maintenance');
+console.log(`${modules.length} couveuses sur la radio`);
 
 // Commandes de pilotage du simulateur (scénarios de test) sur l'entrée standard.
 //   off <nom|index> · on <nom|index> · hot · fault · list

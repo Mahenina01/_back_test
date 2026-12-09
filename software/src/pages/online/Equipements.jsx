@@ -32,15 +32,15 @@ function CopyButton({ value, label = 'Copier' }) {
 
 function KeyModal({ secret, onClose }) {
   return (
-    <Modal open={Boolean(secret)} onClose={onClose} title="Clé de synchronisation Cloud" description={`${secret?.name ?? 'Couveuse'} · ID ${shortId(secret?.incubatorId)} · affichée une seule fois`}
+    <Modal open={Boolean(secret)} onClose={onClose} title="Clé de connexion en ligne" description={`${secret?.name ?? 'Couveuse'} · n° ${shortId(secret?.incubatorId)} · affichée une seule fois`}
       footer={<Button variant="primary" onClick={onClose}>J’ai copié la clé</Button>}>
       <ol className="list-decimal space-y-2 pl-5 text-body text-ink-soft">
-        <li>Nouvelle couveuse : dans l’application (APK ou Desktop), assistant <span className="text-ink">« Ajouter une couveuse »</span> → rôle MASTER → <span className="text-ink">Synchronisation Cloud</span> : collez l’identifiant et la clé.</li>
-        <li>Couveuse déjà installée : application en mode OFFLINE → <span className="text-ink">Équipements → Cette couveuse</span> (ou portail de secours) : collez la clé, puis redémarrez.</li>
-        <li>Au premier contact, le MASTER est reconnu par son identifiant ; ses SLAVES apparaissent automatiquement.</li>
+        <li>Installez d’abord le MASTER avec l’assistant <span className="text-ink">« Ajouter une couveuse »</span> de l’application (téléphone ou ordinateur), en indiquant le Wi-Fi de la ferme.</li>
+        <li>Puis, dans l’application hors ligne : <span className="text-ink">Équipements → Cette couveuse</span> : collez le numéro et la clé, puis redémarrez.</li>
+        <li>Dès qu’il est en ligne, le MASTER est reconnu ; ses SLAVES apparaissent automatiquement.</li>
         <li>La clé ne pourra plus être relue. En cas de perte, générez-en une nouvelle.</li>
       </ol>
-      <p className="mt-4 text-caption font-medium text-ink-soft">Identifiant (CLOUD_INCUBATOR_ID)</p>
+      <p className="mt-4 text-caption font-medium text-ink-soft">Numéro de la couveuse</p>
       <div className="mt-1 flex flex-col gap-2 sm:flex-row">
         <code className="num flex-1 break-all rounded-control border border-line bg-surface-muted p-3 text-caption text-ink">{secret?.incubatorId}</code>
         <CopyButton value={secret?.incubatorId ?? ''} />
@@ -74,7 +74,7 @@ function RegisterModal({ open, onClose, incubators, keyed, onRegistered }) {
     const incubatorId = form.source === 'new' ? crypto.randomUUID()
       : form.source === 'existing' ? form.incubator_id : form.pasted.trim().toLowerCase();
     if (!INCUBATOR_ID.test(incubatorId)) {
-      setError(form.source === 'existing' ? 'Choisissez une couveuse.' : 'Identifiant attendu : UUID affiché par la couveuse (8-4-4-4-12).');
+      setError(form.source === 'existing' ? 'Choisissez une couveuse.' : 'Numéro attendu, tel qu’affiché par la couveuse (ex. 6f233a97-67ce-4c74-af1b-8c79fe37877a).');
       return;
     }
     setSaving(true);
@@ -89,7 +89,7 @@ function RegisterModal({ open, onClose, incubators, keyed, onRegistered }) {
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Activer la synchronisation Cloud"
+    <Modal open={open} onClose={onClose} title="Mettre une couveuse en ligne"
       description="Pour une couveuse MASTER. L’organisation MASTER/SLAVE se configure en local ; ses SLAVES apparaîtront ici automatiquement."
       footer={<><Button onClick={onClose} disabled={saving}>Annuler</Button><Button variant="primary" type="submit" form="register-master" loading={saving}>Générer la clé</Button></>}>
       <form id="register-master" onSubmit={submit} className="space-y-4">
@@ -110,8 +110,8 @@ function RegisterModal({ open, onClose, incubators, keyed, onRegistered }) {
           </Field>
         ) : (
           <>
-            <Field label="CLOUD_INCUBATOR_ID" error={error} required
-              hint="Affiché par la plateforme OFFLINE (Équipements → Cette couveuse), le portail de secours ou l’écran du module.">
+            <Field label="Numéro de la couveuse" error={error} required
+              hint="Affiché par l’application hors ligne (Équipements → Cette couveuse) ou sur l’écran de la couveuse (Menu → Système).">
               <input className="input-field num" placeholder="xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx" autoComplete="off" spellCheck={false}
                 value={form.pasted} onChange={(event) => setForm({ ...form, pasted: event.target.value })} />
             </Field>
@@ -148,13 +148,13 @@ function AddModal({ open, onClose, masters, onPrepare }) {
           options={[{ value: 'master', label: 'MASTER' }, { value: 'slave', label: 'SLAVE d’un MASTER' }]} />
         {role === 'master' ? (
           <div className="space-y-3 text-body text-ink-soft">
-            <p>Pour la synchroniser avec le Cloud, préparez d’abord son identifiant et sa clé : l’assistant les lui donnera, avec le Wi-Fi de la ferme.</p>
-            <Button variant="primary" icon={KeyRound} onClick={onPrepare}>Préparer la synchronisation Cloud</Button>
-            <p className="text-caption">Sans Cloud, lancez directement l’assistant : vous pourrez l’activer plus tard.</p>
+            <p>Pour la suivre en ligne, préparez d’abord son numéro et sa clé de connexion.</p>
+            <Button variant="primary" icon={KeyRound} onClick={onPrepare}>Préparer la mise en ligne</Button>
+            <p className="text-caption">Pour un usage hors ligne, lancez directement l’assistant : vous pourrez la mettre en ligne plus tard.</p>
           </div>
         ) : (
           <div className="space-y-3 text-body text-ink-soft">
-            <p>Rien à créer dans le Cloud : un SLAVE est relayé par son MASTER et apparaît ici automatiquement. Dans l’assistant, choisissez son MASTER.</p>
+            <p>Rien à créer ici : un SLAVE est relayé par son MASTER et apparaît ici automatiquement. Dans l’assistant, choisissez son MASTER.</p>
             {masters.length > 0 && (
               <Field label="MASTER de rattachement" hint="Son identifiant, à coller dans l’assistant si ce MASTER n’est pas encore enregistré sur l’appareil.">
                 <select className="input-field" value={masterId} onChange={(event) => setMasterId(event.target.value)}>
@@ -173,10 +173,10 @@ function AddModal({ open, onClose, masters, onPrepare }) {
             )}
           </div>
         )}
-        <Alert tone="info" title="Sur place, avec l’application (APK ou Desktop)">
+        <Alert tone="info" title="Sur place, avec l’application (téléphone ou ordinateur)">
           {shell?.openSetup
             ? 'Bouton « Ouvrir l’assistant de l’application » ci-dessous.'
-            : 'Fermez le Cloud (« Changer de mode »), puis « Ajouter une couveuse ». Un navigateur ne peut pas joindre la couveuse : utilisez l’application.'}
+            : 'Quittez l’espace en ligne (« Changer de mode »), puis « Ajouter une couveuse ». Un navigateur ne peut pas joindre la couveuse : utilisez l’application.'}
         </Alert>
       </div>
     </Modal>
@@ -224,7 +224,7 @@ function NodeCard({ device, onAction }) {
         {!device.incubator_id && <Badge tone="crit" icon={TriangleAlert}>Refusé</Badge>}
       </div>
       <p className="mt-2 text-caption text-ink-soft">
-        {device.last_seen_at ? `Vu ${formatRelative(device.last_seen_at)}` : 'Jamais vu'}{device.fw_version ? ` · firmware ${device.fw_version}` : ''}
+        {device.last_seen_at ? `Vu ${formatRelative(device.last_seen_at)}` : 'Jamais vu'}{device.fw_version ? ` · version ${device.fw_version}` : ''}
       </p>
     </div>
   );
@@ -280,11 +280,11 @@ export default function Equipements() {
     <div className="space-y-6">
       <PageHeader
         title="Gestion des équipements"
-        description="Organisation déclarée par vos MASTER : chaque couveuse est identifiée par son CLOUD_INCUBATOR_ID. Le rôle MASTER / SLAVE se choisit à l’installation, sur place, avec l’assistant de l’application ; si un lien tombe, chaque couveuse continue de réguler seule."
+        description="Organisation déclarée par vos MASTER : chaque couveuse a son propre numéro. Le rôle MASTER / SLAVE se choisit à l’installation, sur place, avec l’assistant de l’application ; si un lien tombe, chaque couveuse continue de réguler seule."
         actions={(
           <>
             <Button icon={RefreshCw} onClick={refresh} loading={busy} aria-label="Actualiser">Actualiser</Button>
-            <Button icon={Plus} onClick={() => setRegistering(true)}>Activer la synchronisation Cloud</Button>
+            <Button icon={Plus} onClick={() => setRegistering(true)}>Mettre une couveuse en ligne</Button>
             <Button variant="primary" icon={PlusCircle} onClick={() => setAdding(true)}>Ajouter une couveuse</Button>
           </>
         )}
@@ -294,7 +294,7 @@ export default function Equipements() {
       {devices === null ? <Spinner /> : masters.length === 0 ? (
         <Card>
           <EmptyState icon={Router} title="Aucune couveuse synchronisée"
-            description="Activez la synchronisation d’une couveuse MASTER avec son identifiant (CLOUD_INCUBATOR_ID). Ses SLAVES, associés en local, apparaîtront dès qu’elle les relaiera."
+            description="Mettez en ligne une couveuse MASTER avec son numéro. Ses SLAVES, associés en local, apparaîtront dès qu’elle les relaiera."
             action={<Button variant="primary" icon={PlusCircle} onClick={() => setAdding(true)}>Ajouter une couveuse</Button>} />
         </Card>
       ) : (
@@ -312,7 +312,7 @@ export default function Equipements() {
                 {/* Serveur -> MASTER */}
                 <div className="flex items-center gap-3 text-caption text-ink-soft">
                   <span className="flex h-8 w-8 items-center justify-center rounded-full bg-surface text-info shadow-card"><Cloud className="h-4 w-4" /></span>
-                  <span className="font-medium text-ink">Serveur Cloud</span>
+                  <span className="font-medium text-ink">Espace en ligne</span>
                   <span className={cx('h-px flex-1 border-t-2', master.online ? 'border-ok' : 'border-dashed border-crit')} aria-hidden="true" />
                   <span>{master.online ? 'Internet : liaison active' : 'Internet : liaison interrompue'}</span>
                 </div>
@@ -322,10 +322,10 @@ export default function Equipements() {
                   </div>
                   {/* MASTER -> SLAVES (ESP-NOW) */}
                   <p className="mt-4 text-caption font-medium uppercase tracking-wide text-ink-faint">
-                    Radio ESP-NOW · {slaves.length} SLAVE{slaves.length > 1 ? 'S' : ''}
+                    Sans fil · {slaves.length} SLAVE{slaves.length > 1 ? 'S' : ''}
                   </p>
                   {slaves.length === 0 ? (
-                    <p className="mt-2 text-body text-ink-soft">Aucun SLAVE : ce MASTER fonctionne seul. Les associations se font en local (plateforme OFFLINE → Équipements).</p>
+                    <p className="mt-2 text-body text-ink-soft">Aucun SLAVE : ce MASTER fonctionne seul. Les associations se font en local (application hors ligne → Équipements).</p>
                   ) : (
                     <ul className="mt-2 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                       {slaves.map((slave) => (

@@ -61,6 +61,40 @@ async function request(host, path, {
   }
 }
 
+// Recherche d'un MASTER sans adresse à saisir (l'utilisateur ne voit jamais
+// d'adresse) : d'abord les adresses déjà connues (Wi-Fi du MASTER, dernière
+// adresse sur le Wi-Fi de la ferme), puis tout le réseau de la ferme (mêmes
+// trois premiers nombres que la dernière adresse connue). uid : MASTER attendu
+// sur le réseau de la ferme ; sur une adresse connue, tout MASTER convient.
+export async function findMaster({ hosts = [], uid = null, subnets = [], timeout = 1500 } = {}) {
+  const probe = async (host, strict) => {
+    try {
+      const info = await request(host, '/api/info', { timeout });
+      if (info.role !== 'master') return null;
+      if (strict && uid && String(info.id).toLowerCase() !== uid) return null;
+      return { host, info };
+    } catch {
+      return null;
+    }
+  };
+  const known = [...new Set(hosts.map(parseHost).filter(Boolean))];
+  for (const host of known) {
+    const found = await probe(host, false);
+    if (found) return found;
+  }
+  const prefixes = [...new Set(subnets.map((ip) => String(ip || '').split('.').slice(0, 3).join('.'))
+    .filter((prefix) => parseHost(`${prefix}.1`)))];
+  for (const prefix of prefixes) {
+    for (let start = 1; start < 255; start += 32) {
+      const batch = [];
+      for (let n = start; n < Math.min(start + 32, 255); n += 1) batch.push(probe(`${prefix}.${n}`, true));
+      const found = (await Promise.all(batch)).find(Boolean);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 export function createEspClient(hostInput) {
   const host = parseHost(hostInput);
   if (!host) throw new Error('Adresse invalide : utilisez une adresse du réseau local (ex. 192.168.4.1).');
@@ -75,7 +109,8 @@ export function createEspClient(hostInput) {
     sendCommand: (target, actuator, action) => request(host, '/api/command', { method: 'POST', body: { target: target || '', actuator, action } }),
     getCommand: (id) => request(host, `/api/command?id=${encodeURIComponent(id)}`),
 
-    // Organisation locale MASTER/SLAVE (mot de passe de maintenance requis).
+    // Organisation locale MASTER/SLAVE. password : seulement par le Wi-Fi de la
+    // ferme ; par le point d'accès de la couveuse, aucun n'est demandé.
     getModules: () => request(host, '/api/modules'),
     organise: (id, op, password) => request(host, '/api/modules', { method: 'POST', body: { id, op }, password }),
     getOrganise: (requestId) => request(host, `/api/modules/op?request=${encodeURIComponent(requestId)}`),
@@ -93,7 +128,12 @@ export function createEspClient(hostInput) {
     setAp: (fields, password) => request(host, '/api/ap', { method: 'POST', body: fields, password }),
     setCloudKey: (key, password) => request(host, '/api/cloud', { method: 'POST', body: { key }, password }),
     setMeshKey: (key, password) => request(host, '/api/mesh', { method: 'POST', body: { key }, password }),
+    // Clé de l'installation lue sur le MASTER (assistant) : sans mot de passe par
+    // son point d'accès, avec le mot de passe par le Wi-Fi de la ferme.
+    getMeshKey: (password) => request(host, '/api/mesh', { password }),
     reboot: (password) => request(host, '/api/reboot', { method: 'POST', body: {}, password }),
+    // Remise à l'état d'usine : la couveuse efface ses réglages et redémarre neuve.
+    factoryReset: (password) => request(host, '/api/factory-reset', { method: 'POST', body: { confirm: '1' }, password }),
 
     // Suit une opération d'organisation jusqu'à la réponse de la couveuse visée.
     async waitForOrganise(requestId, { timeoutMs = 20000, intervalMs = 700 } = {}) {

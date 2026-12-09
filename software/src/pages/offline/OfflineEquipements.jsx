@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 
 import {
-  AlertTriangle, BellRing, Crown, Globe, KeyRound, Link2, Lock, PlusCircle, Radar, RefreshCw, Router, Search, Unlink, Wifi,
+  AlertTriangle, BellRing, Crown, Globe, KeyRound, Link2, Lock, PlusCircle, Radar, RefreshCw, RotateCcw, Router, Search, Unlink, Wifi,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -9,7 +9,7 @@ import { RoleBadge } from '../../components/online/IncubatorCard';
 import {
   Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Field, notify, PageHeader,
 } from '../../components/ui';
-import { formatRelative, shortId } from '../../lib/format';
+import { formatRelative, shortId, signalLabel } from '../../lib/format';
 import { INCUBATOR_ID } from '../../services/local/espClient';
 import { useLocal } from '../../services/local/LocalContext';
 import { organiseActions } from '../../services/local/localModel';
@@ -37,7 +37,7 @@ function Unlock({ onUnlock }) {
   const [value, setValue] = useState('');
   return (
     <Card title="Déverrouiller la configuration" icon={Lock}
-      description="Le mot de passe de maintenance du MASTER est demandé pour modifier l’organisation. Il n’est pas enregistré sur cet appareil.">
+      description="Vous passez par le Wi-Fi de la ferme : le mot de passe de maintenance est demandé. Connecté directement au Wi-Fi de la couveuse, il ne l’est pas.">
       <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); if (value) onUnlock(value); }}>
         <Field label="Mot de passe de maintenance" className="min-w-[14rem] flex-1">
           <input className="input-field" type="password" autoComplete="current-password" value={value} onChange={(event) => setValue(event.target.value)} />
@@ -111,7 +111,7 @@ function OwnSettings({ client, info, password, onChanged }) {
           event.preventDefault();
           run('name', () => client.setIdentity({ name: name.trim() }, password), 'Nom enregistré sur la couveuse');
         }}>
-          <Field label="Nom de la couveuse" hint="Affiché par les autres couveuses, le Cloud et l’écran (24 caractères)." className="min-w-[14rem] flex-1">
+          <Field label="Nom de la couveuse" hint="Affiché sur l’écran, par les autres couveuses et en ligne (24 caractères)." className="min-w-[14rem] flex-1">
             <input className="input-field" maxLength={24} value={name} onChange={(event) => setName(event.target.value)} />
           </Field>
           <Button type="submit" loading={busy === 'name'} disabled={!name.trim() || name.trim() === info?.name}>Enregistrer</Button>
@@ -119,15 +119,15 @@ function OwnSettings({ client, info, password, onChanged }) {
 
         <div className="space-y-2 border-t border-line pt-4">
           <p className="text-body text-ink-soft">
-            CLOUD_INCUBATOR_ID <span className="num select-all text-ink">{info?.id}</span>
-            {' '}<Badge size="sm" tone="outline">{info?.id_source === 'firmware' ? 'firmware' : info?.id_source === 'local' ? 'saisi localement' : 'généré'}</Badge>
+            Numéro de la couveuse <span className="num select-all text-ink">{info?.id}</span>
+            {' '}<Badge size="sm" tone="outline">{info?.id_source === 'firmware' ? 'd’origine' : info?.id_source === 'local' ? 'saisi sur place' : 'créé automatiquement'}</Badge>
           </p>
           <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
             event.preventDefault();
             setConfirm({ kind: 'id', value: newId.trim().toLowerCase() });
           }}>
-            <Field label="Remplacer par l’identifiant d’une couveuse existante" hint="Collez l’ID fourni par le Cloud pour reprendre son historique." className="min-w-[16rem] flex-1"
-              error={newId && !INCUBATOR_ID.test(newId.trim()) ? 'Format attendu : UUID (8-4-4-4-12)' : ''}>
+            <Field label="Remplacer par le numéro d’une couveuse existante" hint="Collez le numéro donné par l’espace en ligne pour reprendre son historique." className="min-w-[16rem] flex-1"
+              error={newId && !INCUBATOR_ID.test(newId.trim()) ? 'Numéro attendu, par exemple 6f233a97-67ce-4c74-af1b-8c79fe37877a' : ''}>
               <input className="input-field num" value={newId} spellCheck={false} autoComplete="off" onChange={(event) => setNewId(event.target.value)} />
             </Field>
             <Button type="submit" disabled={!INCUBATOR_ID.test(newId.trim())} loading={busy === 'id'}>Remplacer</Button>
@@ -144,10 +144,10 @@ function OwnSettings({ client, info, password, onChanged }) {
 
         <form className="flex flex-wrap items-end gap-3 border-t border-line pt-4" onSubmit={(event) => {
           event.preventDefault();
-          run('cloud', () => client.setCloudKey(cloudKey.trim(), password), 'Clé Cloud enregistrée');
+          run('cloud', () => client.setCloudKey(cloudKey.trim(), password), 'Clé de connexion enregistrée');
           setCloudKey('');
         }}>
-          <Field label="Clé de synchronisation Cloud" hint={`Actuelle : ${info?.cloud?.key ?? 'inconnue'}. Affichée une seule fois par le Cloud (Équipements → Activer la synchronisation). Vide : retire la clé.`} className="min-w-[16rem] flex-1">
+          <Field label="Clé de connexion en ligne" hint={`Actuelle : ${info?.cloud?.key ?? 'inconnue'}. Affichée une seule fois par l’espace en ligne (Équipements → Mettre en ligne). Vide : retire la clé.`} className="min-w-[16rem] flex-1">
             <input className="input-field num" type="password" autoComplete="off" value={cloudKey} onChange={(event) => setCloudKey(event.target.value)} />
           </Field>
           <Button type="submit" icon={KeyRound} loading={busy === 'cloud'}>Enregistrer</Button>
@@ -158,26 +158,43 @@ function OwnSettings({ client, info, password, onChanged }) {
           run('mesh', () => client.setMeshKey(meshKey.trim(), password), 'Clé d’installation enregistrée');
           setMeshKey('');
         }}>
-          <Field label="Clé réseau de l’installation (ESP-NOW)"
-            hint={`Empreinte : ${info?.mesh?.fingerprint || 'aucune'}. Identique sur toutes les couveuses d’une installation (64 caractères hexadécimaux).`}
-            className="min-w-[16rem] flex-1" error={meshKey && !/^[0-9a-f]{64}$/i.test(meshKey.trim()) ? '64 caractères hexadécimaux' : ''}>
+          <Field label="Clé de l’installation"
+            hint={`Empreinte : ${info?.mesh?.fingerprint || 'aucune'}. Identique sur toutes les couveuses d’une installation (64 caractères : chiffres et lettres a à f). Normalement réglée par l’assistant.`}
+            className="min-w-[16rem] flex-1" error={meshKey && !/^[0-9a-f]{64}$/i.test(meshKey.trim()) ? '64 caractères : chiffres et lettres a à f' : ''}>
             <input className="input-field num" type="password" autoComplete="off" value={meshKey} onChange={(event) => setMeshKey(event.target.value)} />
           </Field>
           <Button type="submit" icon={KeyRound} loading={busy === 'mesh'} disabled={!/^[0-9a-f]{64}$/i.test(meshKey.trim())}>Enregistrer</Button>
         </form>
+
+        <div className="space-y-2 border-t border-line pt-4">
+          <p className="flex items-center gap-2 text-body font-semibold text-ink"><RotateCcw className="h-4 w-4 text-crit" /> Remise à l’état d’usine</p>
+          <p className="text-caption text-ink-soft">
+            Efface le rôle MASTER/SLAVE, le nom, le Wi-Fi, le point d’accès, les réglages d’incubation, les alarmes et le journal des mesures.
+            La couveuse redémarre « A CONFIGURER », prête pour l’assistant « Ajouter une couveuse ». Son identifiant est conservé.
+          </p>
+          <Button variant="danger" icon={RotateCcw} loading={busy === 'factory'} onClick={() => setConfirm({ kind: 'factory' })}>
+            Remettre à l’état d’usine
+          </Button>
+        </div>
       </div>
 
-      <ConfirmDialog open={Boolean(confirm)} onClose={() => setConfirm(null)} variant="primary"
-        title={confirm?.kind === 'role' ? `Passer cette couveuse en ${roleTarget === 'master' ? 'MASTER' : 'SLAVE'} ?` : 'Changer l’identifiant ?'}
-        confirmLabel="Confirmer"
-        message={confirm?.kind === 'role'
+      <ConfirmDialog open={Boolean(confirm)} onClose={() => setConfirm(null)} variant={confirm?.kind === 'factory' ? 'danger' : 'primary'}
+        title={confirm?.kind === 'factory' ? `Remettre « ${info?.name || 'cette couveuse'} » à l’état d’usine ?`
+          : confirm?.kind === 'role' ? `Passer cette couveuse en ${roleTarget === 'master' ? 'MASTER' : 'SLAVE'} ?` : 'Changer l’identifiant ?'}
+        confirmLabel={confirm?.kind === 'factory' ? 'Tout effacer' : 'Confirmer'}
+        message={confirm?.kind === 'factory'
+          ? (info?.role === 'master'
+            ? 'Tous ses réglages sont effacés et ses SLAVES perdent leur MASTER : il faudra la réinstaller, puis rajouter les SLAVES avec l’assistant. Action définitive.'
+            : 'Tous ses réglages sont effacés et elle quitte son MASTER. Elle redémarre en couveuse neuve. Action définitive.')
+          : confirm?.kind === 'role'
           ? (roleTarget === 'slave'
             ? 'La couveuse redémarre en SLAVE : ses SLAVES actuels sont libérés et il ne se connecte plus à Internet. Associez-le ensuite depuis un autre MASTER.'
             : 'La couveuse redémarre en MASTER, sans SLAVE. Ajoutez-le ensuite dans « Connexion au MASTER ».')
-          : 'Elle sera vue comme une autre couveuse (historique Cloud distinct). Ses associations devront être refaites.'}
+          : 'Elle sera vue comme une autre couveuse (historique en ligne séparé). Ses associations devront être refaites.'}
         onConfirm={() => {
           const action = confirm;
           setConfirm(null);
+          if (action.kind === 'factory') run('factory', () => client.factoryReset(password), 'Remise à l’état d’usine : la couveuse redémarre');
           if (action.kind === 'role') run('role', () => client.setRole(roleTarget, password), 'Rôle enregistré : la couveuse redémarre');
           if (action.kind === 'id') run('id', () => client.setIdentity({ id: action.value }, password), 'Identifiant enregistré (appliqué au redémarrage)').then(() => setNewId(''));
           if (action.kind === 'regen') run('regen', () => client.setIdentity({ regenerate: '1' }, password), 'Nouvel identifiant généré (appliqué au redémarrage)');
@@ -187,7 +204,7 @@ function OwnSettings({ client, info, password, onChanged }) {
 }
 
 // Point d'accès de la couveuse (nom, mot de passe, ouverture) et, pour un MASTER,
-// passage en ligne par le Wi-Fi de la ferme (synchronisation Cloud).
+// passage en ligne par le Wi-Fi de la ferme (accès depuis Internet).
 function NetworkSettings({ client, info, password, onChanged }) {
   const ap = info?.ap ?? {};
   const wifi = info?.wifi ?? {};
@@ -242,7 +259,7 @@ function NetworkSettings({ client, info, password, onChanged }) {
   const apChanged = (nameTrim && nameTrim !== ap.ssid) || apPass;
   const apValid = nameTrim && !apNameError(nameTrim) && !apPassError(apPass);
   const wifiError = wifiPass && wifiPass.length < 8 ? '8 caractères minimum (vide : réseau ouvert)' : '';
-  const lanHint = wifi.connected && wifi.ip ? ` Elle reste joignable sur le Wi-Fi de la ferme à l’adresse ${wifi.ip}.` : '';
+  const lanHint = wifi.connected ? ' Elle reste joignable par le Wi-Fi de la ferme : l’application la retrouve toute seule.' : '';
   const apState = ap.on
     ? (ap.rescue ? { tone: 'warn', label: 'Ouvert (secours)' } : { tone: 'ok', label: 'Ouvert' })
     : (ap.held_closed ? { tone: 'idle', label: 'Fermé jusqu’au redémarrage' } : { tone: 'idle', label: 'Fermé' });
@@ -250,8 +267,8 @@ function NetworkSettings({ client, info, password, onChanged }) {
   const confirmText = {
     close: `Le point d’accès « ${ap.ssid} » est coupé${ap.clients ? ` et ${ap.clients} appareil(s) connecté(s) seront déconnectés` : ''}. Il ne se rouvre pas automatiquement avant le prochain redémarrage (ou depuis l’écran de la couveuse).${viaAp ? ' Cette application y est connectée : elle perdra la couveuse.' : ''}${lanHint}`,
     rename: `Le point d’accès redémarre sous le nom « ${nameTrim} »${apPass ? ' avec le nouveau mot de passe' : ''}. Les appareils connectés devront s’y reconnecter.${viaAp ? ' Reconnectez ce téléphone / ordinateur au nouveau réseau puis revenez dans l’application.' : ''}`,
-    reset: `Retour au nom Couveuse-ESP32-XXXX et au mot de passe d’origine (affiché dans l’écran Wi-Fi de la couveuse). Les appareils connectés devront s’y reconnecter.`,
-    wifi: `La couveuse rejoint le réseau « ${ssid.trim()} » pour passer en ligne (synchronisation Cloud). Le point d’accès reste ouvert pendant la tentative.`,
+    reset: `Retour au nom Couveuse-XXXX et au mot de passe d’origine (affiché dans l’écran Wi-Fi de la couveuse). Les appareils connectés devront s’y reconnecter.`,
+    wifi: `La couveuse rejoint le réseau « ${ssid.trim()} » pour passer en ligne (accès depuis Internet). Le point d’accès reste ouvert pendant la tentative.`,
   };
 
   const apply = (kind) => {
@@ -281,7 +298,7 @@ function NetworkSettings({ client, info, password, onChanged }) {
               {ap.custom && <Badge size="sm" tone="outline">personnalisé</Badge>}
             </p>
             <p className="text-caption text-ink-soft">
-              {ap.on ? `Adresse ${ap.ip || '192.168.4.1'} · ${ap.clients ?? 0} appareil(s) connecté(s)` : 'Ouvrez-le pour piloter la couveuse sans Internet.'}
+              {ap.on ? `${ap.clients ?? 0} appareil(s) connecté(s)` : 'Ouvrez-le pour piloter la couveuse sans Internet.'}
             </p>
           </div>
           {ap.on
@@ -312,26 +329,26 @@ function NetworkSettings({ client, info, password, onChanged }) {
               <Globe className="size-4 text-ink-soft" aria-hidden="true" />
               Mode en ligne
               {wifi.connected
-                ? <Badge size="sm" tone="ok">{`Wi-Fi « ${wifi.ssid} » · ${wifi.ip}`}</Badge>
+                ? <Badge size="sm" tone="ok">{`Wi-Fi « ${wifi.ssid} »`}</Badge>
                 : <Badge size="sm" tone={wifi.configured ? 'warn' : 'idle'}>{wifi.configured ? `« ${wifi.ssid} » injoignable` : 'Hors ligne'}</Badge>}
-              {wifi.connected && <Badge size="sm" tone={info?.cloud?.online ? 'ok' : 'warn'}>{info?.cloud?.online ? 'Cloud synchronisé' : 'Cloud non joint'}</Badge>}
+              {wifi.connected && <Badge size="sm" tone={info?.cloud?.online ? 'ok' : 'warn'}>{info?.cloud?.online ? 'En ligne' : 'Pas encore en ligne'}</Badge>}
             </p>
             <div className="flex flex-wrap items-end gap-3">
               <Field label="Réseau Wi-Fi de la ferme" className="min-w-[12rem] flex-1">
                 <input className="input-field" list="own-wifi-networks" autoComplete="off" spellCheck={false} value={ssid} onChange={(event) => setSsid(event.target.value)} />
               </Field>
-              <datalist id="own-wifi-networks">{networks.map((n) => <option key={n.ssid} value={n.ssid}>{`${n.rssi} dBm${n.open ? ' · ouvert' : ''}`}</option>)}</datalist>
+              <datalist id="own-wifi-networks">{networks.map((n) => <option key={n.ssid} value={n.ssid}>{`${signalLabel(n.rssi)}${n.open ? ' · sans mot de passe' : ''}`}</option>)}</datalist>
               <Field label="Mot de passe du Wi-Fi" error={wifiError} className="min-w-[12rem] flex-1">
                 <input className="input-field" type="password" autoComplete="off" value={wifiPass} onChange={(event) => setWifiPass(event.target.value)} />
               </Field>
               <Button type="button" variant="ghost" icon={Search} loading={scanning} onClick={scan}>Rechercher</Button>
               <Button type="submit" variant="primary" icon={Globe} loading={busy === 'wifi'} disabled={!ssid.trim() || Boolean(wifiError)}>Passer en ligne</Button>
             </div>
-            <p className="text-caption text-ink-soft">La synchronisation Cloud demande aussi la clé Cloud (carte « Cette couveuse »).</p>
+            <p className="text-caption text-ink-soft">Pour être visible en ligne, la couveuse a aussi besoin de sa clé de connexion (carte « Cette couveuse »).</p>
           </form>
         ) : (
           <p className="border-t border-line pt-4 text-caption text-ink-soft">
-            Un SLAVE ne se connecte pas à Internet : il passe par son MASTER (ESP-NOW). Le mode en ligne se règle sur le MASTER.
+            Un SLAVE ne se connecte pas à Internet : il passe par son MASTER, sans fil. Le mode en ligne se règle sur le MASTER.
           </p>
         )}
       </div>
@@ -355,6 +372,8 @@ export default function OfflineEquipements() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [confirm, setConfirm] = useState(null);
+  // Par le point d'accès de la couveuse : aucun mot de passe de maintenance.
+  const unlocked = Boolean(password || info?.maintenance?.direct);
 
   const load = useCallback(async () => {
     if (!client) return;
@@ -426,7 +445,7 @@ export default function OfflineEquipements() {
     <div className="space-y-6">
       <PageHeader
         title="Équipements"
-        description="Chaque couveuse est désignée par son CLOUD_INCUBATOR_ID. Associez-la à un MASTER ou laissez-la autonome : la régulation reste locale dans tous les cas."
+        description="Chaque couveuse a son propre numéro. Associez-la à un MASTER ou laissez-la autonome : la régulation reste locale dans tous les cas."
         actions={(
           <>
             <Button icon={RefreshCw} onClick={load}>Actualiser</Button>
@@ -437,10 +456,10 @@ export default function OfflineEquipements() {
       {error && <Alert tone="crit" title="Liste indisponible">{error}</Alert>}
       {data && !data.key && (
         <Alert tone="warn" title="Clé réseau de l’installation absente">
-          Sans clé, la radio ESP-NOW reste coupée : aucune couveuse ne peut être détectée ni associée. Renseignez-la ci-dessous.
+          Sans clé, la liaison sans fil reste coupée : aucune couveuse ne peut être détectée ni associée. Renseignez-la ci-dessous.
         </Alert>
       )}
-      {!password && <Unlock onUnlock={setPassword} />}
+      {!unlocked && <Unlock onUnlock={setPassword} />}
 
       {data?.role === 'unconfigured' && (
         <Alert tone="warn" title="Couveuse à configurer"
@@ -472,7 +491,7 @@ export default function OfflineEquipements() {
               <ul className="divide-y divide-line">
                 {members.map((member) => (
                   <ModuleRow key={member.id} entry={{ ...member, role: 'slave' }} busy={busy} onAction={onAction}
-                    actions={password ? organiseActions({ ...member, role: 'slave' }, { isMember: true }).filter((op) => member.online || op === 'leave') : []}>
+                    actions={unlocked ? organiseActions({ ...member, role: 'slave' }, { isMember: true }).filter((op) => member.online || op === 'leave') : []}>
                     {member.online
                       ? <Badge tone="ok" size="sm" dot>En ligne</Badge>
                       : <Badge tone="warn" size="sm" dot>Injoignable{member.last_seen_s >= 0 ? ` · vue ${formatRelative(Date.now() - member.last_seen_s * 1000)}` : ''}</Badge>}
@@ -491,7 +510,7 @@ export default function OfflineEquipements() {
               <ul className="divide-y divide-line">
                 {detected.map((entry) => (
                   <ModuleRow key={`${entry.id}:${entry.role}:${entry.master_id}`} entry={entry} busy={busy} onAction={onAction}
-                    actions={password ? organiseActions(entry, { isMember: memberIds.has(entry.id) }) : []}>
+                    actions={unlocked ? organiseActions(entry, { isMember: memberIds.has(entry.id) }) : []}>
                     {entry.role === 'master'
                       ? <span className="text-caption text-ink-soft">{entry.members} SLAVE{entry.members > 1 ? 'S' : ''}</span>
                       : entry.assigned
@@ -505,7 +524,7 @@ export default function OfflineEquipements() {
             )}
             {detected.some((entry) => entry.conflict) && (
               <Alert tone="crit" className="mt-3" title="Identifiant en double">
-                Deux couveuses annoncent le même CLOUD_INCUBATOR_ID (firmware recopié ?). Toute association est bloquée pour cet ID :
+                Deux couveuses annoncent le même numéro. Toute association est bloquée pour ce numéro :
                 connectez-vous à l’un d’eux et générez-lui un nouvel identifiant.
               </Alert>
             )}
@@ -513,8 +532,8 @@ export default function OfflineEquipements() {
         </div>
       )}
 
-      {password && info && <OwnSettings client={client} info={info} password={password} onChanged={async () => { await refreshInfo().catch(() => {}); await load(); }} />}
-      {password && info && <NetworkSettings client={client} info={info} password={password} onChanged={async () => { await refreshInfo().catch(() => {}); }} />}
+      {unlocked && info && <OwnSettings client={client} info={info} password={password} onChanged={async () => { await refreshInfo().catch(() => {}); await load(); }} />}
+      {unlocked && info && <NetworkSettings client={client} info={info} password={password} onChanged={async () => { await refreshInfo().catch(() => {}); }} />}
 
       <ConfirmDialog open={Boolean(confirm)} onClose={() => setConfirm(null)}
         variant={confirm?.op === 'leave' ? 'danger' : 'primary'}

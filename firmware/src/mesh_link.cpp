@@ -913,6 +913,12 @@ void meshConfig(MeshConfigInfo& info) {
   }
 }
 
+bool meshKeyHex(char* out, size_t size) {
+  if (!keyOk || size < 2 * kMeshKeyLen + 1) return false;
+  for (size_t i = 0; i < kMeshKeyLen; i++) snprintf(out + 2 * i, 3, "%02x", meshKey[i]);
+  return true;
+}
+
 const char* saveMeshKey(const char* keyHex) {
   // Chaine vide : supprime la valeur du portail (retour a celle du firmware).
   if (keyHex[0]) {

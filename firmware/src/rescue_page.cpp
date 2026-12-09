@@ -173,8 +173,14 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
     <div class="msg" id="rebootMsg" role="status"></div>
   </div>
   <div class="card">
+    <h2>Remise à l'état d'usine</h2>
+    <p class="note">Efface le rôle MASTER/SLAVE, le nom, le Wi-Fi, le point d'accès, les réglages d'incubation, les alarmes et le journal des mesures. La couveuse redémarre « A CONFIGURER », prête pour l'assistant. Son identifiant et la calibration de l'écran sont conservés.</p>
+    <div class="row"><button class="d" id="factory">Remettre à l'état d'usine</button></div>
+    <div class="msg" id="factoryMsg" role="status"></div>
+  </div>
+  <div class="card">
     <h2>Mot de passe de maintenance</h2>
-    <p class="note">Demandé pour modifier le Wi-Fi, le réseau, le point d'accès, mettre à jour ou redémarrer. Utilisateur <code>admin</code>. Il n'est conservé que dans cet onglet.</p>
+    <p class="note">Inutile ici : connecté au point d'accès de la couveuse, aucun mot de passe n'est demandé. Il n'est exigé que par le Wi-Fi de la ferme et pour la mise à jour. Utilisateur <code>admin</code>, conservé seulement dans cet onglet.</p>
     <div class="row"><button id="forget">Oublier le mot de passe</button></div>
   </div>
 </section>
@@ -194,12 +200,15 @@ function rows(id,list){$(id).innerHTML=list.map(function(r){return'<dt>'+esc(r[0
 function tab(){var h=location.hash.slice(1)||'etat';[].forEach.call(document.querySelectorAll('section'),function(s){s.className=s.id==h?'on':''});
 [].forEach.call(document.querySelectorAll('nav a'),function(a){a.className=a.getAttribute('href')=='#'+h?'on':''})}
 addEventListener('hashchange',tab);tab();
-// Authentification de maintenance (en-tete explicite, jamais de dialogue navigateur)
-function pw(force){var p=sessionStorage.getItem('pw');if(!p||force){p=prompt('Mot de passe de maintenance (utilisateur admin) :');if(p)sessionStorage.setItem('pw',p)}return p}
-function api(path,body,retry){var h={};if(body){var p=pw();if(!p)return Promise.reject(new Error('Mot de passe requis'));h.Authorization='Basic '+btoa('admin:'+p)}
+// Authentification de maintenance (en-tete explicite, jamais de dialogue navigateur).
+// Par le point d'acces de la couveuse : aucun mot de passe. Il n'est demande que
+// si la couveuse le refuse (acces par le Wi-Fi de la ferme).
+function pw(force){var p=sessionStorage.getItem('pw');if(!p&&force){p=prompt('Mot de passe de maintenance (utilisateur admin) :');if(p)sessionStorage.setItem('pw',p)}return p}
+function api(path,body,retry){var h={};if(body){var p=pw();if(p)h.Authorization='Basic '+btoa('admin:'+p)}
 return fetch(path,{method:body?'POST':'GET',headers:h,body:body?new URLSearchParams(body):undefined}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){
 if(r.status==401&&body&&!retry){sessionStorage.removeItem('pw');if(pw(true))return api(path,body,true)}
 if(!r.ok)throw new Error(j.error||('Erreur '+r.status));return j})})}
+$('factory').onclick=function(){if(!confirm('Remettre la couveuse à l’état d’usine ? Tous ses réglages seront effacés.'))return;if(!confirm('Confirmer l’effacement définitif ?'))return;api('/api/factory-reset',{confirm:'1'}).then(function(){msg('factoryMsg','Effacement… la couveuse redémarre en couveuse neuve.','ok')}).catch(function(e){msg('factoryMsg',e.message,'crit')})};
 $('forget').onclick=function(){sessionStorage.removeItem('pw');alert('Mot de passe oublié.')};
 // Etat
 function liveCards(l){if(!l)return'<p class="note">Pas encore de mesure.</p>';
@@ -300,7 +309,7 @@ $('meshSave').onclick=function(){if(!confirm('Enregistrer cette configuration ? 
 api('/api/mesh',{key:$('mk').value}).then(function(){msg('meshMsg','Enregistré. Redémarrez la couveuse (onglet Maintenance) pour l’appliquer.','ok')}).catch(function(e){msg('meshMsg',e.message,'crit')})};
 // OTA
 $('otaSend').onclick=function(){var f=$('bin').files[0];if(!f){msg('otaMsg','Choisissez un fichier .bin','warn');return}
-if(!confirm('Téléverser '+f.name+' ('+Math.round(f.size/1024)+' Ko) ? Le chauffage sera coupé pendant la mise à jour.'))return;var p=pw();if(!p)return;
+if(!confirm('Téléverser '+f.name+' ('+Math.round(f.size/1024)+' Ko) ? Le chauffage sera coupé pendant la mise à jour.'))return;var p=pw(true);if(!p)return;
 var x=new XMLHttpRequest(),fd=new FormData();fd.append('firmware',f,f.name);x.open('POST','/api/ota');x.setRequestHeader('Authorization','Basic '+btoa('admin:'+p));
 $('otaProg').hidden=false;x.upload.onprogress=function(e){if(e.lengthComputable)$('otaProg').value=e.loaded*100/e.total};
 x.onload=function(){var j={};try{j=JSON.parse(x.responseText)}catch(e){}if(x.status==200){msg('otaMsg','Mise à jour réussie. Redémarrage… la page se rechargera.','ok');setTimeout(function(){location.reload()},15000)}

@@ -15,8 +15,8 @@ Ce guide explique comment installer une couveuse et choisir son rôle : **MASTER
 | **SLAVE** | Couveuse reliée par radio (ESP-NOW) à un MASTER. Elle n'utilise jamais Internet : c'est son MASTER qui la relaie. |
 | **À configurer** | Couveuse neuve dont le rôle n'est pas encore choisi. Son point d'accès Wi-Fi est ouvert et elle attend l'assistant. |
 | **Identifiant (ID)** | Le `CLOUD_INCUBATOR_ID` de la couveuse, par exemple `6f233a97-67ce-4c74-af1b-8c79fe37877a`. C'est lui qui la désigne partout ; on l'abrège en `ID 6f233a97`. Vous n'avez jamais d'adresse MAC à saisir. |
-| **Clé de l'installation** | Clé secrète de 64 caractères, **identique sur toutes les couveuses d'une installation**. Sans elle, un MASTER et ses SLAVES ne se reconnaissent pas. L'assistant la génère pour votre premier MASTER, puis la mémorise sur votre téléphone ou ordinateur pour les couveuses suivantes. |
-| **Mot de passe de maintenance** | Demandé pour toute modification. Sur une couveuse neuve, c'est le mot de passe de son point d'accès, sauf si `MAINTENANCE_PASSWORD` a été défini dans le firmware. |
+| **Clé de l'installation** | Clé secrète qui protège la liaison radio entre le MASTER et ses SLAVES. **Vous ne la voyez jamais** : l'application la crée en installant le premier MASTER, la mémorise, puis la transmet elle-même à chaque SLAVE. |
+| **Mot de passe de maintenance** | **Jamais demandé dans l'assistant.** Connecté au Wi-Fi (point d'accès) d'une couveuse, le téléphone est sur place : la couveuse accepte ses réglages sans mot de passe. Il n'est demandé que si l'on passe par le Wi-Fi de la ferme, et pour la mise à jour par le portail. |
 
 Ce qu'il faut avoir sous la main :
 - L'**application Smart Incubator** : l'APK Android ou le logiciel Desktop. Un navigateur ne peut pas configurer une couveuse depuis le site Cloud en HTTPS.
@@ -40,7 +40,7 @@ pio run -t upload
 
 Il n'y a plus d'environnement `master` ou `slave`.
 
-Après le téléversement, l'écran *Système* affiche `A CONFIGURER xxxxxxxx`, où `xxxxxxxx` est le début de l'ID. Le point d'accès **`Couveuse-ESP32-XXXX`** est alors ouvert ; XXXX est propre à chaque couveuse.
+Après le téléversement, l'écran *Système* affiche `A CONFIGURER xxxxxxxx`, où `xxxxxxxx` est le début de l'ID. Le point d'accès **`Couveuse-XXXX`** est alors ouvert ; XXXX est propre à chaque couveuse.
 
 ---
 
@@ -56,55 +56,45 @@ Plusieurs chemins mènent au même assistant :
 
 L'assistant suit ces étapes :
 
-**Couveuse → Alimentation → Connexion → Wi-Fi (MASTER) → Configuration → Retour → Terminé**
+- MASTER : **Couveuse → Alimentation → Connexion → Réseau → Configuration → Retour → Terminé**
+- SLAVE : **Couveuse → Alimentation → Connexion → Configuration → Retour → Terminé** (rien à saisir à part le nom)
 
 Si l'application se recharge pendant l'installation (changement de Wi-Fi, par exemple), l'assistant reprend à l'étape en cours. Les mots de passe, eux, ne sont jamais conservés : il les redemande.
 
 ---
 
-## 4. Installer un MASTER
+## 4. Installer le MASTER (première couveuse)
 
-Commencez toujours par le MASTER : les SLAVES s'y rattachent ensuite.
+Commencez toujours par le MASTER : les SLAVES s'y relient ensuite.
 
-1. **Couveuse**
-   - **Nom** : par exemple « Bâtiment A » (24 caractères au maximum).
-   - **Rôle** : choisissez **MASTER**.
-   - **Clé de l'installation** : pour votre premier MASTER, cliquez **Générer une clé**. **Notez-la** si vous configurerez des couveuses depuis un autre appareil. Si vous avez déjà une installation, collez sa clé.
-   - **Synchronisation Cloud** (facultatif) : collez l'identifiant et la clé préparés dans le Cloud (voir §6). Vous pouvez aussi le faire plus tard.
+1. **Couveuse** : choisissez **Première couveuse (MASTER)** et donnez-lui un nom, par exemple « Bâtiment A ».
 2. **Alimentation** : allumez la couveuse.
-3. **Connexion**
-   - Dans les réglages Wi-Fi du téléphone, connectez-vous à `Couveuse-ESP32-XXXX`, puis revenez dans l'application.
-   - La couveuse apparaît automatiquement, avec son nom, son ID et le badge *À configurer*.
-   - Saisissez le **mot de passe de maintenance**, puis **Suivant**.
-   - Si l'assistant affiche « … est déjà un MASTER enregistré », votre téléphone est encore sur le Wi-Fi d'une autre couveuse : connectez-vous à celui de la nouvelle.
-4. **Wi-Fi de la ferme**
-   - Cliquez **Rechercher les réseaux**, choisissez le réseau et saisissez son mot de passe.
-   - Vous pouvez aussi cliquer **Sans Wi-Fi (local uniquement)** : le MASTER fonctionne alors hors ligne, et on le supervise sur son propre point d'accès.
-5. **Configuration** : cliquez **Configurer la couveuse**.
-   - Chaque réglage est confirmé par la couveuse : nom, clé, Wi-Fi, clé Cloud, rôle MASTER.
-   - La couveuse redémarre ensuite.
+3. **Connexion** : dans les réglages Wi-Fi du téléphone, connectez-vous à `Couveuse-XXXX` (mot de passe `couveuse123`), puis revenez dans l'application. La couveuse apparaît toute seule : **Suivant**.
+4. **Réseau**
+   - **Réseau de l'installation** : le nom proposé (« Couveuse Bâtiment A ») et un **nouveau mot de passe** de 8 caractères au moins. C'est le Wi-Fi que le MASTER diffuse pour piloter les couveuses sans Internet.
+   - **Mode en ligne (facultatif)** : *Rechercher*, choisissez le Wi-Fi de la ferme et saisissez son mot de passe. Laissez vide pour rester hors ligne.
+5. **Configuration** : **Configurer en MASTER**. Chaque réglage est confirmé, puis la couveuse redémarre.
 6. **Retour**
-   - Avec Wi-Fi : la couveuse rejoint la box et son point d'accès disparaît. Reconnectez le téléphone à votre réseau habituel.
-   - Sans Wi-Fi : restez sur le point d'accès de la couveuse.
-   - Cliquez **Terminer l'installation**. Le MASTER est enregistré dans l'application (*Connexion au MASTER*).
+   - Hors ligne : connectez le téléphone au nouveau réseau du MASTER. L'assistant affiche « MASTER joint ».
+   - En ligne : reconnectez le téléphone au Wi-Fi de la ferme.
+   - **Terminer l'installation**, puis **Ajouter une couveuse SLAVE** pour enchaîner.
 
 ---
 
-## 5. Installer un SLAVE
+## 5. Ajouter un SLAVE (couveuse supplémentaire)
 
-1. **Couveuse**
-   - **Nom** : par exemple « Couveuse Nord ».
-   - **Rôle** : choisissez **SLAVE d'un MASTER existant**.
-   - **MASTER de rattachement** : choisissez-le dans la liste. Si ce MASTER n'est pas enregistré sur cet appareil, choisissez *Autre MASTER (identifiant)* et collez son ID.
-   - **Clé de l'installation** : elle est déjà remplie si elle est mémorisée sur cet appareil. Sinon, collez **la même clé que son MASTER**.
-2. **Alimentation** : allumez la couveuse, **à portée radio du MASTER** (même bâtiment, quelques dizaines de mètres sans gros obstacle).
-3. **Connexion** : connectez le téléphone au Wi-Fi `Couveuse-ESP32-XXXX` de la **nouvelle** couveuse et saisissez le mot de passe de maintenance.
-4. **Configuration** : cliquez **Configurer la couveuse**. Elle reçoit son nom, la clé et le rôle SLAVE avec son MASTER, puis redémarre.
-5. **Retour**
-   - Connectez le téléphone au réseau de son MASTER : son point d'accès, ou le Wi-Fi de la ferme.
-   - L'assistant suit l'association : « en attente du MASTER », puis « association en cours », puis **« Couveuse associée à son MASTER »**.
-   - **Vous n'avez rien à cliquer côté MASTER** : c'est le MASTER choisi, et lui seul, qui l'associe dès qu'il la reçoit.
-6. **Terminé** : la couveuse apparaît dans *Équipements → SLAVES de ce MASTER* avec le badge *En ligne*. Elle apparaît aussi dans le *Tableau de bord*, *Mes couveuses* et *Supervision et pilotage*.
+Comme pour un module supplémentaire du système domotique : **aucune clé, aucun identifiant, aucun mot de passe** à saisir pour une couveuse neuve.
+
+1. **Couveuse** : téléphone **connecté au réseau du MASTER**, choisissez **Couveuse supplémentaire (SLAVE)** et donnez-lui un nom. L'assistant indique le MASTER auquel elle sera reliée (celui auquel l'application est connectée ; s'il y en a plusieurs, choisissez-le).
+2. **Alimentation** : allumez la couveuse **à portée radio du MASTER**.
+3. **Connexion** : connectez le téléphone au Wi-Fi `Couveuse-XXXX` de la **nouvelle** couveuse. Elle apparaît toute seule : **Suivant**.
+4. **Configuration** : **Configurer en SLAVE**. Elle reçoit son nom, la clé de l'installation et son MASTER, puis redémarre.
+5. **Retour** : reconnectez le téléphone au réseau du MASTER. L'assistant affiche **« Couveuse reliée à son MASTER »** : le MASTER l'a associée tout seul, il n'y a rien à faire de son côté.
+6. **Terminé** : elle apparaît dans *Mes couveuses*, le *Tableau de bord* et *Supervision et pilotage*.
+
+> Pas de MASTER connu sur ce téléphone ? Restez connecté au Wi-Fi du MASTER et appuyez sur **Commencer** : l'application le reconnaît et récupère elle-même la clé de l'installation. Rien à saisir, même depuis un autre téléphone.
+>
+> En résumé : **Wi-Fi du MASTER → Wi-Fi de la nouvelle couveuse → retour sur le Wi-Fi du MASTER**. C'est le MASTER qui reconnaît la couveuse (son identifiant et son adresse MAC) et l'associe.
 
 L'association est enregistrée dans les deux couveuses et survit aux coupures de courant.
 
@@ -118,7 +108,7 @@ Seul le MASTER se connecte au Cloud. Ses SLAVES y apparaissent automatiquement :
    - *Nouvelle couveuse* : donnez un nom. Un identifiant est créé dans votre compte.
    - *Déjà dans le compte* ou *Identifiant de la couveuse* : pour une couveuse existante.
 2. Cliquez **Générer la clé**. L'**identifiant** et la **clé** s'affichent **une seule fois** : copiez-les.
-3. Pendant l'installation du MASTER (§4, étape 1) : section *Synchronisation Cloud*, collez l'identifiant et la clé. Le Wi-Fi de la ferme est alors obligatoire.
+3. Une fois le MASTER installé **en mode en ligne** : application en mode OFFLINE → *Équipements → Cette couveuse* → collez l'identifiant et la clé → **Redémarrer**.
 4. Dans le Cloud, le MASTER passe de « En attente du premier contact » à « Connecté au serveur ». Ses SLAVES s'affichent dessous.
 
 Pour un MASTER **déjà installé** : application en mode OFFLINE → *Équipements → Cette couveuse → Clé de synchronisation Cloud* → collez la clé → **Redémarrer**.
@@ -131,9 +121,9 @@ Si vous perdez la clé : Cloud, menu **⋯** du MASTER → **Générer une nouve
 
 Chaque couveuse sert sa propre page web :
 
-1. Connectez-vous au Wi-Fi `Couveuse-ESP32-XXXX` de la couveuse.
+1. Connectez-vous au Wi-Fi `Couveuse-XXXX` de la couveuse.
 2. Ouvrez **http://192.168.4.1**.
-3. Les modifications demandent le mot de passe de maintenance, avec l'utilisateur `admin`.
+3. Connecté à son point d'accès, aucun mot de passe n'est demandé (sauf pour la mise à jour du firmware : utilisateur `admin`).
 
 Dans l'onglet **MASTER / SLAVE**, une couveuse *À configurer* propose **Configurer en MASTER** et **Configurer en SLAVE**. On y règle aussi le nom, la clé d'installation et la clé Cloud.
 
@@ -152,6 +142,7 @@ Ces actions se font dans **Équipements**, connecté au MASTER concerné.
 | Transformer un SLAVE en MASTER | **Rôle MASTER** → confirmer. Vous pouvez aussi relancer l'assistant avec le rôle MASTER. |
 | Transformer un MASTER en SLAVE | Relancez l'assistant sur cette couveuse avec le rôle SLAVE. Ses anciens SLAVES sont libérés. |
 | Retrouver physiquement une couveuse | **Identifier** : elle bipe. |
+| Repartir de zéro (couveuse revendue, déplacée, mal configurée) | **Remise à l'état d'usine** : écran tactile *Menu → Système → Etat d'usine* (appuyer deux fois : « Confirmer ? »), ou application *Équipements → Cette couveuse → Remettre à l'état d'usine*, ou portail onglet *Maintenance*. Effacés : rôle, nom, Wi-Fi, point d'accès, réglages d'incubation, alarmes, journal des mesures. Conservés : l'identifiant et la calibration de l'écran. Elle redémarre « À CONFIGURER ». Un MASTER remis à zéro doit être réinstallé, puis ses SLAVES rajoutés avec l'assistant. |
 
 ---
 
@@ -159,10 +150,10 @@ Ces actions se font dans **Équipements**, connecté au MASTER concerné.
 
 | Symptôme | Cause probable | Solution |
 |---|---|---|
-| « Recherche de la couveuse… » ne s'arrête pas | Le téléphone n'est pas sur le Wi-Fi de la couveuse, ou Android a quitté ce Wi-Fi parce qu'il n'a pas Internet | Reconnectez-vous à `Couveuse-ESP32-XXXX` et acceptez de « rester connecté sans Internet ». Sur Android, autorisez l'accès au réseau local. |
+| « Recherche de la couveuse… » ne s'arrête pas | Le téléphone n'est pas sur le Wi-Fi de la couveuse, ou Android a quitté ce Wi-Fi parce qu'il n'a pas Internet | Reconnectez-vous à `Couveuse-XXXX` et acceptez de « rester connecté sans Internet ». Sur Android, autorisez l'accès au réseau local. |
 | Le point d'accès n'apparaît pas | Couveuse déjà configurée (MASTER relié à la box, ou SLAVE avec sa clé) | Écran tactile : menu Wi-Fi → **Point d'accès local : ON**. |
-| « Mot de passe de maintenance incorrect » | Mauvais mot de passe | Sur une couveuse neuve, essayez celui du point d'accès. |
-| Le SLAVE reste « en attente du MASTER » | Clé d'installation différente, MASTER éteint ou hors de portée | Comparez l'**empreinte** de la clé (8 caractères) dans *Équipements* sur les deux couveuses, puis rapprochez-les. |
+| « La couveuse demande un mot de passe » | Le téléphone passe par le Wi-Fi de la ferme, pas par le Wi-Fi de la couveuse | Connectez le téléphone directement au Wi-Fi (point d'accès) de la couveuse : plus aucun mot de passe n'est demandé. |
+| Le SLAVE reste « en attente du MASTER » | MASTER éteint ou hors de portée, ou clé différente (MASTER réinstallé depuis un autre appareil) | Rapprochez les couveuses. Sinon comparez l'**empreinte** de la clé (8 caractères) dans *Équipements* sur les deux, et relancez l'assistant sur le SLAVE. |
 | « 19 SLAVES au maximum par MASTER » | MASTER plein | Installez un second MASTER. |
 | Badge **ID en double** | Deux couveuses portent le même ID (même `cloud_secrets.h` flashé deux fois) | Sur l'une des deux : *Équipements → Cette couveuse → Générer un nouvel ID* → **Redémarrer**. |
 | La couveuse redémarre sans raison | Alimentation trop faible, ou plantage | Relevez la ligne « cause du demarrage » sur le port série : **9** indique une alimentation trop faible. |

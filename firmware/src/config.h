@@ -53,5 +53,5 @@
 #define JOURNAL_MAX        10
 #define FALLBACK_EPOCH     1767225600UL
 
-#define AP_SSID  "Couveuse-ESP32"
+#define AP_SSID  "Couveuse"  // point d'acces : Couveuse-XXXX (sans terme technique)
 #define AP_PASS  "couveuse123"

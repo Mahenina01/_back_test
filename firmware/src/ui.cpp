@@ -1,3 +1,6 @@
+// Ecran tactile ILI9341 320x240 (paysage) : theme clair, polices FreeSansBold,
+// grandes zones tactiles. Uniquement l'affichage et la saisie : la regulation,
+// les capteurs, les relais et les communications restent dans leurs modules.
 #include <TFT_eSPI.h>
 #include <Preferences.h>
 #include <WiFi.h>
@@ -14,27 +17,30 @@
 #include "wifi_config.h"
 #include "identity.h"
 
+// ---------------------------------------------------------------- Theme clair
 #define COL(r, g, b) ((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
-#define C_RED      COL(255, 59, 48)
-#define C_ORANGE   COL(255, 159, 28)
-#define C_YELLOW   COL(255, 204, 0)
-#define C_BLUE     COL(52, 152, 255)
-#define C_BLUE_DIM COL(30, 80, 140)
-#define C_GREEN    COL(52, 199, 89)
-#define C_CREAM    COL(240, 220, 170)
-#define C_DIM      COL(150, 160, 175)
-#define C_DARK     COL(60, 66, 78)
-#define C_SLEEP    COL(80, 86, 100)
-#define C_LINE     COL(40, 46, 58)
-#define C_BORDER   COL(90, 100, 120)
-#define C_OK       COL(21, 128, 61)
-#define C_WARN     COL(153, 27, 27)
-#define C_GRAY     COL(51, 65, 85)
-#define C_BTN      COL(30, 41, 59)
-#define C_NAVY     COL(8, 42, 96)
-#define C_PANEL    COL(17, 26, 44)
-#define C_PANEL_HI COL(24, 38, 62)
-#define C_SKY      COL(20, 130, 235)
+#define C_BG        COL(238, 242, 247)  // fond gris tres clair
+#define C_CARD      COL(255, 255, 255)  // cartes et boutons secondaires
+#define C_LINE      COL(210, 218, 229)  // bordures
+#define C_INK       COL(17, 32, 56)     // texte principal (bleu nuit)
+#define C_SOFT      COL(90, 106, 128)   // texte secondaire
+#define C_MUTED     COL(150, 162, 178)  // etat OFF / inactif
+#define C_TRACK     COL(225, 231, 239)  // fond des jauges
+#define C_BLUE      COL(29, 95, 209)    // bleu professionnel (action principale)
+#define C_BLUE_DK   COL(18, 60, 140)
+#define C_BLUE_LT   COL(228, 237, 252)
+#define C_TEAL      COL(12, 160, 156)   // turquoise (accent)
+#define C_TEAL_LT   COL(221, 245, 243)
+#define C_ORANGE    COL(230, 112, 10)   // chauffage actif
+#define C_ORANGE_LT COL(255, 238, 222)
+#define C_AMBER     COL(196, 134, 0)
+#define C_AMBER_LT  COL(255, 245, 210)
+#define C_RED       COL(212, 44, 44)
+#define C_RED_LT    COL(253, 230, 230)
+#define C_GREEN     COL(20, 145, 85)
+#define C_SLEEP     COL(80, 86, 100)    // veille : ecran sombre
+
+static constexpr int HEADER_H = 34;
 
 namespace Ui {
 
@@ -42,6 +48,7 @@ static TFT_eSPI tft;
 
 enum Scr : uint8_t { S_DASH, S_MENU, S_TEMP, S_HUM, S_TURN, S_WATER, S_RTC, S_WIFI, S_WIFI_SETUP, S_ALARM, S_INFO, S_SLEEP };
 static Scr scr = S_DASH;
+static Scr backTo = S_MENU;  // Temperature / Humidite / Reservoir ouverts depuis le Dashboard ou le menu
 
 static uint32_t lastActivity = 0, lastTick = 0, lastPoll = 0, pressMs = 0, repMs = 0, confirmUntil = 0;
 static bool wasT = false, repeatable = false, dirty = false;
@@ -53,73 +60,252 @@ static bool wifiPasswordSelected = false;
 static uint8_t wifiKeyboardMode = 0;
 static const char* wifiSaveError = nullptr;
 
-struct Btn { int16_t x, y, w, h; const char* label; uint16_t bg, fg; };
+// ---------------------------------------------------------------- Polices
+// Polices integrees (2 = 16 px, 4 = 26 px, 6 = chiffres 48 px) et polices
+// grasses FreeSansBold (LOAD_GFXFF) pour les titres, valeurs et boutons.
+enum : uint8_t { F_SMALL = 2, F_NUM = 4, F_BIGNUM = 6, F_BODY = 20, F_MED, F_LARGE, F_HUGE };
 
-static bool hit(const Btn& b, int x, int y, int pad = 0) {
-  return x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad;
-}
-
-static void drawBtn(const Btn& b, const char* label = nullptr) {
-  const char* l = label ? label : b.label;
-  tft.fillRoundRect(b.x, b.y, b.w, b.h, 6, b.bg);
-  tft.drawRoundRect(b.x, b.y, b.w, b.h, 6, C_BORDER);
-  int font = (b.h < 30 || (int)strlen(l) * 14 > b.w - 8) ? 2 : 4;
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextPadding(0);
-  tft.setTextColor(b.fg, b.bg);
-  tft.drawString(l, b.x + b.w / 2, b.y + b.h / 2, font);
-}
-
-static const Btn B_MENU  = {6, 210, 150, 26, "ACCUEIL / MENU", C_BLUE_DIM, TFT_WHITE};
-static const Btn B_ALARM = {164, 210, 150, 26, "ALARMES", C_BTN, TFT_WHITE};
-static const Btn B_BACK  = {8, 204, 304, 32, "Retour", C_GRAY, TFT_WHITE};
-
-struct MItem { Btn b; Scr s; };
-static const MItem MENU[8] = {
-  {{8,   44, 70, 72, "Temp.",   C_BTN, TFT_WHITE}, S_TEMP},
-  {{86,  44, 70, 72, "Humid.",  C_BTN, TFT_WHITE}, S_HUM},
-  {{164, 44, 70, 72, "Retour.", C_BTN, TFT_WHITE}, S_TURN},
-  {{242, 44, 70, 72, "Reserv.", C_BTN, TFT_WHITE}, S_WATER},
-  {{8,  124, 70, 72, "Heure",   C_BTN, TFT_WHITE}, S_RTC},
-  {{86, 124, 70, 72, "Wi-Fi",   C_BTN, TFT_WHITE}, S_WIFI},
-  {{164,124, 70, 72, "Alarmes", C_BTN, TFT_WHITE}, S_ALARM},
-  {{242,124, 70, 72, "Systeme", C_BTN, TFT_WHITE}, S_INFO},
-};
-
-#define NCACHE 24
-static char cacheS[NCACHE][40];
-static uint16_t cacheC[NCACHE];
-static void cacheClear() { memset(cacheS, 0, sizeof cacheS); memset(cacheC, 0, sizeof cacheC); }
-
-static void txt(uint8_t id, const char* s, int x, int y, uint8_t font, uint16_t fg, int pad,
-                uint8_t datum = TL_DATUM, uint16_t bg = TFT_BLACK) {
-  if (id < NCACHE) {
-    if (cacheC[id] == fg && strncmp(cacheS[id], s, 39) == 0) return;
-    strncpy(cacheS[id], s, 39); cacheS[id][39] = 0; cacheC[id] = fg;
+static uint8_t useFont(uint8_t f) {
+  switch (f) {
+    case F_BODY:  tft.setFreeFont(&FreeSansBold9pt7b);  return 1;
+    case F_MED:   tft.setFreeFont(&FreeSansBold12pt7b); return 1;
+    case F_LARGE: tft.setFreeFont(&FreeSansBold18pt7b); return 1;
+    case F_HUGE:  tft.setFreeFont(&FreeSansBold24pt7b); return 1;
+    default:      tft.setFreeFont(nullptr);             return f;
   }
+}
+static int tw(const char* s, uint8_t f) { return tft.textWidth(s, useFont(f)); }
+static uint8_t smaller(uint8_t f) {
+  switch (f) {
+    case F_HUGE:  return F_LARGE;
+    case F_LARGE: return F_MED;
+    case F_MED:   return F_BODY;
+    case F_BODY:  return F_SMALL;
+    default:      return 0;
+  }
+}
+// Plus grande police (a partir de f) dont le texte tient dans maxW pixels.
+static uint8_t fit(const char* s, uint8_t f, int maxW) {
+  for (;;) {
+    if (tw(s, f) <= maxW) return f;
+    const uint8_t next = smaller(f);
+    if (!next) return f;
+    f = next;
+  }
+}
+// Texte sans fond (zone deja peinte).
+static void putT(const char* s, int x, int y, uint8_t f, uint16_t fg, uint8_t datum = TL_DATUM) {
+  const uint8_t n = useFont(f);
+  tft.setTextDatum(datum);
+  tft.setTextPadding(0);
+  tft.setTextColor(fg);
+  tft.drawString(s, x, y, n);
+}
+// Texte avec fond (efface l'ancien contenu).
+static void put(const char* s, int x, int y, uint8_t f, uint16_t fg, uint16_t bg, uint8_t datum = TL_DATUM, int pad = 0) {
+  const uint8_t n = useFont(f);
   tft.setTextDatum(datum);
   tft.setTextPadding(pad);
   tft.setTextColor(fg, bg);
-  tft.drawString(s, x, y, font);
+  tft.drawString(s, x, y, n);
   tft.setTextPadding(0);
+}
+
+#define NCACHE 32
+static char cacheS[NCACHE][40];
+static uint16_t cacheC[NCACHE];
+static void cacheClear() { memset(cacheS, 0, sizeof cacheS); memset(cacheC, 0, sizeof cacheC); }
+static bool changed(uint8_t id, const char* s, uint16_t fg) {
+  if (cacheC[id] == fg && strncmp(cacheS[id], s, 39) == 0) return false;
+  strncpy(cacheS[id], s, 39);
+  cacheS[id][39] = 0;
+  cacheC[id] = fg;
+  return true;
+}
+
+// Texte rafraichi : redessine seulement si le contenu ou la couleur change.
+static void txt(uint8_t id, const char* s, int x, int y, uint8_t font, uint16_t fg, int pad,
+                uint8_t datum = TL_DATUM, uint16_t bg = C_BG) {
+  if (id < NCACHE && !changed(id, s, fg)) return;
+  put(s, x, y, pad > 0 ? fit(s, font, pad) : font, fg, bg, datum, pad);
+}
+
+// ---------------------------------------------------------------- Formes et boutons
+struct Btn { int16_t x, y, w, h; const char* label; uint16_t bg, fg; };
+
+// Elements dessines a l'ecran (pour le retour visuel au toucher).
+struct Drawn { int16_t x, y, w, h, r; uint16_t fill, border; };
+static Drawn drawn[56];
+static uint8_t nDrawn = 0;
+static uint32_t drawGen = 0;  // change a chaque ecran redessine en entier
+
+static void remember(int x, int y, int w, int h, int r, uint16_t fill, uint16_t border) {
+  Drawn d;
+  d.x = x; d.y = y; d.w = w; d.h = h; d.r = r; d.fill = fill; d.border = border;
+  for (uint8_t i = 0; i < nDrawn; i++)
+    if (drawn[i].x == x && drawn[i].y == y) { drawn[i] = d; return; }
+  if (nDrawn < sizeof(drawn) / sizeof(drawn[0])) drawn[nDrawn++] = d;
+}
+static const Drawn* findDrawn(int x, int y) {
+  for (uint8_t i = 0; i < nDrawn; i++)
+    if (drawn[i].x == x && drawn[i].y == y) return &drawn[i];
+  return nullptr;
+}
+
+static void panel(int x, int y, int w, int h, int r, uint16_t fill, uint16_t border, uint16_t bg) {
+  tft.fillSmoothRoundRect(x, y, w, h, r, border, bg);
+  if (border != fill) tft.fillSmoothRoundRect(x + 1, y + 1, w - 2, h - 2, r - 1, fill, border);
+  remember(x, y, w, h, r, fill, border);
+}
+
+static void resetScreen(uint16_t bg) {
+  useFont(F_SMALL);
+  tft.fillScreen(bg);
+  cacheClear();
+  nDrawn = 0;
+  drawGen++;
+}
+
+static uint16_t edge(uint16_t fill) { return fill == C_CARD ? C_LINE : fill; }
+
+static void drawBtn(const Btn& b, const char* label = nullptr) {
+  const char* l = label ? label : b.label;
+  panel(b.x, b.y, b.w, b.h, b.h < 24 ? 5 : 9, b.bg, edge(b.bg), b.y < HEADER_H ? C_CARD : C_BG);
+  const uint8_t f = fit(l, b.h >= 30 ? F_MED : b.h >= 20 ? F_BODY : F_SMALL, b.w - 10);
+  putT(l, b.x + b.w / 2, b.y + b.h / 2, f, b.fg, MC_DATUM);
 }
 
 static void dynBtn(uint8_t id, const Btn& b, const char* label) {
-  if (strncmp(cacheS[id], label, 39) == 0) return;
-  strncpy(cacheS[id], label, 39); cacheS[id][39] = 0;
+  if (!changed(id, label, b.bg)) return;
   drawBtn(b, label);
 }
 
-static void title(const char* t) {
-  tft.fillScreen(TFT_BLACK);
-  cacheClear();
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextPadding(0);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.drawString(t, 8, 5, 4);
-  tft.drawFastHLine(0, 34, 320, C_ORANGE);
+// Retour visuel : anneau autour de l'element touche tant que le doigt reste pose.
+static Btn lastHit;
+static bool lastHitValid = false;
+static bool flashOn = false;
+static int16_t flashX = 0, flashY = 0;
+static uint32_t flashGen = 0;
+
+static bool hit(const Btn& b, int x, int y, int pad = 0) {
+  const bool in = x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad;
+  if (in) { lastHit = b; lastHitValid = true; }
+  return in;
+}
+static bool light(uint16_t c) {
+  const int r = (c >> 11) << 3, g = ((c >> 5) & 0x3F) << 2, b = (c & 0x1F) << 3;
+  return r * 3 + g * 6 + b > 1900;
+}
+static void ring(const Drawn& d, bool on) {
+  const uint16_t hi = light(d.fill) ? C_BLUE : C_INK;
+  tft.drawRoundRect(d.x, d.y, d.w, d.h, d.r, on ? hi : d.border);
+  tft.drawRoundRect(d.x + 1, d.y + 1, d.w - 2, d.h - 2, d.r - 1, on ? hi : d.fill);
+  tft.drawRoundRect(d.x + 2, d.y + 2, d.w - 4, d.h - 4, max(1, d.r - 2), on ? hi : d.fill);
 }
 
+// ---------------------------------------------------------------- Icones
+typedef void (*IconFn)(int cx, int cy, int r, uint16_t c, uint16_t bg);
+
+static void icHeat(int cx, int cy, int r, uint16_t c, uint16_t bg) {
+  const int s = r / 2, rin = s + s / 3 + 2, rout = s + (s * 2) / 3 + 5;
+  tft.fillCircle(cx, cy, s, c);
+  for (int k = 0; k < 8; k++) {
+    const float a = k * 0.785398f;
+    tft.drawWideLine(cx + cosf(a) * rin, cy + sinf(a) * rin, cx + cosf(a) * rout, cy + sinf(a) * rout, 2, c, bg);
+  }
+}
+static void icDrop(int cx, int cy, int r, uint16_t c, uint16_t) {
+  const int w = (r * 3) / 4;
+  tft.fillTriangle(cx, cy - r, cx - w, cy + r / 5, cx + w, cy + r / 5, c);
+  tft.fillCircle(cx, cy + r / 4, w, c);
+}
+static void icFan(int cx, int cy, int r, uint16_t c, uint16_t bg) {
+  for (int k = 0; k < 4; k++) {
+    const float a = k * 1.570796f + 0.4f;
+    tft.fillCircle(cx + (int)(cosf(a) * r * 0.55f), cy + (int)(sinf(a) * r * 0.55f), (int)(r * 0.42f), c);
+  }
+  tft.fillCircle(cx, cy, r / 5 + 1, bg);
+}
+static void icEgg(int cx, int cy, int r, uint16_t c, uint16_t) { tft.fillEllipse(cx, cy, (r * 3) / 4, r, c); }
+static void icTherm(int cx, int cy, int r, uint16_t c, uint16_t bg) {
+  tft.fillRoundRect(cx - 3, cy - r, 7, r + r / 2, 3, c);
+  tft.fillCircle(cx, cy + r / 2 + 1, r / 2 + 1, c);
+  tft.drawFastVLine(cx, cy - r + 3, r - 2, bg);
+}
+static void icWifi(int cx, int cy, int r, uint16_t c, uint16_t bg) {
+  tft.fillSmoothCircle(cx, cy, 2, c, bg);
+  for (int k = 1; k <= 3; k++) {
+    const int ro = 3 + (k * (r - 3)) / 3;
+    tft.drawArc(cx, cy, ro, ro - 2, 135, 225, c, bg, true);  // 180 = vers le haut
+  }
+}
+static void icBell(int cx, int cy, int r, uint16_t c, uint16_t) {
+  const int w = (r * 2) / 3;
+  tft.fillCircle(cx, cy - r / 3, w, c);
+  tft.fillRect(cx - w, cy - r / 3, 2 * w + 1, w + 1, c);
+  tft.fillRoundRect(cx - r, cy + r / 3, 2 * r + 1, 3, 1, c);
+  tft.fillCircle(cx, cy + r / 3 + 5, 2, c);
+  tft.fillRect(cx - 1, cy - r - 1, 3, 3, c);
+}
+static void icMenu(int cx, int cy, int r, uint16_t c, uint16_t) {
+  for (int i = -1; i <= 1; i++) tft.fillRoundRect(cx - r, cy + i * 6 - 1, 2 * r, 3, 1, c);
+}
+static void icClock(int cx, int cy, int r, uint16_t c, uint16_t bg) {
+  tft.fillSmoothCircle(cx, cy, r, c, bg);
+  tft.fillSmoothCircle(cx, cy, r - 3, bg, c);
+  tft.drawWideLine(cx, cy, cx, cy - r + 6, 2, c, bg);
+  tft.drawWideLine(cx, cy, cx + r - 7, cy, 2, c, bg);
+}
+static void icGear(int cx, int cy, int r, uint16_t c, uint16_t bg) {
+  for (int k = 0; k < 8; k++) {
+    const float a = k * 0.785398f;
+    tft.fillCircle(cx + (int)(cosf(a) * (r - 2)), cy + (int)(sinf(a) * (r - 2)), 3, c);
+  }
+  tft.fillCircle(cx, cy, r - 3, c);
+  tft.fillCircle(cx, cy, r / 3, bg);
+}
+static void icTank(int cx, int cy, int r, uint16_t c, uint16_t) {
+  tft.drawRoundRect(cx - r + 2, cy - r, 2 * r - 4, 2 * r, 4, c);
+  tft.drawRoundRect(cx - r + 3, cy - r + 1, 2 * r - 6, 2 * r - 2, 3, c);
+  tft.fillRect(cx - r + 6, cy, 2 * r - 12, r - 4, c);
+}
+static void icWarn(int cx, int cy, int, uint16_t c, uint16_t bg) {
+  tft.fillTriangle(cx, cy - 9, cx - 10, cy + 8, cx + 10, cy + 8, c);
+  tft.fillRect(cx - 1, cy - 3, 3, 7, bg);
+  tft.fillRect(cx - 1, cy + 5, 3, 2, bg);
+}
+static void degree(int x, int y, int r, uint16_t c) {
+  tft.drawCircle(x, y, r, c);
+  tft.drawCircle(x, y, r - 1, c);
+}
+
+// Interrupteur ON/OFF (piste + curseur).
+static void toggle(int x, int y, bool on, uint16_t onTrack, uint16_t onKnob, uint16_t bg) {
+  tft.fillSmoothRoundRect(x, y, 34, 18, 9, on ? onTrack : C_TRACK, bg);
+  tft.fillSmoothCircle(on ? x + 25 : x + 9, y + 9, 7, on ? onKnob : C_MUTED, on ? onTrack : C_TRACK);
+}
+
+// Bouton Point d'acces : etat reel (Net::apOn), turquoise quand il est ouvert.
+static void drawApBtn(const Btn& b, bool on) {
+  const uint16_t fill = on ? C_TEAL : C_CARD;
+  panel(b.x, b.y, b.w, b.h, 10, fill, on ? C_TEAL : C_LINE, C_BG);
+  const int cy = b.y + b.h / 2;
+  icWifi(b.x + 20, cy + 7, 15, on ? C_CARD : C_MUTED, fill);
+  putT("POINT D'ACCES", b.x + 40, cy - 18, F_SMALL, on ? C_CARD : C_SOFT);
+  putT(on ? "ON" : "OFF", b.x + 40, cy - 1, F_MED, on ? C_CARD : C_MUTED);
+  toggle(b.x + b.w - 42, cy + 1, on, C_CARD, C_TEAL, fill);
+}
+
+// ---------------------------------------------------------------- En-tete des ecrans
+static void title(const char* t) {
+  resetScreen(C_BG);
+  tft.fillRect(0, 0, 320, HEADER_H, C_CARD);
+  tft.drawFastHLine(0, HEADER_H, 320, C_LINE);
+  tft.fillRoundRect(0, 8, 5, 18, 2, C_BLUE);
+  put(t, 14, HEADER_H / 2, F_MED, C_INK, C_CARD, ML_DATUM);
+}
+
+// ---------------------------------------------------------------- Lignes de reglage (- valeur +)
 enum RT : uint8_t { R_F, R_U8, R_U16, R_I, R_FAN };
 struct Row { const char* label; void* p; RT type; float mn, mx, step; uint8_t dec; };
 
@@ -153,6 +339,9 @@ static const Row* rows = nullptr;
 static uint8_t nrows = 0;
 static int rowY0 = 40, rowPitch = 32;
 static bool rowSave = true;
+
+// Colonnes : libelle | valeur (alignee a droite en ROW_VAL_X) | - | +
+static constexpr int ROW_VAL_X = 190, ROW_MINUS_X = 198, ROW_PLUS_X = 258, ROW_BTN_W = 54;
 
 static void setRows(const Row* r, uint8_t n, int y0, int pitch, bool save) {
   rows = r; nrows = n; rowY0 = y0; rowPitch = pitch; rowSave = save;
@@ -190,39 +379,46 @@ static bool rowAdjust(const Row& r, int dir) {
 
 static void refreshRows() {
   for (uint8_t i = 0; i < nrows; i++) {
-    int cy = rowY0 + i * rowPitch + rowPitch / 2;
+    const int cy = rowY0 + i * rowPitch + rowPitch / 2;
     char b[16];
     rowVal(rows[i], b, sizeof b);
-    txt(i, b, 214, cy, 4, C_ORANGE, 64, MR_DATUM);
+    txt(i, b, ROW_VAL_X, cy, F_MED, C_BLUE, 66, MR_DATUM);
   }
+}
+
+static Btn rowBtn(uint8_t i, int dir) {
+  const int y = rowY0 + i * rowPitch;
+  Btn b = {static_cast<int16_t>(dir < 0 ? ROW_MINUS_X : ROW_PLUS_X), static_cast<int16_t>(y + 2), ROW_BTN_W,
+           static_cast<int16_t>(rowPitch - 4), dir < 0 ? "-" : "+",
+           static_cast<uint16_t>(dir < 0 ? C_CARD : C_BLUE_LT), C_BLUE};
+  return b;
 }
 
 static void drawRows() {
   for (uint8_t i = 0; i < nrows; i++) {
-    int y = rowY0 + i * rowPitch;
-    tft.setTextDatum(ML_DATUM);
-    tft.setTextPadding(0);
-    tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-    tft.drawString(rows[i].label, 8, y + rowPitch / 2, 2);
-    Btn m = {222, (int16_t)(y + 1), 44, (int16_t)(rowPitch - 2), "-", C_GRAY, TFT_WHITE};
-    Btn p = {270, (int16_t)(y + 1), 44, (int16_t)(rowPitch - 2), "+", C_GRAY, TFT_WHITE};
-    drawBtn(m); drawBtn(p);
+    const int y = rowY0 + i * rowPitch;
+    if (i) tft.drawFastHLine(10, y, 180, C_LINE);
+    put(rows[i].label, 12, y + rowPitch / 2, fit(rows[i].label, F_BODY, 116), C_INK, C_BG, ML_DATUM);
+    drawBtn(rowBtn(i, -1));
+    drawBtn(rowBtn(i, 1));
   }
   refreshRows();
 }
 
 static bool rowTouch(int x, int y) {
   for (uint8_t i = 0; i < nrows; i++) {
-    int ry = rowY0 + i * rowPitch;
+    const int ry = rowY0 + i * rowPitch;
     if (y < ry || y > ry + rowPitch) continue;
-    int dir = (x >= 216 && x <= 267) ? -1 : (x >= 268) ? 1 : 0;
+    const int dir = (x >= ROW_MINUS_X - 4 && x < ROW_PLUS_X - 3) ? -1 : (x >= ROW_PLUS_X - 3) ? 1 : 0;
     if (!dir) continue;
+    hit(rowBtn(i, dir), x, y, 6);
     if (rowAdjust(rows[i], dir)) { if (rowSave) dirty = true; refreshRows(); }
     return true;
   }
   return false;
 }
 
+// ---------------------------------------------------------------- Calibration tactile
 static const char* calKey() {
   static char k[8];
   snprintf(k, sizeof k, "calr%d", UI_ROTATION);
@@ -240,12 +436,10 @@ static bool loadCal() {
 
 static void runCal() {
   Core::wdtPause();
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextPadding(0);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.drawString("Touchez les coins", 160, 120, 4);
-  tft.calibrateTouch(cal, TFT_MAGENTA, TFT_BLACK, 15);
+  resetScreen(C_BG);
+  put("Touchez les coins", 160, 120, F_MED, C_INK, C_BG, MC_DATUM);
+  useFont(F_SMALL);
+  tft.calibrateTouch(cal, C_BLUE, C_BG, 15);
   Preferences p;
   p.begin("touch", false);
   p.putBytes(calKey(), cal, sizeof(cal));
@@ -254,163 +448,217 @@ static void runCal() {
   Core::wdtResume();
 }
 
-static uint16_t icCol[6];
-static int lastBarT = -1, lastBarH = -1;
+// ---------------------------------------------------------------- Dashboard
+//  0   [ Jour 12 (Phase 1)                         wifi   14:32 ]  en-tete (rouge si alarme)
+//  40  [ Temperature   37.6 C      ] [ Humidite      55 %        ]  cartes : valeur, jauge, cible
+//  144 [ Chauffage ] [ Ventilation ] [ Eau ]                         etats (couleur = actif)
+//  194 [ POINT D'ACCES  ON  (o) ] [ Alarmes ] [ Menu ]               raccourcis
+static const Btn D_TEMP = {8, 40, 148, 98, "Temperature", C_CARD, C_INK};
+static const Btn D_HUM  = {164, 40, 148, 98, "Humidite", C_CARD, C_INK};
+static const Btn D_TILE[3] = {
+  {8, 144, 96, 44, "Chauffage", C_CARD, C_INK},
+  {110, 144, 96, 44, "Ventilation", C_CARD, C_INK},
+  {212, 144, 100, 44, "Eau", C_CARD, C_INK},
+};
+static const Btn B_AP    = {8, 194, 142, 42, "POINT D'ACCES", C_CARD, C_INK};
+static const Btn B_ALARM = {156, 194, 80, 42, "Alarmes", C_CARD, C_INK};
+static const Btn B_MENU  = {242, 194, 70, 42, "Menu", C_BLUE, C_CARD};
+static const Btn B_BACK  = {8, 204, 304, 32, "Retour", C_CARD, C_INK};
 
-static void icSun(int cx, int cy, int r, uint16_t c) {
-  int rin = r + r / 3 + 1, rout = r + (r * 2) / 3 + 3, rc = rout + 1;
-  tft.fillRect(cx - rc, cy - rc, 2 * rc + 1, 2 * rc + 1, TFT_BLACK);
-  tft.fillCircle(cx, cy, r, c);
-  for (int k = 0; k < 8; k++) {
-    float a = k * 0.785398f;
-    tft.drawLine(cx + (int)(cosf(a) * rin), cy + (int)(sinf(a) * rin),
-                 cx + (int)(cosf(a) * rout), cy + (int)(sinf(a) * rout), c);
-  }
-}
-static void icDrop(int cx, int cy, int s, uint16_t c) {
-  tft.fillRect(cx - s, cy - s - 1, 2 * s + 1, 2 * s + 3, TFT_BLACK);
-  int r = (s * 3) / 4;
-  tft.fillTriangle(cx, cy - s, cx - r, cy + s / 5, cx + r, cy + s / 5, c);
-  tft.fillCircle(cx, cy + s / 4, r, c);
-}
-static void icFan(int cx, int cy, int r, uint16_t c) {
-  tft.fillRect(cx - r - 1, cy - r - 1, 2 * r + 3, 2 * r + 3, TFT_BLACK);
-  for (int k = 0; k < 4; k++) {
-    float a = k * 1.570796f + 0.4f;
-    tft.fillCircle(cx + (int)(cosf(a) * r * 0.55f), cy + (int)(sinf(a) * r * 0.55f), (int)(r * 0.42f), c);
-  }
-  tft.fillCircle(cx, cy, r / 5, TFT_BLACK);
-}
-static void icEgg(int cx, int cy, int r, uint16_t c) {
-  tft.fillRect(cx - r, cy - r - 1, 2 * r + 1, 2 * r + 3, TFT_BLACK);
-  tft.fillEllipse(cx, cy, (r * 3) / 4, r, c);
-}
-static void icon(uint8_t slot, uint16_t c, void (*fn)(int, int, int, uint16_t), int cx, int cy, int r) {
-  if (icCol[slot] == c) return;
-  icCol[slot] = c;
-  fn(cx, cy, r, c);
+enum : uint8_t { K_HEADER, K_TILE0, K_TILE1, K_TILE2, K_AP, K_ALARM, K_BAR_T, K_BAR_H, K_LINK, K_COUNT };
+static int32_t dashKey[K_COUNT];
+
+static void drawCard(const Btn& c, const char* label, uint16_t accent, IconFn ic) {
+  panel(c.x, c.y, c.w, c.h, 12, C_CARD, C_LINE, C_BG);
+  putT(label, c.x + 12, c.y + 9, F_BODY, C_SOFT);
+  ic(c.x + c.w - 20, c.y + 17, 9, accent, C_CARD);
 }
 
-static void bar(int x, int y, int w, float frac, uint16_t col, int* last) {
-  if (isnan(frac)) frac = 0;
-  int f = constrain((int)(frac * w), 0, w);
-  if (*last == f) return;
-  *last = f;
-  tft.fillRect(x, y, f, 6, col);
-  tft.fillRect(x + f, y, w - f, 6, C_LINE);
+// Valeur principale en tres grands caracteres, unite en exposant.
+static void cardValue(uint8_t id, const Btn& c, const char* v, bool celsius, uint16_t col) {
+  if (!changed(id, v, col)) return;
+  tft.fillRect(c.x + 8, c.y + 27, c.w - 16, 39, C_CARD);
+  putT(v, c.x + 12, c.y + 28, F_HUGE, col);
+  int ux = c.x + 12 + tw(v, F_HUGE) + 5;
+  if (celsius) { degree(ux + 3, c.y + 34, 3, col); ux += 10; }
+  putT(celsius ? "C" : "%", ux, c.y + 30, F_MED, col);
+}
+
+static void cardTarget(uint8_t id, const Btn& c, const char* v, bool celsius) {
+  if (!changed(id, v, C_INK)) return;
+  tft.fillRect(c.x + 8, c.y + 77, c.w - 16, 19, C_CARD);
+  putT("Cible", c.x + 12, c.y + 78, F_BODY, C_SOFT);
+  int x = c.x + 12 + tw("Cible", F_BODY) + 8;
+  putT(v, x, c.y + 78, F_BODY, C_INK);
+  x += tw(v, F_BODY) + 4;
+  if (celsius) { degree(x + 2, c.y + 81, 2, C_INK); x += 7; }
+  putT(celsius ? "C" : "%", x, c.y + 78, F_BODY, C_INK);
+}
+
+// Jauge : valeur actuelle + repere de la consigne.
+static void gauge(uint8_t key, const Btn& c, float frac, float target, uint16_t col) {
+  const int x = c.x + 12, y = c.y + 68, w = c.w - 24;
+  const int f = isnan(frac) ? 0 : constrain((int)(frac * w), 0, w);
+  const int t = isnan(target) ? -1 : constrain((int)(target * w), 0, w);
+  const int32_t k = f * 1024 + t + 1;
+  if (dashKey[key] == k) return;
+  dashKey[key] = k;
+  tft.fillRect(x - 2, y - 3, w + 4, 12, C_CARD);
+  tft.fillSmoothRoundRect(x, y, w, 6, 3, C_TRACK, C_CARD);
+  if (f >= 6) tft.fillSmoothRoundRect(x, y, f, 6, 3, col, C_CARD);
+  else if (f > 0) tft.fillRect(x, y, f, 6, col);
+  if (t >= 0) tft.fillRect(x + t - 1, y - 3, 3, 12, C_INK);
+}
+
+struct TileLook { const char* value; uint16_t fill, border, accent; };
+
+static void drawTile(uint8_t i, const TileLook& l, IconFn ic) {
+  const Btn& t = D_TILE[i];
+  panel(t.x, t.y, t.w, t.h, 10, l.fill, l.border, C_BG);
+  ic(t.x + 16, t.y + t.h / 2, 10, l.accent, l.fill);
+  const char* label = t.label;
+  if (tw(label, F_SMALL) > t.w - 34) label = "Ventil.";
+  putT(label, t.x + 31, t.y + 5, F_SMALL, C_SOFT);
+  putT(l.value, t.x + 31, t.y + 21, fit(l.value, F_MED, t.w - 35), l.accent);
+}
+
+static void drawDashHeader(AlarmId a) {
+  const uint16_t bg = a != AL_NONE ? C_RED : C_CARD;
+  tft.fillRect(0, 0, 320, HEADER_H - 1, bg);
+  tft.drawFastHLine(0, HEADER_H - 1, 320, a != AL_NONE ? C_RED : C_LINE);
+  if (a != AL_NONE) {
+    icWarn(18, 16, 10, C_CARD, C_RED);
+    char b[32];
+    snprintf(b, sizeof b, "ALARME : %s", Alarms::shortName(a));
+    putT(b, 36, HEADER_H / 2, fit(b, F_MED, 172), C_CARD, ML_DATUM);
+    return;
+  }
+  char b[16];
+  if (Control::day > 0) snprintf(b, sizeof b, "Jour %d", Control::day);
+  else snprintf(b, sizeof b, "Jour --");
+  putT(b, 12, HEADER_H / 2, F_MED, C_INK, ML_DATUM);
+  const char* ph = Control::phase == 0 ? "Phase 1" : Control::phase == 1 ? "Phase 2" : "Profil perso";
+  const int x = 12 + tw(b, F_MED) + 10, w = tw(ph, F_SMALL) + 20;
+  tft.fillSmoothRoundRect(x, 6, w, 21, 10, C_BLUE_LT, bg);
+  putT(ph, x + w / 2, 17, F_SMALL, C_BLUE, MC_DATUM);
+}
+
+static void drawAlarmBtn(int32_t code) {
+  const Btn& b = B_ALARM;
+  const bool unacked = code & 1, active = code & 2;
+  const uint16_t fill = unacked ? C_RED : active ? C_RED_LT : C_CARD;
+  const uint16_t fg = unacked ? C_CARD : active ? C_RED : C_INK;
+  panel(b.x, b.y, b.w, b.h, 10, fill, (unacked || active) ? C_RED : C_LINE, C_BG);
+  icBell(b.x + b.w / 2, b.y + 13, 8, unacked || active ? fg : C_SOFT, fill);
+  putT(b.label, b.x + b.w / 2, b.y + 31, fit(b.label, F_BODY, b.w - 8), fg, MC_DATUM);
 }
 
 static void drawDash() {
-  tft.fillScreen(TFT_BLACK);
-  cacheClear();
-  memset(icCol, 0, sizeof icCol);
-  lastBarT = lastBarH = -1;
-
-  tft.fillRect(0, 0, 320, 36, C_NAVY);
-  tft.drawFastHLine(0, 35, 320, C_SKY);
-  tft.setTextPadding(0);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(TFT_WHITE, C_NAVY);
-  tft.drawString("INCUBATEUR", 8, 5, 4);
-  tft.setTextColor(C_DIM, C_NAVY);
-  tft.drawString("SURVEILLANCE & CONTROLE", 9, 22, 1);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(C_DIM, TFT_BLACK);
-
-  tft.fillRoundRect(6, 41, 151, 91, 8, C_PANEL);
-  tft.drawRoundRect(6, 41, 151, 91, 8, C_RED);
-  tft.fillRoundRect(163, 41, 151, 91, 8, C_PANEL);
-  tft.drawRoundRect(163, 41, 151, 91, 8, C_SKY);
-  tft.setTextColor(C_DIM, C_PANEL);
-  tft.drawString("TEMPERATURE", 14, 46, 2);
-  tft.drawString("HUMIDITE", 171, 46, 2);
-  tft.setTextColor(C_RED, C_PANEL);
-  tft.drawString("C", 127, 70, 4);
-  tft.setTextColor(C_BLUE, C_PANEL);
-  tft.drawString("%", 245, 70, 4);
-
-  static const char* labels[4] = {"CHAUFFAGE", "VENTIL.", "EAU", "RETOUR"};
-  for (int i = 0; i < 4; i++) {
-    int x = 6 + i * 78;
-    tft.fillRoundRect(x, 140, 72, 46, 6, C_PANEL_HI);
-    tft.drawRoundRect(x, 140, 72, 46, 6, C_BORDER);
-    tft.setTextDatum(TC_DATUM);
-    tft.setTextColor(C_DIM, C_PANEL_HI);
-    tft.drawString(labels[i], x + 36, 144, 1);
-  }
-  tft.setTextDatum(TC_DATUM);
-  tft.drawFastHLine(8, 192, 304, C_LINE);
-  drawBtn(B_MENU);
-  drawBtn(B_ALARM);
+  resetScreen(C_BG);
+  for (int32_t& k : dashKey) k = -1;
+  drawCard(D_TEMP, D_TEMP.label, C_BLUE, icTherm);
+  drawCard(D_HUM, D_HUM.label, C_TEAL, icDrop);
+  panel(B_MENU.x, B_MENU.y, B_MENU.w, B_MENU.h, 10, C_BLUE, C_BLUE, C_BG);
+  icMenu(B_MENU.x + B_MENU.w / 2, B_MENU.y + 14, 9, C_CARD, C_BLUE);
+  putT(B_MENU.label, B_MENU.x + B_MENU.w / 2, B_MENU.y + 31, F_BODY, C_CARD, MC_DATUM);
 }
 
 static void refreshDash() {
-  char b[48];
+  char b[24];
   int y, mo, d, h, mi;
   Sensors::getTime(y, mo, d, h, mi);
 
+  // En-tete : jour et phase, ou alarme active.
+  const AlarmId a = Alarms::top();
+  const int32_t hk = a != AL_NONE ? 100000 + a : Control::phase * 1000 + constrain(Control::day, 0, 999);
+  const uint16_t hbg = a != AL_NONE ? C_RED : C_CARD;
+  if (dashKey[K_HEADER] != hk) {
+    dashKey[K_HEADER] = hk;
+    drawDashHeader(a);
+    cacheS[0][0] = 0;
+    dashKey[K_LINK] = -1;
+  }
   snprintf(b, sizeof b, "%02d:%02d", h, mi);
-  txt(0, b, 312, 4, 4, TFT_WHITE, 78, TR_DATUM, C_NAVY);
-  snprintf(b, sizeof b, "%02d/%02d", d, mo);
-  txt(1, b, 312, 23, 1, C_DIM, 48, TR_DATUM, C_NAVY);
-  const bool wifiConnected = WiFi.status() == WL_CONNECTED;
-  snprintf(b, sizeof b, "%s %s", wifiConnected ? "WIFI" : "HORS", wifiConnected ? "OK" : "LIGNE");
-  txt(2, b, 172, 12, 2, wifiConnected ? C_GREEN : C_ORANGE, 72, TL_DATUM, C_NAVY);
+  txt(0, b, 310, HEADER_H / 2, F_MED, a != AL_NONE ? C_CARD : C_INK, 64, MR_DATUM, hbg);
+  const bool online = WiFi.status() == WL_CONNECTED;  // Wi-Fi de la ferme (mode en ligne)
+  if (dashKey[K_LINK] != online) {
+    dashKey[K_LINK] = online;
+    tft.fillRect(214, 2, 28, HEADER_H - 4, hbg);
+    icWifi(228, 25, 12, a != AL_NONE ? C_CARD : online ? C_TEAL : C_MUTED, hbg);
+  }
 
+  // Temperature
+  const uint16_t tcol = (Control::critHigh || Control::critLow) ? C_RED : C_INK;
   if (isnan(Sensors::temp)) snprintf(b, sizeof b, "--.-"); else snprintf(b, sizeof b, "%.1f", Sensors::temp);
-  txt(3, b, 13, 65, 6, C_RED, 108, TL_DATUM, C_PANEL);
-  uint16_t heatCol = Control::heaterOn ? C_ORANGE : C_DARK;
-  icon(0, heatCol, icSun, 143, 59, 5);
-  bar(14, 99, 135, constrain((Sensors::temp - 30.0f) / 10.0f, 0.0f, 1.0f), C_RED, &lastBarT);
-  snprintf(b, sizeof b, "Cible %.1f C", Control::effTemp);
-  txt(4, b, 14, 109, 2, C_ORANGE, 135, TL_DATUM, C_PANEL);
+  cardValue(3, D_TEMP, b, true, tcol);
+  gauge(K_BAR_T, D_TEMP, (Sensors::temp - 30.0f) / 10.0f, (Control::effTemp - 30.0f) / 10.0f, C_BLUE);
+  snprintf(b, sizeof b, "%.1f", Control::effTemp);
+  cardTarget(4, D_TEMP, b, true);
 
+  // Humidite
   if (isnan(Sensors::hum)) snprintf(b, sizeof b, "--"); else snprintf(b, sizeof b, "%.0f", Sensors::hum);
-  txt(6, b, 172, 64, 6, C_BLUE, 68, TL_DATUM, C_PANEL);
-  icon(1, Control::humOn ? C_BLUE : C_BLUE_DIM, icDrop, 294, 58, 8);
-  bar(171, 99, 135, Sensors::hum / 100.0f, C_BLUE, &lastBarH);
-  snprintf(b, sizeof b, "Cible %.0f %%", Control::effHum);
-  txt(7, b, 171, 109, 2, C_ORANGE, 135, TL_DATUM, C_PANEL);
+  cardValue(6, D_HUM, b, false, C_INK);
+  gauge(K_BAR_H, D_HUM, Sensors::hum / 100.0f, Control::effHum / 100.0f, C_TEAL);
+  snprintf(b, sizeof b, "%.0f", Control::effHum);
+  cardTarget(7, D_HUM, b, false);
 
-  const uint16_t statusColors[] = {
-    static_cast<uint16_t>(Control::heaterOn ? C_GREEN : C_DIM),
-    static_cast<uint16_t>(Control::fanOn ? C_GREEN : C_DIM),
-    static_cast<uint16_t>(Control::water == Control::WTR_OK ? C_GREEN
-      : Control::water == Control::WTR_LOW ? C_ORANGE : C_RED),
-    static_cast<uint16_t>(Turner::fault ? C_RED : Turner::state == Turner::T_RUN ? C_ORANGE
-      : (Control::effTurn && S.turnAuto) ? C_CREAM : C_DIM),
-  };
-  const char* water = Control::water == Control::WTR_OK ? "OK"
-    : Control::water == Control::WTR_LOW ? "BASSE" : "VIDE";
-  const char* fanMode = Control::fanOn ? "ON" : S.fanMode == 0 ? "AUTO" : "OFF";
-  long s = Turner::secondsToNext();
-  const char* turnState = Turner::state == Turner::T_RUN ? "TOURNE"
-    : Turner::fault ? "DEFAUT" : s < 0 ? "OFF" : "AUTO";
-  const char* values[] = {Control::heaterOn ? "ON" : "OFF", fanMode, water, turnState};
-  for (uint8_t i = 0; i < 4; i++) {
-    int x = 6 + i * 78 + 36;
-    txt(8 + i, values[i], x, 161, 2, statusColors[i], 68, TC_DATUM, C_PANEL_HI);
+  // Etats : chauffage, ventilation, eau.
+  const int32_t heat = Control::heaterOn ? 1 : 0;
+  if (dashKey[K_TILE0] != heat) {
+    dashKey[K_TILE0] = heat;
+    drawTile(0, heat ? TileLook{"ON", C_ORANGE_LT, C_ORANGE, C_ORANGE} : TileLook{"OFF", C_CARD, C_LINE, C_MUTED}, icHeat);
+  }
+  const int32_t fan = Control::fanOn ? 1 : S.fanMode == 0 ? 2 : 0;
+  if (dashKey[K_TILE1] != fan) {
+    dashKey[K_TILE1] = fan;
+    drawTile(1, fan == 1 ? TileLook{"ON", C_TEAL_LT, C_TEAL, C_TEAL}
+              : fan == 2 ? TileLook{"AUTO", C_CARD, C_LINE, C_SOFT} : TileLook{"OFF", C_CARD, C_LINE, C_MUTED}, icFan);
+  }
+  const int32_t water = Control::water;
+  if (dashKey[K_TILE2] != water) {
+    dashKey[K_TILE2] = water;
+    drawTile(2, water == Control::WTR_OK ? TileLook{"OK", C_BLUE_LT, C_BLUE, C_BLUE}
+              : water == Control::WTR_LOW ? TileLook{"BASSE", C_AMBER_LT, C_AMBER, C_AMBER}
+              : TileLook{"VIDE", C_RED_LT, C_RED, C_RED}, icDrop);
   }
 
-  AlarmId a = Alarms::top();
-  if (a != AL_NONE) {
-    snprintf(b, sizeof b, "ALARME: %s", Alarms::shortName(a));
-    txt(13, b, 160, 191, 2, C_RED, 304, TC_DATUM, TFT_BLACK);
+  // Raccourcis : point d'acces (etat reel) et alarmes.
+  if (dashKey[K_AP] != (int32_t)Net::apOn) {
+    dashKey[K_AP] = Net::apOn;
+    drawApBtn(B_AP, Net::apOn);
   }
-  else {
-    const char* ph = Control::phase == 0 ? "PHASE 1" : Control::phase == 1 ? "PHASE 2" : "PROFIL PERSO";
-    if (Control::day > 0) snprintf(b, sizeof b, "%s - JOUR %d", ph, Control::day);
-    else snprintf(b, sizeof b, "%s - AUCUNE ALARME", ph);
-    txt(13, b, 160, 191, 2, C_DIM, 304, TC_DATUM, TFT_BLACK);
+  const int32_t al = (Alarms::anyUnacked() ? 1 : 0) | (a != AL_NONE ? 2 : 0);
+  if (dashKey[K_ALARM] != al) {
+    dashKey[K_ALARM] = al;
+    drawAlarmBtn(al);
   }
 }
+
+// ---------------------------------------------------------------- Menu
+struct MItem { Btn b; Scr s; IconFn ic; uint16_t accent; };
+static const MItem MENU[8] = {
+  {{8,   42, 70, 76, "Temp.",   C_CARD, C_INK}, S_TEMP,  icTherm, C_BLUE},
+  {{86,  42, 70, 76, "Humid.",  C_CARD, C_INK}, S_HUM,   icDrop,  C_TEAL},
+  {{164, 42, 70, 76, "Retour.", C_CARD, C_INK}, S_TURN,  icEgg,   C_AMBER},
+  {{242, 42, 70, 76, "Reserv.", C_CARD, C_INK}, S_WATER, icTank,  C_BLUE},
+  {{8,  124, 70, 76, "Heure",   C_CARD, C_INK}, S_RTC,   icClock, C_INK},
+  {{86, 124, 70, 76, "Wi-Fi",   C_CARD, C_INK}, S_WIFI,  icWifi,  C_TEAL},
+  {{164,124, 70, 76, "Alarmes", C_CARD, C_INK}, S_ALARM, icBell,  C_RED},
+  {{242,124, 70, 76, "Systeme", C_CARD, C_INK}, S_INFO,  icGear,  C_SOFT},
+};
 
 static void drawMenu() {
   title("Menu");
-  for (const MItem& m : MENU) drawBtn(m.b);
+  for (const MItem& m : MENU) {
+    const Btn& b = m.b;
+    panel(b.x, b.y, b.w, b.h, 12, C_CARD, C_LINE, C_BG);
+    m.ic(b.x + b.w / 2, b.y + (m.ic == icWifi ? 38 : 30), m.ic == icWifi ? 15 : 13, m.accent, C_CARD);
+    putT(b.label, b.x + b.w / 2, b.y + 60, fit(b.label, F_BODY, b.w - 6), C_INK, MC_DATUM);
+  }
   drawBtn(B_BACK);
 }
 
+// ---------------------------------------------------------------- Temperature / Humidite
 static void drawTemp() {
   title("Temperature");
   setRows(ROWS_TEMP, 5, 40, 32, true);
@@ -424,12 +672,13 @@ static void drawHum() {
   drawBtn(B_BACK);
 }
 
-static const Btn B_TMODE = {8, 80, 148, 40, "Mode", C_BTN, TFT_WHITE};
-static const Btn B_TNOW  = {164, 80, 148, 40, "Tourner maintenant", C_OK, TFT_WHITE};
+// ---------------------------------------------------------------- Retournement
+static const Btn B_TMODE = {8, 80, 148, 44, "Mode", C_CARD, C_INK};
+static const Btn B_TNOW  = {164, 80, 148, 44, "Tourner", C_GREEN, C_CARD};
 
 static void drawTurn() {
   title("Retournement");
-  setRows(ROWS_TURN, 1, 40, 32, true);
+  setRows(ROWS_TURN, 1, 40, 34, true);
   drawRows();
   drawBtn(B_TNOW);
   drawBtn(B_BACK);
@@ -438,17 +687,18 @@ static void refreshTurn() {
   dynBtn(8, B_TMODE, S.turnAuto ? "Mode: AUTO" : "Mode: MANUEL");
   char b[48];
   const char* st = Turner::state == Turner::T_RUN ? "EN COURS" : Turner::fault ? "DEFAUT MOTEUR" : "Repos";
-  snprintf(b, sizeof b, "Etat: %s", st);
-  txt(9, b, 8, 134, 2, Turner::fault ? C_RED : C_GREEN, 304);
+  snprintf(b, sizeof b, "Etat : %s", st);
+  txt(9, b, 12, 134, F_BODY, Turner::fault ? C_RED : C_GREEN, 300);
   long s = Turner::secondsToNext();
-  if (s < 0) snprintf(b, sizeof b, "Prochain retournement: --");
-  else snprintf(b, sizeof b, "Prochain retournement: %ldh%02ld", s / 3600, (s % 3600) / 60);
-  txt(10, b, 8, 156, 2, TFT_LIGHTGREY, 304);
-  snprintf(b, sizeof b, "Fins de course   G: %s    D: %s", Sensors::limL ? "ON" : "-", Sensors::limR ? "ON" : "-");
-  txt(11, b, 8, 178, 2, TFT_LIGHTGREY, 304);
+  if (s < 0) snprintf(b, sizeof b, "Prochain retournement : --");
+  else snprintf(b, sizeof b, "Prochain retournement : %ldh%02ld", s / 3600, (s % 3600) / 60);
+  txt(10, b, 12, 157, F_BODY, C_INK, 300);
+  snprintf(b, sizeof b, "Fins de course   G : %s    D : %s", Sensors::limL ? "ON" : "-", Sensors::limR ? "ON" : "-");
+  txt(11, b, 12, 180, F_BODY, C_SOFT, 300);
 }
 
-static const Btn B_PURGE = {8, 160, 304, 36, "Purge pompe 5 s", C_BTN, TFT_WHITE};
+// ---------------------------------------------------------------- Reservoir
+static const Btn B_PURGE = {8, 160, 304, 38, "Purge pompe 5 s", C_BLUE, C_CARD};
 
 static void drawWater() {
   title("Reservoir");
@@ -458,20 +708,22 @@ static void drawWater() {
 static void refreshWater() {
   char b[48];
   const char* eau = Control::water == Control::WTR_OK ? "OK" : Control::water == Control::WTR_LOW ? "BASSE" : "VIDE";
-  uint16_t ec = Control::water == Control::WTR_OK ? C_BLUE : Control::water == Control::WTR_LOW ? C_ORANGE : C_RED;
-  snprintf(b, sizeof b, "Niveau: %s", eau);
-  txt(8, b, 8, 44, 4, ec, 304);
-  snprintf(b, sizeof b, "Pompe: %s", Control::pumpOn ? "ON" : "OFF");
-  txt(9, b, 8, 80, 4, Control::pumpOn ? C_YELLOW : TFT_LIGHTGREY, 304);
-  snprintf(b, sizeof b, "Capteur: %s", Sensors::waterOk ? "eau detectee" : "pas d'eau");
-  txt(10, b, 8, 118, 2, TFT_LIGHTGREY, 304);
-  snprintf(b, sizeof b, "Duree max pompe: %u s", S.pumpMaxSec);
-  txt(11, b, 8, 138, 2, TFT_LIGHTGREY, 304);
+  const uint16_t ec = Control::water == Control::WTR_OK ? C_BLUE : Control::water == Control::WTR_LOW ? C_AMBER : C_RED;
+  snprintf(b, sizeof b, "Niveau : %s", eau);
+  txt(8, b, 12, 44, F_LARGE, ec, 300);
+  snprintf(b, sizeof b, "Pompe : %s", Control::pumpOn ? "ON" : "OFF");
+  txt(9, b, 12, 82, F_LARGE, Control::pumpOn ? C_TEAL : C_MUTED, 300);
+  snprintf(b, sizeof b, "Capteur : %s", Sensors::waterOk ? "eau detectee" : "pas d'eau");
+  txt(10, b, 12, 120, F_BODY, C_INK, 300);
+  snprintf(b, sizeof b, "Duree max pompe : %u s", S.pumpMaxSec);
+  txt(11, b, 12, 140, F_BODY, C_SOFT, 300);
 }
 
-static const Btn B_RAPPLY = {8, 174, 92, 26, "Appliquer", C_OK, TFT_WHITE};
-static const Btn B_RPHASE = {104, 174, 112, 26, "Phase", C_BTN, TFT_WHITE};
-static const Btn B_RSTART = {220, 174, 92, 26, "Demarrer", C_BTN, TFT_WHITE};
+// ---------------------------------------------------------------- Horloge et demarrage
+static const Btn B_RAPPLY = {8, 172, 92, 28, "Appliquer", C_GREEN, C_CARD};
+static const Btn B_RPHASE = {104, 172, 112, 28, "Phase", C_CARD, C_INK};
+static const Btn B_RSTART = {220, 172, 92, 28, "Demarrer", C_CARD, C_INK};
+static const Btn B_RSTART_CONFIRM = {220, 172, 92, 28, "Confirmer?", C_ORANGE, C_CARD};
 
 static int daysInMonth(int y, int m) {
   static const uint8_t d[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
@@ -484,51 +736,48 @@ static void drawRtc() {
   int y, mo, d, h, mi;
   Sensors::getTime(y, mo, d, h, mi);
   edYear = y; edMon = mo; edDay = d; edHour = h; edMin = mi;
-  setRows(ROWS_RTC, 5, 40, 26, false);
+  setRows(ROWS_RTC, 5, 38, 26, false);
   drawRows();
   drawBtn(B_RAPPLY);
   drawBtn(B_BACK);
 }
 static void refreshRtc() {
   dynBtn(9, B_RPHASE, S.phaseAuto ? "Phase AUTO" : "Phase PERSO");
-  const char* l = millis() < confirmUntil ? "Confirmer?" : (S.startEpoch ? "Redemarrer" : "Demarrer");
-  dynBtn(10, B_RSTART, l);
+  const bool confirm = millis() < confirmUntil;
+  dynBtn(10, confirm ? B_RSTART_CONFIRM : B_RSTART, confirm ? "Confirmer?" : (S.startEpoch ? "Redemarrer" : "Demarrer"));
 }
 
-static const Btn B_WTOG = {8, 176, 304, 26, "Wi-Fi", C_BTN, TFT_WHITE};
-static const Btn B_WIFI_CONFIG = {8, 144, 304, 30, "Configurer le reseau", C_BLUE_DIM, TFT_WHITE};
-static const Btn B_WIFI_MODE = {6, 198, 60, 34, "abc", C_GRAY, TFT_WHITE};
-static const Btn B_WIFI_SPACE = {70, 198, 70, 34, "Espace", C_GRAY, TFT_WHITE};
-static const Btn B_WIFI_DELETE = {144, 198, 58, 34, "<-", C_GRAY, TFT_WHITE};
-static const Btn B_WIFI_SAVE = {206, 198, 108, 34, "Sauver", C_OK, TFT_WHITE};
-static const Btn B_WIFI_CANCEL = {250, 3, 62, 27, "Annuler", C_GRAY, TFT_WHITE};
+// ---------------------------------------------------------------- Wi-Fi
+static const Btn B_WIFI_CONFIG = {8, 140, 148, 58, "Reseau Wi-Fi", C_BLUE, C_CARD};
+static const Btn B_WTOG        = {164, 140, 148, 58, "POINT D'ACCES", C_CARD, C_INK};
+static const Btn B_WIFI_MODE   = {6, 198, 60, 36, "abc", C_CARD, C_INK};
+static const Btn B_WIFI_SPACE  = {70, 198, 70, 36, "Espace", C_CARD, C_INK};
+static const Btn B_WIFI_DELETE = {144, 198, 58, 36, "<-", C_CARD, C_INK};
+static const Btn B_WIFI_SAVE   = {206, 198, 108, 36, "Sauver", C_GREEN, C_CARD};
+static const Btn B_WIFI_CANCEL = {236, 3, 78, 28, "Annuler", C_CARD, C_INK};
 
 static void drawWifi() {
   title("Wi-Fi");
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextPadding(0);
-  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  char b[56];  // nom et mot de passe choisis dans l'application (sinon ceux du firmware)
-  snprintf(b, sizeof b, "Acces local: %.36s", Net::apName().c_str());
-  tft.drawString(b, 8, 65, 1);
-  snprintf(b, sizeof b, "Mot de passe AP: %.32s", Net::apKey().c_str());
-  tft.drawString(b, 8, 81, 1);
-  tft.drawString("WebSocket: 81  OTA: couveuse.local", 8, 97, 1);
+  char b[64];  // nom et mot de passe choisis dans l'application (sinon ceux du firmware)
+  snprintf(b, sizeof b, "Point d'acces : %.32s", Net::apName().c_str());
+  put(b, 12, 86, fit(b, F_SMALL, 300), C_SOFT, C_BG);
+  snprintf(b, sizeof b, "Mot de passe : %.32s", Net::apKey().c_str());
+  put(b, 12, 104, F_SMALL, C_SOFT, C_BG);
   drawBtn(B_WIFI_CONFIG);
   drawBtn(B_BACK);
 }
 static void refreshWifi() {
-  char b[48];
+  char b[56];
   const char* activeSsid = WifiConfig::configured() ? WifiConfig::ssid() : "non configure";
-  snprintf(b, sizeof b, "Reseau: %.34s", activeSsid);
-  txt(11, b, 8, 43, 1, TFT_WHITE, 304);
-  snprintf(b, sizeof b, "Etat Wi-Fi: %s", WiFi.status() == WL_CONNECTED ? "connecte" : "deconnecte");
-  txt(12, b, 8, 53, 1, WiFi.status() == WL_CONNECTED ? C_GREEN : C_ORANGE, 304);
-  snprintf(b, sizeof b, "IP de l'acces local: %s", Net::ip().c_str());
-  txt(8, b, 8, 113, 1, TFT_WHITE, 304);
-  snprintf(b, sizeof b, "Clients connectes: %d", Net::clients());
-  txt(9, b, 8, 128, 1, TFT_WHITE, 304);
-  dynBtn(10, B_WTOG, Net::apOn ? "Point d'acces local: ON" : "Point d'acces local: OFF");
+  snprintf(b, sizeof b, "Reseau : %.32s", activeSsid);
+  txt(11, b, 12, 42, F_BODY, C_INK, 300);
+  const bool up = WiFi.status() == WL_CONNECTED;
+  snprintf(b, sizeof b, "Etat : %s", up ? "connecte (en ligne)" : "deconnecte");
+  txt(12, b, 12, 63, F_BODY, up ? C_GREEN : C_AMBER, 300);
+  snprintf(b, sizeof b, "IP %s  -  %d client(s)", Net::ip().c_str(), Net::clients());
+  txt(8, b, 12, 122, F_SMALL, C_SOFT, 300);
+  const char* ap = Net::apOn ? "1" : "0";
+  if (changed(10, ap, 0)) drawApBtn(B_WTOG, Net::apOn);
 }
 
 static void initWifiEditor() {
@@ -540,25 +789,16 @@ static void initWifiEditor() {
 }
 
 static void drawWifiField(int y, const char* label, const char* value, bool selected, bool mask) {
-  tft.fillRoundRect(8, y, 304, 22, 4, C_PANEL);
-  tft.drawRoundRect(8, y, 304, 22, 4, selected ? C_SKY : C_BORDER);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(C_DIM, C_PANEL);
-  tft.drawString(label, 13, y + 6, 1);
-
-  char shown[42];
-  size_t length = strlen(value);
-  if (length > 40) {
-    memset(shown, '*', 40);
-    shown[40] = '\0';
-  } else if (mask) {
-    memset(shown, '*', length);
-    shown[length] = '\0';
-  } else {
-    strlcpy(shown, value, sizeof(shown));
-  }
-  tft.setTextColor(TFT_WHITE, C_PANEL);
-  tft.drawString(shown, 58, y + 6, 1);
+  panel(8, y, 304, 22, 5, C_CARD, selected ? C_BLUE : C_LINE, C_BG);
+  if (selected) tft.drawRoundRect(9, y + 1, 302, 20, 4, C_BLUE);
+  putT(label, 14, y + 11, F_SMALL, selected ? C_BLUE : C_SOFT, ML_DATUM);
+  char shown[30];
+  const size_t len = strlen(value);
+  const char* tail = len > 26 ? value + (len - 26) : value;  // fin du texte saisi
+  const size_t n = strlen(tail);
+  if (mask) { memset(shown, '*', n); shown[n] = '\0'; }
+  else strlcpy(shown, tail, sizeof(shown));
+  putT(shown, 110, y + 11, F_SMALL, C_INK, ML_DATUM);
 }
 
 static const char* wifiKeys(uint8_t row) {
@@ -571,14 +811,12 @@ static const char* wifiKeys(uint8_t row) {
 }
 
 static void drawWifiEditor() {
-  title("Configurer Wi-Fi");
+  title("Wi-Fi");
   drawBtn(B_WIFI_CANCEL);
-  drawWifiField(40, "SSID", wifiEditSsid, !wifiPasswordSelected, false);
+  drawWifiField(40, "Reseau", wifiEditSsid, !wifiPasswordSelected, false);
   drawWifiField(65, "Mot de passe", wifiEditPassword, wifiPasswordSelected, true);
-
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(wifiSaveError ? C_ORANGE : C_DIM, TFT_BLACK);
-  tft.drawString(wifiSaveError ? wifiSaveError : "Choisissez un champ puis saisissez le reseau.", 8, 89, 1);
+  put(wifiSaveError ? wifiSaveError : "Touchez un champ puis saisissez.", 12, 88,
+      F_SMALL, wifiSaveError ? C_RED : C_SOFT, C_BG);
 
   for (uint8_t row = 0; row < 4; ++row) {
     const char* keys = wifiKeys(row);
@@ -590,7 +828,7 @@ static void drawWifiEditor() {
     for (int i = 0; i < count; ++i) {
       char label[2] = {keys[i], '\0'};
       Btn key = {static_cast<int16_t>(startX + i * (keyWidth + gap)),
-                 static_cast<int16_t>(101 + row * 23), keyWidth, 21, label, C_BTN, TFT_WHITE};
+                 static_cast<int16_t>(102 + row * 23), keyWidth, 21, label, C_CARD, C_INK};
       drawBtn(key);
     }
   }
@@ -621,8 +859,8 @@ static void deleteWifiCharacter() {
 }
 
 static bool wifiKeyboardTouch(int x, int y) {
-  if (y < 101 || y >= 193) return false;
-  const uint8_t row = static_cast<uint8_t>((y - 101) / 23);
+  if (y < 102 || y >= 194) return false;
+  const uint8_t row = static_cast<uint8_t>((y - 102) / 23);
   if (row >= 4) return false;
   const char* keys = wifiKeys(row);
   const int count = strlen(keys);
@@ -638,8 +876,9 @@ static bool wifiKeyboardTouch(int x, int y) {
   return true;
 }
 
-static const Btn B_ACK   = {8, 204, 148, 32, "Acquitter", C_WARN, TFT_WHITE};
-static const Btn B_ABACK = {164, 204, 148, 32, "Retour", C_GRAY, TFT_WHITE};
+// ---------------------------------------------------------------- Alarmes
+static const Btn B_ACK   = {8, 204, 148, 32, "Acquitter", C_RED, C_CARD};
+static const Btn B_ABACK = {164, 204, 148, 32, "Retour", C_CARD, C_INK};
 
 static void drawAlarm() {
   title("Alarmes");
@@ -648,70 +887,79 @@ static void drawAlarm() {
 }
 static void refreshAlarm() {
   uint8_t n = Alarms::journalCount();
-  if (n == 0) { txt(8, "Aucune alarme enregistree", 8, 46, 2, C_DIM, 304); return; }
+  if (n == 0) { txt(8, "Aucune alarme enregistree", 12, 48, F_BODY, C_SOFT, 300); return; }
   if (n > 8) n = 8;
   for (uint8_t i = 0; i < n; i++) {
     AlarmEntry e = Alarms::journalEntry(i);
     int y, mo, d, h, mi;
     Sensors::splitEpoch(e.epoch, y, mo, d, h, mi);
     char b[48];
-    snprintf(b, sizeof b, "%02d/%02d %02d:%02d   %s", d, mo, h, mi, Alarms::shortName((AlarmId)e.id));
-    txt(8 + i, b, 8, 42 + i * 20, 2, Alarms::active((AlarmId)e.id) ? C_RED : TFT_LIGHTGREY, 304);
+    snprintf(b, sizeof b, "%02d/%02d  %02d:%02d    %s", d, mo, h, mi, Alarms::shortName((AlarmId)e.id));
+    txt(8 + i, b, 12, 42 + i * 20, F_BODY, Alarms::active((AlarmId)e.id) ? C_RED : C_INK, 300);
   }
 }
 
-static const Btn B_RECAL = {8, 150, 304, 40, "Recalibrer tactile", C_BTN, TFT_WHITE};
+// ---------------------------------------------------------------- Systeme
+static const Btn B_RECAL   = {8, 152, 148, 44, "Recalibrer", C_CARD, C_INK};
+// Remise a l'etat d'usine : deux appuis (le second dans les 5 s, bouton rouge
+// « Confirmer ? ») pour eviter un effacement par erreur.
+static const Btn B_FACTORY = {164, 152, 148, 44, "Etat d'usine", C_CARD, C_RED};
+static const Btn B_FACTORY_CONFIRM = {164, 152, 148, 44, "Confirmer ?", C_RED, C_CARD};
+static bool factoryStarted = false;
 
 static void drawInfo() {
   title("Systeme");
+  tft.drawFastVLine(160, 44, 92, C_LINE);
   drawBtn(B_RECAL);
   drawBtn(B_BACK);
 }
 static void refreshInfo() {
+  if (factoryStarted) return;  // ecran d'effacement affiche jusqu'au redemarrage
+  const bool confirm = (int32_t)(confirmUntil - millis()) > 0;
+  dynBtn(16, confirm ? B_FACTORY_CONFIRM : B_FACTORY, confirm ? "Confirmer ?" : "Etat d'usine");
   char b[40];
   snprintf(b, sizeof b, "Firmware v%s", FW_VERSION);
-  txt(8, b, 8, 44, 2, TFT_WHITE, 150);
+  txt(8, b, 12, 44, F_BODY, C_INK, 144);
   uint32_t up = millis() / 1000;
-  snprintf(b, sizeof b, "Up: %lud%02luh%02lum", (unsigned long)(up / 86400), (unsigned long)((up % 86400) / 3600), (unsigned long)((up % 3600) / 60));
-  txt(9, b, 8, 68, 2, TFT_LIGHTGREY, 150);
-  snprintf(b, sizeof b, "Heap: %u o", (unsigned)ESP.getFreeHeap());
-  txt(10, b, 8, 92, 2, TFT_LIGHTGREY, 150);
-  snprintf(b, sizeof b, "DHT22: %s", Sensors::dhtOk ? "OK" : "ERREUR");
-  txt(11, b, 8, 116, 2, Sensors::dhtOk ? C_GREEN : C_RED, 150);
-  snprintf(b, sizeof b, "RTC: %s", Sensors::rtcOk ? "OK" : "ABSENTE");
-  txt(12, b, 168, 44, 2, Sensors::rtcOk ? C_GREEN : C_RED, 144);
+  snprintf(b, sizeof b, "Uptime %lud%02luh%02lum", (unsigned long)(up / 86400), (unsigned long)((up % 86400) / 3600), (unsigned long)((up % 3600) / 60));
+  txt(9, b, 12, 68, F_BODY, C_SOFT, 144);
+  snprintf(b, sizeof b, "Heap %u o", (unsigned)ESP.getFreeHeap());
+  txt(10, b, 12, 92, F_BODY, C_SOFT, 144);
+  snprintf(b, sizeof b, "DHT22 : %s", Sensors::dhtOk ? "OK" : "ERREUR");
+  txt(11, b, 12, 116, F_BODY, Sensors::dhtOk ? C_GREEN : C_RED, 144);
+  snprintf(b, sizeof b, "RTC : %s", Sensors::rtcOk ? "OK" : "ABSENTE");
+  txt(12, b, 170, 44, F_BODY, Sensors::rtcOk ? C_GREEN : C_RED, 142);
   snprintf(b, sizeof b, "Fin course G:%s D:%s", Sensors::limL ? "ON" : "-", Sensors::limR ? "ON" : "-");
-  txt(13, b, 168, 68, 2, TFT_LIGHTGREY, 144);
-  snprintf(b, sizeof b, "Capteur eau: %s", Sensors::waterOk ? "eau" : "VIDE");
-  txt(14, b, 168, 92, 2, TFT_LIGHTGREY, 144);
+  txt(13, b, 170, 68, F_BODY, C_SOFT, 142);
+  snprintf(b, sizeof b, "Capteur eau : %s", Sensors::waterOk ? "eau" : "VIDE");
+  txt(14, b, 170, 92, F_BODY, C_SOFT, 142);
   // Role et identifiant (CLOUD_INCUBATOR_ID) : a comparer avec la plateforme OFFLINE.
   snprintf(b, sizeof b, "%s %.8s", !Identity::configured() ? "A CONFIGURER" : Identity::isMaster() ? "MASTER" : "SLAVE",
            Identity::idText());
-  txt(15, b, 168, 116, 2, Identity::isMaster() ? C_GREEN : TFT_LIGHTGREY, 144);
+  txt(15, b, 170, 116, F_BODY, Identity::isMaster() ? C_GREEN : C_INK, 142);
 }
 
-static void drawSleep() {
-  tft.fillScreen(TFT_BLACK);
-  cacheClear();
-}
+// ---------------------------------------------------------------- Veille (ecran sombre)
+static void drawSleep() { resetScreen(TFT_BLACK); }
 static void refreshSleep() {
   int y, mo, d, h, mi;
   Sensors::getTime(y, mo, d, h, mi);
   char b[32];
   snprintf(b, sizeof b, "%02d:%02d", h, mi);
-  txt(0, b, 160, 70, 6, C_SLEEP, 0, TC_DATUM);
+  txt(0, b, 160, 70, F_BIGNUM, C_SLEEP, 0, TC_DATUM, TFT_BLACK);
   if (isnan(Sensors::temp)) snprintf(b, sizeof b, "-- C    -- %%");
   else snprintf(b, sizeof b, "%.1f C    %.0f %%", Sensors::temp, Sensors::hum);
-  txt(1, b, 160, 140, 4, C_SLEEP, 260, TC_DATUM);
+  txt(1, b, 160, 140, F_NUM, C_SLEEP, 260, TC_DATUM, TFT_BLACK);
 }
 
+// ---------------------------------------------------------------- Navigation
 static void refresh() {
-  if (scr != S_DASH && scr != S_SLEEP) {
+  if (scr != S_DASH && scr != S_SLEEP && scr != S_WIFI_SETUP) {
     int y, mo, d, h, mi;
     Sensors::getTime(y, mo, d, h, mi);
     char hb[8];
     snprintf(hb, sizeof hb, "%02d:%02d", h, mi);
-    txt(23, hb, 312, 12, 2, C_DIM, 50, TR_DATUM);
+    txt(23, hb, 308, HEADER_H / 2, F_BODY, C_SOFT, 52, MR_DATUM, C_CARD);
   }
   switch (scr) {
     case S_DASH:  refreshDash(); break;
@@ -751,20 +999,26 @@ static void go(Scr s) {
   refresh();
 }
 
+static void openFrom(Scr s, Scr from) { backTo = from; go(s); }
+
 static bool onTouch(int x, int y) {
   switch (scr) {
     case S_DASH:
       if (hit(B_MENU, x, y, 3)) go(S_MENU);
       else if (hit(B_ALARM, x, y, 3)) go(S_ALARM);
+      else if (hit(B_AP, x, y, 3)) { Net::setAp(!Net::apOn); refreshDash(); }  // vrai point d'acces ESP32
+      else if (hit(D_TEMP, x, y) || hit(D_TILE[0], x, y)) openFrom(S_TEMP, S_DASH);
+      else if (hit(D_HUM, x, y) || hit(D_TILE[1], x, y)) openFrom(S_HUM, S_DASH);
+      else if (hit(D_TILE[2], x, y)) openFrom(S_WATER, S_DASH);
       break;
     case S_MENU:
-      for (const MItem& m : MENU) if (hit(m.b, x, y)) { go(m.s); return false; }
+      for (const MItem& m : MENU) if (hit(m.b, x, y)) { openFrom(m.s, S_MENU); return false; }
       if (hit(B_BACK, x, y)) go(S_DASH);
       break;
     case S_TEMP:
     case S_HUM:
       if (rowTouch(x, y)) return true;
-      if (hit(B_BACK, x, y)) go(S_MENU);
+      if (hit(B_BACK, x, y)) go(backTo);
       break;
     case S_TURN:
       if (rowTouch(x, y)) return true;
@@ -774,7 +1028,7 @@ static bool onTouch(int x, int y) {
       break;
     case S_WATER:
       if (hit(B_PURGE, x, y)) Control::pumpPurge(5);
-      else if (hit(B_BACK, x, y)) go(S_MENU);
+      else if (hit(B_BACK, x, y)) go(backTo);
       break;
     case S_RTC:
       if (rowTouch(x, y)) return true;
@@ -812,7 +1066,7 @@ static bool onTouch(int x, int y) {
         return true;
       } else if (hit(B_WIFI_SAVE, x, y)) {
         if (!WifiConfig::save(wifiEditSsid, wifiEditPassword)) {
-          wifiSaveError = "SSID: 1-32 caracteres; mot de passe: vide ou 8-63.";
+          wifiSaveError = "Reseau : 1-32 car. ; mot de passe : vide ou 8-63.";
           drawWifiEditor();
         } else {
           wifiSaveError = nullptr;
@@ -828,12 +1082,54 @@ static bool onTouch(int x, int y) {
       else if (hit(B_ABACK, x, y)) go(S_DASH);
       break;
     case S_INFO:
+      if (factoryStarted) break;
       if (hit(B_RECAL, x, y)) { runCal(); go(S_INFO); }
-      else if (hit(B_BACK, x, y)) go(S_MENU);
+      else if (hit(B_FACTORY, x, y)) {
+        if ((int32_t)(confirmUntil - millis()) > 0) {
+          confirmUntil = 0;
+          factoryStarted = true;
+          resetScreen(C_BG);
+          putT("Remise a l'etat d'usine", 160, 100, F_MED, C_INK, MC_DATUM);
+          putT("Redemarrage en couveuse neuve...", 160, 136, F_BODY, C_SOFT, MC_DATUM);
+          Net::scheduleFactoryReset(1500);
+        } else {
+          confirmUntil = millis() + 5000;
+          refreshInfo();
+        }
+      } else if (hit(B_BACK, x, y)) go(S_MENU);
       break;
     default: break;
   }
   return false;
+}
+
+// Appui : action puis anneau de retour visuel sur l'element touche (s'il est
+// toujours a l'ecran) ; il disparait au relachement.
+static bool press(int x, int y) {
+  lastHitValid = false;
+  const uint32_t gen = drawGen;
+  const bool rep = onTouch(x, y);
+  if (lastHitValid && gen == drawGen) {
+    if (const Drawn* d = findDrawn(lastHit.x, lastHit.y)) {
+      ring(*d, true);
+      flashOn = true;
+      flashX = lastHit.x;
+      flashY = lastHit.y;
+      flashGen = drawGen;
+    }
+  }
+  return rep;
+}
+static void release() {
+  if (!flashOn) return;
+  flashOn = false;
+  if (flashGen != drawGen) return;
+  if (const Drawn* d = findDrawn(flashX, flashY)) ring(*d, false);
+}
+
+// Port USB : 'c' relance la calibration tactile.
+static void serialTools() {
+  if (Serial.available() && Serial.read() == 'c') { runCal(); go(S_DASH); }
 }
 
 void begin() {
@@ -852,7 +1148,7 @@ void begin() {
 void update() {
   uint32_t now = millis();
 
-  if (Serial.available() && Serial.read() == 'c') { runCal(); go(S_DASH); }
+  serialTools();
 
   if (now - lastPoll >= 20) {
     lastPoll = now;
@@ -867,13 +1163,14 @@ void update() {
       lastActivity = now;
       Serial.printf("Appui x=%u y=%u\n", x, y);
       if (scr == S_SLEEP) go(S_DASH);
-      else { tx = x; ty = y; pressMs = repMs = now; repeatable = onTouch(x, y); }
+      else { tx = x; ty = y; pressMs = repMs = now; repeatable = press(x, y); }
     } else if (t && wasT && repeatable && scr != S_SLEEP) {
       lastActivity = now;
       if (now - pressMs > 500 && now - repMs >= 150) { repMs = now; onTouch(tx, ty); }
     } else if (!t && wasT) {
       if (dirty) { settingsSave(); dirty = false; }
       repeatable = false;
+      release();
     }
     wasT = t;
   }

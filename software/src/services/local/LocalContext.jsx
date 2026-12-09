@@ -5,7 +5,9 @@ import React, {
 import { notify } from '../../components/ui/toast';
 import { platform } from '../../platform';
 import { localDb } from '../storage/localDb';
-import { createEspClient, DEFAULT_HOST, parseHost } from './espClient';
+import {
+  createEspClient, DEFAULT_HOST, findMaster, parseHost,
+} from './espClient';
 import {
   activeConditions, clockOffset, journalRecords, moduleUid, modulesFromKnown, modulesFromState, readingRecord, reconcileAlerts,
 } from './localModel';
@@ -14,8 +16,9 @@ const LocalContext = createContext(null);
 const STALE_MS = 10000;
 const JOURNAL_EVERY_MS = 10 * 60000;
 
-// MASTER enregistrés sur cet appareil : [{ uid, host, name }]. Un MASTER est
-// désigné par son CLOUD_INCUBATOR_ID ; son adresse locale peut changer.
+// MASTER enregistrés sur cet appareil : [{ uid, host, lan, name }]. Un MASTER
+// est désigné par son identifiant ; ses adresses (host : utilisée ; lan : sur
+// le Wi-Fi de la ferme) ne sont jamais affichées et sont retrouvées seules.
 const upsertMaster = (list, entry) => {
   const others = list.filter((item) => item.uid !== entry.uid && !(item.uid === null && item.host === entry.host));
   return [...others, entry];
@@ -170,10 +173,34 @@ export function LocalProvider({ children }) {
     if (!moduleInfo?.id) return;
     const uid = String(moduleInfo.id).toLowerCase();
     const current = mastersRef.current.find((item) => item.uid === uid);
-    if (current && current.host === atHost && current.name === (moduleInfo.name ?? null)) return;
-    saveMasters(upsertMaster(mastersRef.current, { uid, host: atHost, name: moduleInfo.name ?? null }), uid);
+    const lan = (moduleInfo.wifi?.connected && moduleInfo.wifi.ip) || current?.lan || null;
+    if (current && current.host === atHost && current.lan === lan && current.name === (moduleInfo.name ?? null)) return;
+    saveMasters(upsertMaster(mastersRef.current, { uid, host: atHost, lan, name: moduleInfo.name ?? null }), uid);
     setActiveUid(uid);
   }, [saveMasters]);
+
+  // MASTER injoignable à son adresse : l'application le cherche toute seule
+  // (Wi-Fi du MASTER, dernière adresse sur la ferme, puis tout le réseau de la ferme).
+  const searching = useRef(false);
+  const searchMaster = useCallback(async () => {
+    if (searching.current) return null;
+    searching.current = true;
+    try {
+      const entry = mastersRef.current.find((item) => item.uid === activeUid) || null;
+      const found = await findMaster({
+        hosts: [DEFAULT_HOST, entry?.lan, entry?.host],
+        uid: entry?.uid ?? null,
+        subnets: [entry?.lan, ...mastersRef.current.map((item) => item.lan)],
+      });
+      if (found) {
+        registerInfo(found.info, found.host);
+        setHostState(found.host);
+      }
+      return found?.info ?? null;
+    } finally {
+      searching.current = false;
+    }
+  }, [activeUid, registerInfo]);
 
   // Connexion au MASTER : informations, puis flux temps réel.
   useEffect(() => {
@@ -213,6 +240,13 @@ export function LocalProvider({ children }) {
     return () => { alive = false; unsubscribe(); };
   }, [client, persist, importJournal, registerInfo]);
 
+  useEffect(() => {
+    if (connection !== 'local_unreachable') return undefined;
+    searchMaster().catch(() => {});
+    const timer = setInterval(() => { searchMaster().catch(() => {}); }, 30000);
+    return () => clearInterval(timer);
+  }, [connection, searchMaster]);
+
   const masterUid = moduleUid(status) || activeUid;
   const names = useMemo(() => Object.fromEntries(known.filter((m) => m.alias).map((m) => [m.uid, m.alias])), [known]);
   const modules = useMemo(() => {
@@ -243,10 +277,17 @@ export function LocalProvider({ children }) {
     storageError,
     password,
     setPassword,
+    // Bouton « Rechercher le MASTER » : aucune adresse à saisir.
+    async findAndConnect() {
+      if (!(await platform.ensureLocalNetwork())) throw new Error('Autorisez l’accès aux appareils du réseau local dans les réglages de l’application.');
+      const found = await searchMaster();
+      if (!found) throw new Error('Aucun MASTER trouvé : connectez cet appareil au Wi-Fi du MASTER (Couveuse-XXXX) ou au Wi-Fi de la ferme, puis réessayez.');
+      return found;
+    },
     // Ajoute un MASTER (ou change d'adresse) après l'avoir joint sur le réseau local.
     async addMaster(input) {
       const parsed = parseHost(input);
-      if (!parsed) throw new Error('Adresse invalide : utilisez une adresse du réseau local (ex. 192.168.4.1).');
+      if (!parsed) throw new Error('Couveuse introuvable sur ce réseau.');
       const moduleInfo = await createEspClient(parsed).getInfo();
       if (moduleInfo.id) {
         const uid = String(moduleInfo.id).toLowerCase();
@@ -328,7 +369,7 @@ export function LocalProvider({ children }) {
       await saveMasters(mastersRef.current, masterUid).catch(() => {});
     },
   }), [host, client, connection, lastOk, lastError, status, info, masters, masterUid, modulesWithAlerts, known, alerts,
-    activeAlerts, journal, storageError, password, importJournal, saveMasters, registerInfo]);
+    activeAlerts, journal, storageError, password, importJournal, saveMasters, registerInfo, searchMaster]);
 
   return <LocalContext.Provider value={value}>{children}</LocalContext.Provider>;
 }

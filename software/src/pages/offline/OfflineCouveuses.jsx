@@ -26,7 +26,7 @@ export default function OfflineCouveuses() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Mes couveuses" description="Couveuses du MASTER sélectionné, désignées par leur CLOUD_INCUBATOR_ID. Le nom saisi ici est propre à cet appareil ; l’organisation MASTER/SLAVE se gère dans Équipements." />
+      <PageHeader title="Mes couveuses" description="Couveuses du MASTER sélectionné, chacune avec son propre numéro. Le nom saisi ici est propre à cet appareil ; l’organisation MASTER/SLAVE se gère dans Équipements." />
       <Card padding="none">
         <DataList
           caption="Couveuses locales"

@@ -58,7 +58,7 @@ function Shell() {
   return (
     <AppShell
       navGroups={buildNav(active.length)}
-      subtitle="Plateforme Cloud"
+      subtitle="Plateforme en ligne"
       topbarContext={showContext ? <IncubatorSwitcher /> : null}
       topbarActions={(
         <>

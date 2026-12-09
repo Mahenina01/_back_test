@@ -12,7 +12,7 @@ const ESP32_WS_URL = import.meta.env.VITE_ESP32_WS_URL;
 function normalizeEsp32Message(message) {
   if (!message || typeof message !== "object" || typeof message.t !== "number"
     || typeof message.h !== "number" || typeof message.pid !== "number") {
-    throw new Error("Format de mesure ESP32 non reconnu.");
+    throw new Error("Mesure de la couveuse illisible.");
   }
 
   return {

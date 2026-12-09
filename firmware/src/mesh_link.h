@@ -68,6 +68,7 @@ struct MeshConfigInfo {
 };
 void meshConfig(MeshConfigInfo& info);
 const char* saveMeshKey(const char* keyHex);  // nullptr si OK
+bool meshKeyHex(char* out, size_t size);      // cle active en hexadecimal (65 octets)
 // Journal local exporte en JSON : mesures de sequence > afterSeq.
 size_t journalJson(uint32_t afterSeq, size_t maxRecords, char* out, size_t size);
 

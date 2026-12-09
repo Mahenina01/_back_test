@@ -39,7 +39,7 @@ export default function Profil() {
           <Row label="Isolation des données">
             <span className="inline-flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-ok" /> Vos couveuses, mesures et modules ne sont visibles que par ce compte.</span>
           </Row>
-          <Row label="Plateforme"><Badge tone="info">ONLINE · Cloud</Badge></Row>
+          <Row label="Plateforme"><Badge tone="info">En ligne</Badge></Row>
         </dl>
       </Card>
       <Card title="Session">

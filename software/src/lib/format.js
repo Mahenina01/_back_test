@@ -70,3 +70,11 @@ export const formatMac = (hw) => (hw && /^[0-9A-F]{12}$/i.test(hw) ? hw.toUpperC
 export function cx(...classes) {
   return classes.filter(Boolean).join(' ');
 }
+
+// Force d'un réseau Wi-Fi en mots simples (au lieu de dBm).
+export function signalLabel(rssi) {
+  if (rssi == null) return '';
+  if (rssi >= -60) return 'signal fort';
+  if (rssi >= -72) return 'signal moyen';
+  return 'signal faible';
+}

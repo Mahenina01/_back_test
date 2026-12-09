@@ -49,7 +49,7 @@ export default function OfflineParametres() {
             <div className="flex justify-between py-2.5"><dt className="text-ink-soft">Conservation</dt><dd>{RETENTION_DAYS} jours</dd></div>
             <div className="flex justify-between py-2.5"><dt className="text-ink-soft">Espace utilisé</dt><dd className="num">{usage?.usage ? `${(usage.usage / 1048576).toFixed(1)} Mo` : '—'}</dd></div>
           </dl>
-          <p className="mt-3 text-caption text-ink-soft">Ces données ne sont jamais envoyées au Cloud automatiquement. Le Cloud reçoit les mesures par le MASTER lui-même, avec ses propres identifiants.</p>
+          <p className="mt-3 text-caption text-ink-soft">Ces données ne sont jamais envoyées en ligne par cet appareil. L’espace en ligne reçoit les mesures directement du MASTER.</p>
           <div className="mt-4 flex flex-wrap gap-3">
             <Button icon={Download} onClick={exportData}>Exporter (JSON)</Button>
             <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmClear(true)}>Effacer les données locales</Button>
@@ -59,7 +59,7 @@ export default function OfflineParametres() {
         <Card title="Plateforme" icon={MonitorSmartphone}>
           <dl className="divide-y divide-line text-body">
             <div className="flex justify-between py-2.5"><dt className="text-ink-soft">Application</dt><dd>{KIND_LABELS[platform.kind] ?? platform.kind}</dd></div>
-            <div className="flex justify-between py-2.5"><dt className="text-ink-soft">Mode actuel</dt><dd>OFFLINE (local)</dd></div>
+            <div className="flex justify-between py-2.5"><dt className="text-ink-soft">Mode actuel</dt><dd>Hors ligne (sur place)</dd></div>
             <div className="flex justify-between py-2.5"><dt className="text-ink-soft">Version</dt><dd className="num">{platform.version}</dd></div>
           </dl>
           <div className="mt-4 flex items-center justify-between gap-4">
@@ -75,7 +75,7 @@ export default function OfflineParametres() {
 
       <ConfirmDialog open={confirmClear} onClose={() => setConfirmClear(false)} confirmLabel="Effacer"
         title="Effacer les données locales ?"
-        message="Les noms, mesures et alertes enregistrés sur cet appareil seront supprimés. Les couveuses, leur firmware, leurs réglages et le compte Cloud ne sont pas modifiés."
+        message="Les noms, mesures et alertes enregistrés sur cet appareil seront supprimés. Les couveuses, leurs réglages et votre compte en ligne ne sont pas modifiés."
         onConfirm={async () => { setConfirmClear(false); await clearLocalData(); refresh(); notify.success('Données locales effacées'); }} />
     </div>
   );

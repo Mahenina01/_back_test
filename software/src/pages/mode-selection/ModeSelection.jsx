@@ -13,7 +13,7 @@ import { CLOUD_URL, platform } from '../../platform';
 const MODES = {
   offline: {
     icon: WifiOff,
-    title: 'OFFLINE · Local',
+    title: 'Hors ligne',
     lead: 'Sans Internet, directement avec vos couveuses.',
     points: [
       { icon: Wifi, text: 'Connexion directe au MASTER (Wi-Fi du module ou réseau local)' },
@@ -24,14 +24,14 @@ const MODES = {
   },
   online: {
     icon: Cloud,
-    title: 'ONLINE · Cloud',
-    lead: 'Votre espace Cloud, depuis n’importe où.',
+    title: 'En ligne',
+    lead: 'Votre espace en ligne, depuis n’importe où.',
     points: [
       { icon: Users, text: 'Compte, sessions et accès multi-utilisateurs' },
       { icon: Cloud, text: 'Toutes vos installations MASTER / SLAVE et leur historique complet' },
       { icon: ShieldCheck, text: 'Ouvert dans l’application, jamais dans un navigateur externe' },
     ],
-    action: 'Ouvrir le Cloud',
+    action: 'Ouvrir l’espace en ligne',
   },
 };
 
@@ -77,7 +77,7 @@ export default function ModeSelection() {
       <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center px-4 pb-10 sm:px-8">
         <h1 className="text-heading text-ink sm:text-[2rem] sm:leading-10">Comment voulez-vous travailler ?</h1>
         <p className="mt-2 max-w-2xl text-body text-ink-soft">
-          Vous pouvez changer à tout moment. Changer de mode ne supprime aucune donnée locale, ne modifie pas vos couveuses et ne vous déconnecte pas du Cloud.
+          Vous pouvez changer à tout moment. Changer de mode ne supprime aucune donnée locale, ne modifie pas vos couveuses et ne vous déconnecte pas de votre espace en ligne.
         </p>
         {error && <Alert tone="crit" className="mt-5" title="Ouverture impossible">{error}</Alert>}
         <div className="mt-8 grid gap-4 md:grid-cols-2">

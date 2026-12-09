@@ -21,7 +21,7 @@ export function MqttProvider({ children }) {
   const publishDebugLed = useCallback((state) => new Promise((resolve, reject) => {
     const client = clientRef.current;
     if (!client?.connected) {
-      reject(new Error('Connexion au broker MQTT indisponible.'));
+      reject(new Error('Connexion directe à la couveuse indisponible.'));
       return;
     }
 
@@ -29,7 +29,7 @@ export function MqttProvider({ children }) {
       ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const timeoutId = setTimeout(() => {
       pendingCommandsRef.current.delete(commandId);
-      reject(new Error('Aucune confirmation de l’ESP32 pour la LED de diagnostic.'));
+      reject(new Error('Aucune confirmation de la couveuse pour le voyant de test.'));
     }, 10000);
     pendingCommandsRef.current.set(commandId, { resolve, reject, timeoutId });
 
@@ -48,7 +48,7 @@ export function MqttProvider({ children }) {
 
   useEffect(() => {
     if (!mqttUrl || !mqttUsername || !mqttPassword) {
-      setConnection('Configuration MQTT manquante');
+      setConnection('Connexion directe non configurée');
       setConnected(false);
       return undefined;
     }
@@ -66,7 +66,7 @@ export function MqttProvider({ children }) {
     client.on('connect', () => {
       client.subscribe([statusTopic, debugLedStateTopic], (error) => {
         if (error) {
-          setConnection('Échec de l’abonnement MQTT');
+          setConnection('Connexion directe impossible');
           setConnected(false);
           return;
         }
@@ -87,7 +87,7 @@ export function MqttProvider({ children }) {
       setConnected(false);
     });
     client.on('error', () => {
-      setConnection('Erreur MQTT');
+      setConnection('Connexion directe interrompue');
       setConnected(false);
     });
     client.on('message', (topic, message) => {
@@ -107,7 +107,7 @@ export function MqttProvider({ children }) {
             clearTimeout(pending.timeoutId);
             pendingCommandsRef.current.delete(response.command_id);
             if (response.success) pending.resolve(response);
-            else pending.reject(new Error('L’ESP32 a refusé la commande de la LED.'));
+            else pending.reject(new Error('La couveuse a refusé la commande du voyant de test.'));
           }
         } catch (error) {
           console.error('Réponse MQTT de la LED invalide :', error);
@@ -119,7 +119,7 @@ export function MqttProvider({ children }) {
       clientRef.current = null;
       for (const pending of pendingCommandsRef.current.values()) {
         clearTimeout(pending.timeoutId);
-        pending.reject(new Error('Connexion MQTT fermée.'));
+        pending.reject(new Error('Connexion directe fermée.'));
       }
       pendingCommandsRef.current.clear();
       client.end(true);

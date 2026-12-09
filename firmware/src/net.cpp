@@ -9,6 +9,7 @@
 // (http://192.168.4.1) et, pour le MASTER, le reseau Wi-Fi local.
 // La synchronisation avec le serveur Cloud est dans gateway_link.cpp (MASTER).
 #include <ArduinoOTA.h>
+#include <LittleFS.h>
 #include <Preferences.h>
 #include <Update.h>
 #include <WebServer.h>
@@ -55,7 +56,7 @@ static bool rescueAp = false;        // point d'acces ouvert automatiquement (no
 static bool apHeldClosed = false;
 static uint32_t apRestartAt = 0;     // nouveau nom / mot de passe : relance differee
 // Nom et mot de passe du point d'acces choisis dans l'application (NVS "apcfg").
-// Vides : nom Couveuse-ESP32-XXXX et mot de passe du firmware.
+// Vides : nom Couveuse-XXXX et mot de passe du firmware.
 static char apCustomSsid[33] = "";
 static char apCustomPass[64] = "";
 static constexpr const char* AP_NS = "apcfg";
@@ -63,6 +64,7 @@ static uint32_t wifiDownSince = 0;   // MASTER : debut de la perte du Wi-Fi
 static uint32_t wifiUpSince = 0;
 static uint32_t lastPush = 0;
 static uint32_t restartAt = 0;       // redemarrage differe (laisse partir la reponse)
+static bool factoryResetPending = false;  // effacement avant ce redemarrage
 static char buffer[8192];
 
 static constexpr uint32_t RESCUE_AP_AFTER_MS = 120000;  // 2 min sans Wi-Fi -> point d'acces de secours
@@ -114,6 +116,20 @@ static void sendJson(int code, const char* json) {
 // mot de passe de maintenance en en-tete Authorization explicite (pas de
 // dialogue navigateur, donc pas d'identifiants rejoues par une autre page) ;
 // origine : le portail lui-meme ou l'application.
+// Requete arrivee par le point d'acces de CETTE couveuse (pas par le Wi-Fi de la
+// ferme) : l'appareil est sur place, connecte a son reseau. Comme un module du
+// projet de reference, aucun mot de passe de maintenance n'est alors demande :
+// l'assistant MASTER/SLAVE se deroule sans saisie. Le point d'acces d'un SLAVE ne
+// s'ouvre que depuis son ecran (presence physique) ; celui du MASTER est protege
+// par son propre mot de passe Wi-Fi.
+static bool viaOwnAp() {
+  if (!apOn) return false;
+  return server.client().localIP() == WiFi.softAPIP();
+}
+
+// Couveuse neuve (role pas encore choisi) ou connexion par son point d'acces :
+// configurable sans mot de passe de maintenance (assistant d'installation).
+// Par le Wi-Fi de la ferme, le mot de passe reste exige.
 static bool authorizedApp() {
   cors();
   const String origin = server.header("Origin");
@@ -121,6 +137,7 @@ static bool authorizedApp() {
     sendJson(403, "{\"error\":\"origine refusee\"}");
     return false;
   }
+  if (!Identity::configured() || viaOwnAp()) return true;
   if (!server.authenticate("admin", maintenancePassword())) {
     sendJson(401, "{\"error\":\"mot de passe de maintenance requis\"}");
     return false;
@@ -237,7 +254,7 @@ static void handleInfo() {
            "\"ssid\":\"%s\",\"ip\":\"%s\",\"clients\":%d},"
            "\"mesh\":{\"radio\":%s,\"channel\":%u,\"key\":\"%s\",\"fingerprint\":\"%s\"},"
            "\"cloud\":{\"key\":\"%s\",\"online\":%s},"
-           "\"maintenance\":{\"default_password\":%s,\"http_ota\":%s,\"arduino_ota\":%s}}",
+           "\"maintenance\":{\"default_password\":%s,\"http_ota\":%s,\"arduino_ota\":%s,\"direct\":%s}}",
            Identity::roleName(), Identity::idText(), Identity::name(), Identity::idSource(),
            Identity::pendingRestart() ? "true" : "false", FW_VERSION, ESP.getSdkVersion(), ESP.getChipModel(),
            (unsigned)ESP.getChipRevision(), (unsigned long)(millis() / 1000), resetReason(),
@@ -251,7 +268,8 @@ static void handleInfo() {
            MeshLink::radioEnabled() ? "true" : "false", MeshLink::channel(), mesh.keySource, mesh.fingerprint,
            Identity::cloudKeySource(), (master && MeshLink::cloudOnline()) ? "true" : "false",
            defaultPassword() ? "true" : "false", defaultPassword() ? "false" : "true",
-           (arduinoOtaStarted && OTA_PASSWORD[0]) ? "true" : "false");
+           (arduinoOtaStarted && OTA_PASSWORD[0]) ? "true" : "false",
+           (!Identity::configured() || viaOwnAp()) ? "true" : "false");
   sendJson(200, buffer);
 }
 
@@ -471,11 +489,27 @@ static void handleMeshSave() {
   sendJson(200, "{\"ok\":true,\"restart_required\":true}");
 }
 
+// Cle de l'installation (assistant : transmise du MASTER aux nouvelles couveuses
+// sans que l'utilisateur la voie). Lue par le point d'acces de la couveuse, ou
+// avec le mot de passe de maintenance par le Wi-Fi de la ferme.
+static void handleMeshGet() {
+  if (!authorizedApp()) return;
+  char key[65];
+  if (!MeshLink::meshKeyHex(key, sizeof(key))) {
+    sendError(404, "aucune cle d'installation");
+    return;
+  }
+  char json[96];
+  snprintf(json, sizeof(json), "{\"key\":\"%s\"}", key);
+  sendJson(200, json);
+}
+
 // Point d'acces : ouverture/fermeture (on=1/0), nom (ssid), mot de passe
 // (password) ou retour aux valeurs du firmware (reset=1). Portail et application.
 static void handleApSave() {
   if (!authorizedApp()) return;
   const bool reset = server.arg("reset") == "1";
+  const bool later = server.arg("later") == "1";  // nouveau nom au prochain demarrage
   const bool hasSsid = server.hasArg("ssid") && server.arg("ssid").length();
   const bool hasPass = server.hasArg("password") && server.arg("password").length();
   String ssid = server.arg("ssid");
@@ -519,7 +553,7 @@ static void handleApSave() {
     settingsSave();
     apHeldClosed = false;
   }
-  if (changed && apOn) apRestartAt = millis() + 800;
+  if (changed && apOn && !later) apRestartAt = millis() + 800;
 }
 
 // Redemarrage : portail ou plateforme OFFLINE (applique un identifiant, une cle
@@ -528,6 +562,19 @@ static void handleReboot() {
   if (!authorizedApp()) return;
   sendJson(200, "{\"ok\":true}");
   restartAt = millis() + 800;
+}
+
+// Remise a l'etat d'usine : meme autorisation que les autres reglages (point
+// d'acces de la couveuse, ou mot de passe par le Wi-Fi de la ferme). confirm=1
+// evite un effacement par erreur.
+static void handleFactoryReset() {
+  if (!authorizedApp()) return;
+  if (server.arg("confirm") != "1") {
+    sendError(400, "confirmation attendue (confirm=1)");
+    return;
+  }
+  sendJson(200, "{\"ok\":true,\"restarting\":true}");
+  scheduleFactoryReset(800);
 }
 
 // Mise a jour par televersement (portail) : refusee avec le mot de passe par defaut.
@@ -617,6 +664,7 @@ static void startServer() {
   server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
   server.on("/api/wifi", HTTP_POST, handleWifiSave);
   server.on("/api/mesh", HTTP_POST, handleMeshSave);
+  server.on("/api/mesh", HTTP_GET, handleMeshGet);
   server.on("/api/modules", HTTP_GET, handleModules);
   server.on("/api/modules", HTTP_POST, handleModulesPost);
   server.on("/api/modules/op", HTTP_GET, handleModulesOp);
@@ -625,6 +673,7 @@ static void startServer() {
   server.on("/api/cloud", HTTP_POST, handleCloudKey);
   server.on("/api/ap", HTTP_POST, handleApSave);
   server.on("/api/reboot", HTTP_POST, handleReboot);
+  server.on("/api/factory-reset", HTTP_POST, handleFactoryReset);
   server.on("/api/ota", HTTP_POST, handleOtaDone, handleOtaUpload);
   server.onNotFound(handleNotFound);
   server.begin();
@@ -723,10 +772,41 @@ void scheduleRestart(uint32_t delayMs) {
   if (!restartAt) restartAt = 1;
 }
 
+void scheduleFactoryReset(uint32_t delayMs) {
+  factoryResetPending = true;
+  scheduleRestart(delayMs);
+}
+
+// Efface ce que l'utilisateur a configure. Conserves : l'identifiant de la
+// couveuse (son numero pour le Cloud, comme une adresse MAC) et la calibration
+// de l'ecran tactile (propre au materiel).
+static void factoryWipe() {
+  MeshLink::Guard guard;  // ni journal ni organisation modifies pendant l'effacement
+  static const char* const CLEARED[] = {"couv", "alarm", "wifi", AP_NS, "meshorg", "meshcfg", "mesh"};
+  Preferences p;
+  for (const char* ns : CLEARED) {
+    if (p.begin(ns, false)) {
+      p.clear();
+      p.end();
+    }
+  }
+  if (p.begin("ident", false)) {  // role, nom et cle Cloud ; identifiant garde
+    p.remove("role");
+    p.remove("name");
+    p.remove("ckey");
+    p.end();
+  }
+  WiFi.disconnect(false, true);  // identifiants Wi-Fi gardes par le pilote
+  LittleFS.end();
+  LittleFS.format();             // journal des mesures
+  Serial.println("Remise a l'etat d'usine effectuee");
+}
+
 void update() {
   const uint32_t now = millis();
   if (restartAt && (int32_t)(now - restartAt) >= 0) {
     outputsOff();
+    if (factoryResetPending) factoryWipe();
     ESP.restart();
   }
   if (apRestartAt && (int32_t)(now - apRestartAt) >= 0) {

@@ -13,11 +13,11 @@ import { formatRelative, shortId } from '../../lib/format';
 import { severityInfo } from '../../lib/severity';
 import { useLocal } from '../../services/local/LocalContext';
 
-export function ConnectionHelp({ host }) {
+export function ConnectionHelp() {
   return (
     <ol className="list-decimal space-y-1.5 pl-5 text-body text-ink-soft">
-      <li>Connectez cet appareil au Wi-Fi du MASTER <span className="num text-ink">Couveuse-ESP32-XXXX</span> (ou au même réseau que lui).</li>
-      <li>Vérifiez l’adresse du MASTER : <span className="num text-ink">{host}</span> (point d’accès : 192.168.4.1).</li>
+      <li>Connectez cet appareil au Wi-Fi du MASTER <span className="num text-ink">Couveuse-XXXX</span> (ou au Wi-Fi de la ferme).</li>
+      <li>L’application retrouve le MASTER toute seule (sinon : <span className="text-ink">Connexion au MASTER → Rechercher</span>).</li>
       <li>Aucune connexion Internet n’est nécessaire.</li>
     </ol>
   );
@@ -25,7 +25,7 @@ export function ConnectionHelp({ host }) {
 
 export default function OfflineDashboard() {
   const {
-    modules, connection, activeAlerts: allAlerts, status, host, lastOk, lastError,
+    modules, connection, activeAlerts: allAlerts, status, lastOk, lastError,
   } = useLocal();
   // Alertes des couveuses du MASTER affiché.
   const activeAlerts = allAlerts.filter((alert) => modules.some((module) => module.uid === alert.uid));
@@ -63,7 +63,7 @@ export default function OfflineDashboard() {
           <EmptyState icon={Router} title={connection === 'local_connecting' ? 'Recherche du MASTER…' : 'Aucune couveuse trouvée'}
             description="L’application se connecte directement au MASTER de votre installation."
             action={<Button as={Link} to="/offline/connexion" variant="primary">Configurer la connexion</Button>} />
-          <div className="mx-auto mt-2 max-w-lg pb-4"><ConnectionHelp host={host} /></div>
+          <div className="mx-auto mt-2 max-w-lg pb-4"><ConnectionHelp /></div>
         </Card>
       ) : (
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
@@ -94,8 +94,8 @@ export default function OfflineDashboard() {
               <Card title="Réseau local" icon={Radio} padding="sm">
                 <dl className="space-y-2 text-body">
                   <div className="flex justify-between gap-3"><dt className="text-ink-soft">MASTER</dt><dd className="truncate" title={status.id}>{status.name || shortId(status.id)}</dd></div>
-                  <div className="flex justify-between gap-3"><dt className="text-ink-soft">Radio ESP-NOW</dt><dd>{status.radio ? <Badge tone="ok" size="sm">Canal {status.channel}</Badge> : <Badge tone="crit" size="sm">Coupée</Badge>}</dd></div>
-                  <div className="flex justify-between gap-3"><dt className="text-ink-soft">Serveur Cloud</dt><dd>{status.cloud ? <Badge tone="ok" size="sm">Joint par le MASTER</Badge> : <Badge tone="idle" size="sm">Non joint</Badge>}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="text-ink-soft">Liaison sans fil</dt><dd>{status.radio ? <Badge tone="ok" size="sm">Active</Badge> : <Badge tone="crit" size="sm">Coupée</Badge>}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="text-ink-soft">En ligne</dt><dd>{status.cloud ? <Badge tone="ok" size="sm">Oui</Badge> : <Badge tone="idle" size="sm">Non</Badge>}</dd></div>
                   <div className="flex justify-between gap-3"><dt className="text-ink-soft">Mesures à transmettre</dt><dd className="num">{status.journal?.pending ?? '—'}</dd></div>
                 </dl>
               </Card>
