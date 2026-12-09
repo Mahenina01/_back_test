@@ -1,4 +1,9 @@
-<!doctype html>
+// Portail de secours : page web complete servie par le module (http://192.168.4.1/).
+// Utilisable sans application ni Internet : etat, commandes, Wi-Fi, organisation
+// MASTER/SLAVE, mise a jour, diagnostic, maintenance. Modifier directement ici.
+#include "rescue_page.h"
+
+const char RESCUE_PAGE[] PROGMEM = R"portail(<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
@@ -311,3 +316,4 @@ $('reboot').onclick=function(){if(!confirm('Redémarrer le module maintenant ?')
 </script>
 </body>
 </html>
+)portail";

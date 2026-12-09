@@ -1,6 +1,6 @@
 // Serveur web local du module (MASTER ou SLAVE) : portail de secours et API locale.
 //
-// - Portail de secours (firmware/esp32-rescue-web) servi sur "/" : etat, commandes,
+// - Portail de secours (src/rescue_page.cpp) servi sur "/" : etat, commandes,
 //   Wi-Fi, reseau MASTER/SLAVE, mise a jour OTA, diagnostic, redemarrage.
 //   Il ne depend ni de l'application, ni du serveur, ni d'Internet.
 // - API locale utilisee par la plateforme OFFLINE (APK / Desktop) :
@@ -518,9 +518,8 @@ static void startServer() {
   static const char* headers[] = {"Origin"};
   server.collectHeaders(headers, 1);
   server.on("/", HTTP_GET, []() {
-    server.sendHeader("Content-Encoding", "gzip");
     server.sendHeader("Cache-Control", "no-cache");
-    server.send_P(200, "text/html", (const char*)RESCUE_PAGE_GZ, RESCUE_PAGE_GZ_LEN);
+    server.send_P(200, "text/html; charset=utf-8", RESCUE_PAGE);
   });
   server.on("/api/state", HTTP_GET, handleState);
   server.on("/api/info", HTTP_GET, handleInfo);

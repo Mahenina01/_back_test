@@ -1,124 +1,98 @@
 import React, { useState } from 'react';
-
-import {
-  Activity, ArrowRight, Bell, Eye, EyeOff, ShieldCheck, WifiOff,
-} from 'lucide-react';
 import { Navigate, useNavigate } from 'react-router-dom';
-
+import { AlertCircle, ShieldCheck, Eye, EyeOff, ArrowRight, CheckCircle2, Mail, LockKeyhole, UserRound } from 'lucide-react';
 import ChickIcon from '../../components/ChickIcon';
-import { Alert, Button, Field } from '../../components/ui';
 import { useAuth } from '../../hooks/useAuth';
 import { platform } from '../../platform';
+import '../../styles/auth.css';
 
 const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'true';
 
-const BENEFITS = [
-  { icon: Activity, title: 'Supervision en temps réel', text: 'Température, humidité et équipements de chaque couveuse.' },
-  { icon: Bell, title: 'Alertes immédiates', text: 'Surchauffe, niveau d’eau, défaut moteur : rien ne passe inaperçu.' },
-  { icon: WifiOff, title: 'Autonomie garantie', text: 'Sans Internet, chaque couveuse continue de réguler et d’enregistrer.' },
-];
-
 export default function Login() {
-  const { user, loading: sessionLoading, login, register } = useAuth();
-  const navigate = useNavigate();
   const [mode, setMode] = useState('login');
-  const [form, setForm] = useState({ fullName: '', email: '', password: '', confirm: '' });
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const isRegister = mode === 'register';
-  const set = (key) => (event) => setForm({ ...form, [key]: event.target.value });
+  const { user, loading: sessionLoading, login, register } = useAuth();
+  const navigate = useNavigate();
 
+  // Session déjà ouverte : directement au tableau de bord.
   if (!sessionLoading && user) return <Navigate to="/dashboard" replace />;
 
-  const submit = async (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     setError('');
-    if (isRegister && form.password !== form.confirm) { setError('Les deux mots de passe ne correspondent pas.'); return; }
+    if (mode === 'register' && password !== confirmPassword) {
+      setError('Les deux mots de passe ne correspondent pas.');
+      return;
+    }
     setLoading(true);
     try {
-      const result = isRegister ? await register(form.fullName, form.email, form.password) : await login(form.email, form.password);
+      const result = mode === 'register'
+        ? await register(fullName, email, password)
+        : await login(email, password);
       if (result.success) navigate('/dashboard');
-      else setError(result.message || (isRegister ? 'Inscription impossible.' : 'Adresse e-mail ou mot de passe incorrect.'));
+      else setError(result.message || (mode === 'register' ? 'Inscription impossible' : 'Identifiants invalides'));
     } catch {
-      setError('Le serveur est injoignable. Vérifiez votre connexion Internet puis réessayez.');
+      setError('Une erreur est survenue. Vérifiez votre connexion puis réessayez.');
     } finally {
       setLoading(false);
     }
   };
 
+  const inputClass = 'auth-input w-full rounded-xl border border-slate-200 bg-white px-4 py-3 pl-11 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10';
+
   return (
-    <main className="grid min-h-dvh bg-canvas lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-      <section aria-label="Smart Incubator" className="relative hidden flex-col justify-between overflow-hidden bg-brand-soft p-12 lg:flex">
-        <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-card bg-surface shadow-card"><ChickIcon className="h-7 w-7" /></span>
-          <span className="leading-tight"><span className="block text-lead font-semibold text-ink">Smart Incubator</span><span className="text-caption text-brand-ink">Supervision intelligente des couveuses</span></span>
+    <main className="auth-screen">
+      <section className="auth-visual" aria-label="Smart Incubator">
+        <div className="auth-brand">
+          <span className="auth-brand-icon"><ChickIcon className="h-7 w-7" /></span>
+          <span><b>Smart Incubator</b><small>Supervision intelligente</small></span>
         </div>
-        <div className="max-w-md">
-          <h1 className="text-[2.25rem] font-semibold leading-tight tracking-tight text-ink">Des éclosions plus sereines, chaque jour.</h1>
-          <ul className="mt-8 space-y-5">
-            {BENEFITS.map((item) => (
-              <li key={item.title} className="flex gap-3">
-                <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-control bg-surface text-brand-ink shadow-card"><item.icon className="h-[18px] w-[18px]" /></span>
-                <span><span className="block text-body font-semibold text-ink">{item.title}</span><span className="text-body text-ink-soft">{item.text}</span></span>
-              </li>
-            ))}
-          </ul>
+        <div className="auth-message">
+          <span className="auth-eyebrow">VOTRE ÉLEVAGE, MAÎTRISÉ</span>
+          <h1>Des éclosions plus sereines, chaque jour.</h1>
+          <p>Surveillez vos couveuses, suivez vos incubations et recevez les bonnes alertes au bon moment.</p>
         </div>
-        <p className="text-caption text-brand-ink">© Smart Incubator</p>
+        <div className="auth-benefits"><span><b>24/7</b>Surveillance continue</span><span><b>En direct</b>Données actualisées</span></div>
+        <div className="auth-orb auth-orb-one" /><div className="auth-orb auth-orb-two" />
       </section>
 
-      <section className="flex flex-col items-center justify-center px-4 py-10 sm:px-8">
-        <div className="w-full max-w-sm">
-          <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <span className="flex h-10 w-10 items-center justify-center rounded-card bg-brand-soft"><ChickIcon className="h-6 w-6" /></span>
-            <span className="text-lead font-semibold text-ink">Smart Incubator</span>
-          </div>
-          <h2 className="text-heading text-ink">{isRegister ? 'Créer votre espace' : 'Connexion'}</h2>
-          <p className="mt-1 text-body text-ink-soft">{isRegister ? 'Gérez vos couveuses depuis n’importe où.' : 'Retrouvez la supervision de vos couveuses.'}</p>
-          {USE_MOCKS && <Alert tone="warn" className="mt-4">Mode démonstration : le compte est enregistré uniquement dans ce navigateur.</Alert>}
+      <section className="auth-panel">
+        <div className="auth-mobile-brand">
+          <span className="auth-brand-icon"><ChickIcon className="h-6 w-6" /></span>
+          <span><b>Smart Incubator</b><small>Supervision intelligente</small></span>
+        </div>
+        <div className="auth-form-wrap">
+          <div className="auth-heading-icon"><ShieldCheck className="h-5 w-5" /></div>
+          <p className="auth-kicker">ESPACE SÉCURISÉ</p>
+          <h2>{mode === 'login' ? 'Bon retour parmi nous.' : 'Créez votre espace.'}</h2>
+          <p className="auth-intro">{mode === 'login' ? 'Connectez-vous pour retrouver le suivi de vos couveuses.' : 'Inscrivez-vous pour gérer vos couveuses en temps réel.'}</p>
+          {USE_MOCKS && (
+            <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+              Mode démonstration : ce compte sera enregistré uniquement dans ce navigateur et n’est pas synchronisé avec le serveur.
+            </p>
+          )}
 
-          <form onSubmit={submit} className="mt-6 space-y-4" noValidate={false}>
-            {isRegister && (
-              <Field label="Nom complet" required>
-                <input className="input-field" value={form.fullName} onChange={set('fullName')} autoComplete="name" minLength={2} />
-              </Field>
-            )}
-            <Field label="Adresse e-mail" required>
-              <input type="email" className="input-field" value={form.email} onChange={set('email')} autoComplete="email" placeholder="vous@exemple.com" />
-            </Field>
-            <Field label="Mot de passe" hint={isRegister ? '8 caractères minimum.' : undefined} required>
-              <div className="relative">
-                <input type={showPassword ? 'text' : 'password'} className="input-field pr-11" value={form.password} onChange={set('password')} minLength={8} required
-                  autoComplete={isRegister ? 'new-password' : 'current-password'} />
-                <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-ink-soft hover:text-ink">
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </Field>
-            {isRegister && (
-              <Field label="Confirmer le mot de passe" required>
-                <input type="password" className="input-field" value={form.confirm} onChange={set('confirm')} autoComplete="new-password" minLength={8} />
-              </Field>
-            )}
-            {error && <Alert tone="crit">{error}</Alert>}
-            <Button type="submit" variant="primary" size="lg" className="w-full" loading={loading} iconRight={ArrowRight}>
-              {loading ? (isRegister ? 'Création du compte…' : 'Connexion…') : (isRegister ? 'Créer mon compte' : 'Se connecter')}
-            </Button>
+          <form onSubmit={handleSubmit} className="auth-form">
+            {mode === 'register' && <div className="auth-field"><label htmlFor="fullName">Nom complet</label><div className="auth-control"><UserRound className="auth-field-icon" /><input id="fullName" className={inputClass} value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Votre nom complet" autoComplete="name" minLength={2} required /></div></div>}
+            <div className="auth-field"><label htmlFor="email">Adresse e-mail</label><div className="auth-control"><Mail className="auth-field-icon" /><input id="email" type="email" className={inputClass} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@exemple.com" autoComplete="email" required /></div></div>
+            <div className="auth-field"><label htmlFor="password">Mot de passe</label><div className="auth-control"><LockKeyhole className="auth-field-icon" /><input id="password" type={showPassword ? 'text' : 'password'} className={`${inputClass} pr-12`} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="8 caractères minimum" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={8} required /><button className="auth-eye" type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></div>
+            {mode === 'register' && <div className="auth-field"><label htmlFor="confirmPassword">Confirmer le mot de passe</label><div className="auth-control"><LockKeyhole className="auth-field-icon" /><input id="confirmPassword" type="password" className={inputClass} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Répétez le mot de passe" autoComplete="new-password" minLength={8} required /></div></div>}
+            {error && <div className="auth-error" role="alert"><AlertCircle size={17} />{error}</div>}
+            <button type="submit" disabled={loading} className="auth-submit">{loading ? (mode === 'login' ? 'Connexion…' : 'Création du compte…') : (mode === 'login' ? 'Se connecter' : 'Créer mon compte')} {!loading && <ArrowRight size={17} />}</button>
           </form>
-
-          <p className="mt-6 text-center text-body text-ink-soft">
-            {isRegister ? 'Déjà inscrit ?' : 'Pas encore de compte ?'}{' '}
-            <button type="button" className="font-medium text-ink underline-offset-2 hover:underline" onClick={() => { setMode(isRegister ? 'login' : 'register'); setError(''); }}>
-              {isRegister ? 'Se connecter' : 'Créer un compte'}
-            </button>
-          </p>
-          <p className="mt-8 flex items-center justify-center gap-2 text-caption text-ink-soft"><ShieldCheck className="h-4 w-4 text-ok" /> Vos données ne sont visibles que par votre compte.</p>
+          <button type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); }} className="auth-switch">{mode === 'login' ? 'Pas encore de compte ? Créer un compte' : 'Déjà inscrit ? Se connecter'}</button>
+          <div className="auth-assurance"><CheckCircle2 size={17} /><span>Vos données restent protégées et accessibles à tout moment.</span></div>
           {platform.isShell && (
-            <p className="mt-3 text-center"><button type="button" onClick={() => platform.openModeSelection()} className="text-caption text-ink-soft underline-offset-2 hover:underline">Changer de plateforme</button></p>
+            <button type="button" onClick={() => platform.openModeSelection()} className="auth-switch">Changer de plateforme</button>
           )}
         </div>
+        <p className="auth-footer">© Smart Incubator · Gestion intelligente de l’incubation</p>
       </section>
     </main>
   );
