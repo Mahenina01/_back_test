@@ -10,7 +10,7 @@ const VARIANTS = {
   ghost: 'text-ink-soft hover:bg-surface-muted hover:text-ink',
   danger: 'bg-crit text-ink-inverse hover:brightness-95',
   'danger-ghost': 'text-crit hover:bg-crit-soft',
-  brand: 'bg-brand text-brand-ink hover:bg-brand-strong hover:text-ink-inverse',
+  brand: 'bg-brand text-brand-ink hover:bg-brand-light',
 };
 
 const SIZES = {

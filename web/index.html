@@ -5,8 +5,43 @@
     <link rel="icon" type="image/svg+xml" href="./src/components/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Smart Incubator - Supervision</title>
+    <style>
+      /* Écran de lancement : prend le relais de l'écran natif de l'APK (même fond
+         #FFFBEB, même icône, même taille : 127 dp de large, centrée) et ajoute
+         l'animation de chargement sous l'icône. Il reste affiché tant qu'un
+         <BootSplash /> est monté (src/components/shell/BootSplash.jsx). */
+      .boot { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; background: #fffbeb; }
+      .boot[hidden] { display: none; }
+      .boot.boot-out { opacity: 0; pointer-events: none; transition: opacity 250ms ease-out; }
+      .boot-logo { width: 127px; height: auto; animation: boot-float 2.6s ease-in-out infinite; }
+      .boot-spinner { position: absolute; left: 50%; top: calc(50% + 87px); width: 40px; height: 40px; margin-left: -20px;
+        animation: boot-appear 400ms ease-out 150ms both, boot-rotate 1.4s linear infinite; }
+      .boot-spinner circle { fill: none; stroke-width: 4.5; stroke-linecap: round; }
+      .boot-track { stroke: rgba(255, 159, 28, 0.2); }
+      .boot-arc { stroke: #ff9f1c; stroke-dasharray: 1 150; stroke-dashoffset: 0; animation: boot-dash 1.4s ease-in-out infinite; }
+      @keyframes boot-appear { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes boot-rotate { to { transform: rotate(360deg); } }
+      @keyframes boot-dash {
+        0% { stroke-dasharray: 1 150; stroke-dashoffset: 0; }
+        50% { stroke-dasharray: 90 150; stroke-dashoffset: -35; }
+        100% { stroke-dasharray: 90 150; stroke-dashoffset: -124; }
+      }
+      @keyframes boot-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-logo { animation: none; }
+        .boot-spinner { animation: boot-rotate 3s linear infinite; }
+        .boot-arc { animation: none; stroke-dasharray: 60 150; }
+      }
+    </style>
   </head>
   <body>
+    <div id="boot" class="boot" role="status" aria-label="Chargement">
+      <img class="boot-logo" src="./src/components/favicon.svg" alt="" />
+      <svg class="boot-spinner" viewBox="0 0 50 50" aria-hidden="true">
+        <circle class="boot-track" cx="25" cy="25" r="20" />
+        <circle class="boot-arc" cx="25" cy="25" r="20" />
+      </svg>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

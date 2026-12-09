@@ -8,6 +8,8 @@ bool begin();
 // Etat de la liaison avec l'espace en ligne :
 //   "off"        : pas MASTER, ou serveur non configure dans le firmware ;
 //   "connecting" : serveur pas encore joint (Wi-Fi absent, Internet coupe) ;
+//   "no-internet": Wi-Fi connecte mais le reseau n'a plus acces a Internet
+//                  (diagnostic d'une coupure, efface au premier succes) ;
 //   "waiting"    : en ligne, en attente d'ajout a un compte (par son numero) ;
 //   "online"     : ajoutee a un compte, mesures transmises ;
 //   "refused"    : numero deja utilise par une autre carte (voir le journal serie).

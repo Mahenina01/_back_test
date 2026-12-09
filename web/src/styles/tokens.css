@@ -1,35 +1,37 @@
 /*
  * Charte graphique Smart Incubator : source unique des couleurs.
- * Couleurs officielles conservées : encre brun foncé (#2B2118), jaune poussin
- * (#F6C945 / #D99A22), états vert / orange / rouge existants, IBM Plex.
+ * Thème « canard » : jaune canard #FFD60A, orange bec #FF9F1C, jaune poussin
+ * #FFE766, crème canard #FFF1A8, fond de page #FFFBEB, texte sur badge #684F00,
+ * brun texte #282118 ; états vert / orange / rouge existants, IBM Plex.
  * Valeurs au format « R G B » pour permettre l'opacité Tailwind (bg-ok/10).
  */
 :root {
   /* Fonds et surfaces */
-  --canvas: 250 248 244;          /* fond de l'application (#FAF8F4) */
+  --canvas: 255 251 235;          /* fond de page (#FFFBEB) */
   --surface: 255 255 255;         /* cartes, panneaux */
-  --surface-muted: 246 242 235;   /* zones secondaires, survols */
-  --surface-sunken: 240 235 226;  /* pistes de jauges, champs désactivés */
+  --surface-muted: 255 247 214;   /* #FFF7D6 zones secondaires, survols */
+  --surface-sunken: 252 240 196;  /* #FCF0C4 pistes de jauges, champs désactivés */
 
   /* Textes */
-  --ink: 43 33 24;                /* #2B2118 texte principal */
+  --ink: 40 33 24;                /* #282118 brun texte */
   --ink-soft: 111 98 85;          /* #6F6255 texte secondaire (5,6:1 sur blanc) */
   --ink-faint: 132 120 107;       /* informations tertiaires (4,5:1 sur blanc) */
   --ink-inverse: 255 255 255;
 
   /* Bordures */
-  --line: 236 228 214;            /* #ECE4D6 */
-  --line-strong: 217 203 184;     /* #D9CBB8 */
+  --line: 245 232 178;            /* #F5E8B2 */
+  --line-strong: 226 207 130;     /* #E2CF82 */
 
-  /* Identité : jaune poussin */
-  --brand: 246 201 69;            /* #F6C945 */
-  --brand-strong: 217 154 34;     /* #D99A22 */
-  --brand-soft: 253 244 215;      /* #FDF4D7 */
-  --brand-ink: 107 69 31;         /* #6B451F texte sur jaune */
+  /* Identité : canard */
+  --brand: 255 214 10;            /* #FFD60A jaune canard */
+  --brand-strong: 255 159 28;     /* #FF9F1C orange bec */
+  --brand-light: 255 231 102;     /* #FFE766 jaune poussin */
+  --brand-soft: 255 241 168;      /* #FFF1A8 crème canard */
+  --brand-ink: 104 79 0;          /* #684F00 texte sur badge / sur jaune */
 
   /* Actions principales : encre */
-  --primary: 43 33 24;
-  --primary-hover: 74 58 44;
+  --primary: 40 33 24;            /* #282118 */
+  --primary-hover: 70 58 42;
 
   /* Couleur secondaire : informations, humidité */
   --info: 47 93 124;              /* #2F5D7C */

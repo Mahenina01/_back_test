@@ -8,7 +8,7 @@ const TONES = {
   crit: 'bg-crit-soft text-crit',
   idle: 'bg-idle-soft text-idle',
   info: 'bg-info-soft text-info',
-  brand: 'bg-brand-soft text-brand-ink',
+  brand: 'bg-brand-light text-brand-ink',
   outline: 'border border-line-strong text-ink-soft',
 };
 const DOTS = { ok: 'bg-ok', warn: 'bg-warn', crit: 'bg-crit', idle: 'bg-idle', info: 'bg-info', brand: 'bg-brand-strong', outline: 'bg-ink-faint' };

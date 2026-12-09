@@ -4,7 +4,7 @@ import { BellOff, CheckCircle2, RefreshCw } from 'lucide-react';
 
 import { useAlerts } from '../../components/online/AlertsContext';
 import {
-  Alert, Badge, Button, Card, ConfirmDialog, DataList, EmptyState, notify, PageHeader, Segmented, Spinner,
+  Alert, Badge, Button, Card, ConfirmDialog, DataList, EmptyState, notify, PageHeader, Segmented, Select, Spinner,
 } from '../../components/ui';
 import { useIncubator } from '../../context/IncubatorContext';
 import { formatDateTime, formatRelative } from '../../lib/format';
@@ -79,10 +79,8 @@ export default function Alertes() {
             { value: 'all', label: 'Toutes', count: alarms.length },
           ]}
         />
-        <select aria-label="Filtrer par couveuse" className="input-field sm:w-64" value={incubatorId} onChange={(event) => setIncubatorId(event.target.value)}>
-          <option value="all">Toutes les couveuses</option>
-          {incubators.map((incubator) => <option key={incubator.id} value={incubator.id}>{incubator.nom}</option>)}
-        </select>
+        <Select aria-label="Filtrer par couveuse" className="sm:w-64" value={incubatorId} onChange={setIncubatorId}
+          options={[{ value: 'all', label: 'Toutes les couveuses' }, ...incubators.map((incubator) => ({ value: incubator.id, label: incubator.nom }))]} />
       </div>
       {error && <Alert tone="crit" title="Alertes indisponibles">{error}</Alert>}
       <Card padding="none">

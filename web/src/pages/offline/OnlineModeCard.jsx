@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 
 import {
-  Alert, Badge, Button, Card, ConfirmDialog, CopyButton, Field, notify,
+  Alert, Badge, Button, Card, Combobox, ConfirmDialog, CopyButton, Field, notify,
 } from '../../components/ui';
 import { couveuseNumber, cx, signalLabel } from '../../lib/format';
 
@@ -39,6 +39,7 @@ const CLOUD_BADGE = {
   online: { tone: 'ok', label: 'Visible à distance' },
   waiting: { tone: 'warn', label: 'À ajouter à votre compte' },
   connecting: { tone: 'idle', label: 'Connexion à l’espace en ligne…' },
+  'no-internet': { tone: 'warn', label: 'Wi-Fi sans accès à Internet' },
   refused: { tone: 'crit', label: 'Numéro refusé : utilisé par une autre couveuse' },
 };
 
@@ -200,12 +201,9 @@ export default function OnlineModeCard({
           <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (ready) setConfirm(true); }}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="Wi-Fi de la ferme" className="min-w-0">
-                <input className="input-field" list="online-wifi-networks" autoComplete="off" spellCheck={false}
-                  value={ssid} onChange={(event) => setSsid(event.target.value)} />
+                <Combobox spellCheck={false} value={ssid} onChange={setSsid}
+                  suggestions={networks.map((n) => ({ value: n.ssid, hint: `${signalLabel(n.rssi)}${n.open ? ' · sans mot de passe' : ''}` }))} />
               </Field>
-              <datalist id="online-wifi-networks">
-                {networks.map((n) => <option key={n.ssid} value={n.ssid}>{`${signalLabel(n.rssi)}${n.open ? ' · sans mot de passe' : ''}`}</option>)}
-              </datalist>
               <Field label="Mot de passe du Wi-Fi" error={wifiError} className="min-w-0">
                 <input className="input-field" type="password" autoComplete="off" value={wifiPass} onChange={(event) => setWifiPass(event.target.value)} />
               </Field>

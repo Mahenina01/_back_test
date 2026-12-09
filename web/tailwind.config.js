@@ -11,7 +11,7 @@ export default {
         surface: { DEFAULT: token('surface'), muted: token('surface-muted'), sunken: token('surface-sunken') },
         ink: { DEFAULT: token('ink'), soft: token('ink-soft'), faint: token('ink-faint'), inverse: token('ink-inverse') },
         line: { DEFAULT: token('line'), strong: token('line-strong') },
-        brand: { DEFAULT: token('brand'), strong: token('brand-strong'), soft: token('brand-soft'), ink: token('brand-ink') },
+        brand: { DEFAULT: token('brand'), strong: token('brand-strong'), light: token('brand-light'), soft: token('brand-soft'), ink: token('brand-ink') },
         primary: { DEFAULT: token('primary'), hover: token('primary-hover') },
         info: { DEFAULT: token('info'), soft: token('info-soft') },
         ok: { DEFAULT: token('ok'), soft: token('ok-soft') },

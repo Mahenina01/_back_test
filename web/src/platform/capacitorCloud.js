@@ -9,7 +9,7 @@ let closedListener = null;
 function options(closeButtonText) {
   return {
     ...DefaultWebViewOptions,
-    showURL: true,
+    showURL: false,  // pas d'adresse affichée en haut, seulement le bouton de fermeture
     showToolbar: true,
     toolbarPosition: ToolbarPosition.TOP,
     showNavigationButtons: false,

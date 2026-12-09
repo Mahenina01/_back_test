@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 
 import AppShell from '../../components/shell/AppShell';
-import { Button, ConnectionBadge } from '../../components/ui';
+import { Button, ConnectionBadge, Select } from '../../components/ui';
 import { platform } from '../../platform';
 import { useLocal } from '../../services/local/LocalContext';
 
@@ -52,9 +52,8 @@ function MasterSwitcher() {
   return (
     <label className="hidden items-center gap-2 text-caption text-ink-soft md:inline-flex">
       MASTER
-      <select className="input-field h-8 py-0 text-caption" value={masterUid ?? ''} onChange={(event) => selectMaster(event.target.value)}>
-        {named.map((item) => <option key={item.uid} value={item.uid}>{item.name || 'MASTER'}</option>)}
-      </select>
+      <Select className="h-8 min-w-[9rem] py-0 text-caption" aria-label="MASTER" value={masterUid ?? ''} onChange={selectMaster}
+        options={named.map((item) => ({ value: item.uid, label: item.name || 'MASTER' }))} />
     </label>
   );
 }

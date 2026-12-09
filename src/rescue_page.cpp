@@ -11,7 +11,7 @@ const char RESCUE_PAGE[] PROGMEM = R"portail(<!doctype html>
 <title>Portail de secours · Couveuse</title>
 <link rel="icon" href="data:,">
 <style>
-:root{--bg:#faf8f4;--card:#fff;--ink:#2b2118;--soft:#6e6153;--line:#e7e0d5;--brand:#f6c945;--ok:#39704a;--okb:#e6f0e8;--warn:#b25e12;--warnb:#fbefe2;--crit:#b33a2e;--critb:#f9e5e2}
+:root{--bg:#fffbeb;--card:#fff;--ink:#282118;--soft:#6e6153;--line:#f5e8b2;--brand:#ffd60a;--ok:#39704a;--okb:#e6f0e8;--warn:#b25e12;--warnb:#fbefe2;--crit:#b33a2e;--critb:#f9e5e2}
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
 header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -234,7 +234,7 @@ function info(){return api('/api/info').then(function(i){I=i;
 rows('wifiState',i.role=='slave'?[['Rôle','SLAVE : pas de Wi-Fi, liaison par le MASTER']]:[['Réseau enregistré',i.wifi.configured?esc(i.wifi.ssid):badge('Aucun','warn')],['État',i.wifi.connected?badge('Connecté','ok'):badge('Déconnecté','crit')],['Adresse IP',i.wifi.ip||'—'],['Signal',i.wifi.connected?i.wifi.rssi+' dBm':'—']]);
 $('wifiForm').style.display=i.role=='slave'?'none':'';
 rows('meshState',[['Radio ESP-NOW',i.mesh.radio?badge('Active · canal '+i.mesh.channel,'ok'):badge('Coupée (clé absente)','crit')],['Clé réseau',i.mesh.key=='absente'?badge('Absente','crit'):'définie par le '+esc(i.mesh.key)],['Empreinte de la clé',i.mesh.fingerprint?'<code>'+esc(i.mesh.fingerprint)+'</code>':'—'],
-['En ligne',i.cloud?({online:badge('Dans un compte','ok'),waiting:badge('En attente d’ajout à un compte','warn'),connecting:badge('Serveur pas encore joint','idle'),refused:badge('Numéro refusé par le serveur','crit')}[i.cloud.state]||badge('Non','idle')):'—']]);
+['En ligne',i.cloud?({online:badge('Dans un compte','ok'),waiting:badge('En attente d’ajout à un compte','warn'),connecting:badge('Serveur pas encore joint','idle'),'no-internet':badge('Wi-Fi sans accès à Internet','warn'),refused:badge('Numéro refusé par le serveur','crit')}[i.cloud.state]||badge('Non','idle')):'—']]);
 rows('idState',[['Rôle',badge(rn(i.role),i.role=='master'?'ok':i.role=='slave'?'idle':'warn')],['Nom',esc(i.name)],['Numéro','<code>'+esc(i.number||'—')+'</code>'],['CLOUD_INCUBATOR_ID','<code>'+esc(i.id)+'</code> ('+esc(i.id_source)+')'],['Redémarrage nécessaire',i.restart_pending?badge('Oui','warn'):'non']]);
 if(document.activeElement!=$('nm'))$('nm').value=i.name||'';
 var nw=i.role=='unconfigured';$('roleSw').textContent=nw?'Configurer en MASTER':i.role=='master'?'Passer en SLAVE':'Passer en MASTER';$('roleSl').style.display=nw?'':'none';

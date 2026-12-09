@@ -2,6 +2,7 @@ import React, { lazy, Suspense } from 'react';
 
 import ReactDOM from 'react-dom/client';
 
+import BootSplash from './components/shell/BootSplash';
 import './index.css';
 
 // Build web : site Cloud. Build application (--mode app) : choix de plateforme
@@ -13,7 +14,7 @@ const Root = import.meta.env.VITE_PLATFORM === 'app'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <Suspense fallback={null}>
+    <Suspense fallback={<BootSplash />}>
       <Root />
     </Suspense>
   </React.StrictMode>,

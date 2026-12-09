@@ -2,6 +2,7 @@
   "appId": "com.smartincubator.couveuse",
   "appName": "Smart Incubator",
   "webDir": "dist-app",
+  "backgroundColor": "#FFFBEB",
   "server": {
     "androidScheme": "http",
     "cleartext": true

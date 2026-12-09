@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { RoleBadge } from '../../components/online/IncubatorCard';
 import {
-  Alert, Button, Card, Field, notify, PageHeader,
+  Alert, Button, Card, Combobox, Field, notify, PageHeader, Select,
 } from '../../components/ui';
 import { cx, shortId, signalLabel } from '../../lib/format';
 import { platform } from '../../platform';
@@ -382,10 +382,8 @@ export default function AddCouveuse() {
             <div className="space-y-3 rounded-card border border-line p-3">
               {knownMasters.length > 1 ? (
                 <Field label="MASTER de l’installation" required>
-                  <select className="input-field" value={masterId} onChange={(event) => update({ masterId: event.target.value })}>
-                    <option value="">— Choisir —</option>
-                    {knownMasters.map((item) => <option key={item.uid} value={item.uid}>{item.name || 'MASTER'}</option>)}
-                  </select>
+                  <Select value={masterId} onChange={(next) => update({ masterId: next })} placeholder="Choisir le MASTER"
+                    options={knownMasters.map((item) => ({ value: item.uid, label: item.name || 'MASTER' }))} />
                 </Field>
               ) : (
                 <p className="flex flex-wrap items-center gap-2 text-body text-ink">
@@ -475,9 +473,9 @@ export default function AddCouveuse() {
             <p className="text-caption text-ink-soft">Le MASTER se connecte à la box de la ferme pour être suivi depuis Internet. Laissez vide pour un fonctionnement local uniquement.</p>
             <div className="flex flex-wrap items-end gap-2">
               <Field label="Wi-Fi de la ferme" className="min-w-[14rem] flex-1">
-                <input className="input-field" list="wifi-networks" autoComplete="off" value={data.ssid} onChange={(event) => update({ ssid: event.target.value })} />
+                <Combobox value={data.ssid} onChange={(ssid) => update({ ssid })}
+                  suggestions={networks.map((n) => ({ value: n.ssid, hint: `${signalLabel(n.rssi)}${n.open ? ' · sans mot de passe' : ''}` }))} />
               </Field>
-              <datalist id="wifi-networks">{networks.map((n) => <option key={n.ssid} value={n.ssid}>{`${signalLabel(n.rssi)}${n.open ? ' · sans mot de passe' : ''}`}</option>)}</datalist>
               <Button icon={RefreshCw} loading={scanning} disabled={!found} onClick={scan}>Rechercher</Button>
             </div>
             {networks.length > 0 && (

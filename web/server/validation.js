@@ -11,7 +11,7 @@ export class ApiError extends Error {
 
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const HARDWARE_ID_PATTERN = /^[0-9A-F]{12}$/;
-export const DEVICE_ONLINE_WINDOW_MS = 20000;   // le MASTER synchronise toutes les 5 s
+export const DEVICE_ONLINE_WINDOW_MS = 60000;   // MASTER : synchro toutes les 5 s ; « interrompue » après 1 min sans synchro
 export const COMMAND_REDELIVERY_SECONDS = 30;   // renvoi au MASTER faute de confirmation
 export const COMMAND_REPOLL_SECONDS = 60;       // interrogation d'une commande reçue restée sans résultat
 export const COMMAND_MAX_DELIVERIES = 5;
