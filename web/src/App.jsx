@@ -27,6 +27,7 @@ const Couveuses = lazy(() => import('./pages/online/Couveuses'));
 const Dashboard = lazy(() => import('./pages/online/Dashboard'));
 const Equipements = lazy(() => import('./pages/online/Equipements'));
 const Historique = lazy(() => import('./pages/online/Historique'));
+const Landing = lazy(() => import('./pages/landing/Landing'));
 const Login = lazy(() => import('./pages/online/Login'));
 const Parametres = lazy(() => import('./pages/online/Parametres'));
 const Profil = lazy(() => import('./pages/online/Profil'));
@@ -45,8 +46,9 @@ export default function App() {
                 <Routes>
                   <Route path="/login" element={<Login />} />
                   <Route path={LEAVE_PATH} element={<LeaveToModeChoice />} />
-                  <Route path="/" element={<OnlineLayout />}>
-                    <Route index element={<Navigate to="/dashboard" replace />} />
+                  {/* Page d'accueil publique ; connecté : tableau de bord. */}
+                  <Route path="/" element={<Landing />} />
+                  <Route element={<OnlineLayout />}>
                     <Route path="dashboard" element={<Dashboard />} />
                     <Route path="couveuses" element={<Couveuses />} />
                     <Route path="supervision" element={<Supervision />} />

@@ -9,7 +9,8 @@ import '../../styles/auth.css';
 const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'true';
 
 export default function Login() {
-  const [mode, setMode] = useState('login');
+  // ?inscription=1 (page d'accueil) : formulaire d'inscription directement.
+  const [mode, setMode] = useState(() => (new URLSearchParams(window.location.search).has('inscription') ? 'register' : 'login'));
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
