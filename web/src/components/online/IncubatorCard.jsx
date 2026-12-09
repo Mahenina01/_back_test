@@ -32,12 +32,13 @@ function MetricPanel({
   const ratio = shown && isNum(target) && target > 0 ? value / target : null;
   return (
     <div className="flex min-w-0 flex-col rounded-card border border-line p-3.5 sm:p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-body text-ink-soft">
-            <Icon className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" /> {label}
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="flex min-w-0 items-center gap-1.5 text-body text-ink-soft">
+            <Icon className="h-4 w-4 flex-shrink-0" strokeWidth={1.8} aria-hidden="true" />
+            <span className="truncate">{label}</span>
           </p>
-          <p className={cx('num mt-1.5 flex items-baseline gap-1 text-[1.5rem] font-semibold leading-8 tracking-tight sm:text-[1.75rem]', shown ? 'text-ink' : 'text-ink-faint')}>
+          <p className={cx('num mt-1.5 flex items-baseline gap-1 whitespace-nowrap text-[1.5rem] font-semibold leading-8 tracking-tight sm:text-[1.75rem]', shown ? 'text-ink' : 'text-ink-faint')}>
             {isNum(value) ? formatNumber(value, digits) : '—'}
             {isNum(value) && <span className="text-lead font-normal text-ink-soft">{unit}</span>}
             {trend && (
@@ -48,12 +49,12 @@ function MetricPanel({
               />
             )}
           </p>
-          <p className="mt-0.5 text-caption text-ink-soft">
+          <p className="mt-0.5 truncate text-caption text-ink-soft">
             {isNum(target) ? `Consigne ${formatNumber(target, digits)} ${unit}` : 'Aucune consigne reçue'}
           </p>
         </div>
         {ratio !== null && (
-          <span className="hidden sm:block"><Ring ratio={ratio} color={color} size={44} stroke={5} label={`${Math.round(ratio * 100)} % de la consigne`} /></span>
+          <span className="hidden flex-shrink-0 sm:block"><Ring ratio={ratio} color={color} size={44} stroke={5} label={`${Math.round(ratio * 100)} % de la consigne`} /></span>
         )}
       </div>
       {series.filter(isNum).length > 1 && <Sparkline values={series} color={color} height={40} className="mt-3 w-full" />}

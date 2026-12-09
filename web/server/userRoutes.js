@@ -119,8 +119,18 @@ async function createCommand(db, incubatorId, actuator, action, actor, { require
   return { ...result.rows[0], target_hardware_id: device.hardware_id };
 }
 
+// Date « AAAA-MM-JJ » d'une colonne DATE : le pilote pg la renvoie en objet
+// Date (minuit local), une chaîne sinon. String(Date) donnerait « Wed Dec 09 ».
+function isoDay(value) {
+  if (value instanceof Date) {
+    const pad = (number) => String(number).padStart(2, '0');
+    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+  }
+  return String(value).slice(0, 10);
+}
+
 function currentDay(startDate) {
-  const start = new Date(`${String(startDate).slice(0, 10)}T00:00:00Z`);
+  const start = new Date(`${isoDay(startDate)}T00:00:00Z`);
   return Math.max(1, Math.floor((Date.now() - start.getTime()) / 86400000) + 1);
 }
 

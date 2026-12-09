@@ -144,7 +144,8 @@ export default function Dashboard() {
                 <h2 id="fleet-title" className="text-title text-ink">Mes couveuses</h2>
                 <Link to="/couveuses" className="text-body font-medium text-ink-soft hover:text-ink">Tout gérer</Link>
               </div>
-              <div className="grid gap-4 2xl:grid-cols-2">
+              {/* Une seule couveuse : pleine largeur ; plusieurs : côte à côte si la place le permet. */}
+              <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,34rem),1fr))]">
                 {incubators.map((incubator) => (
                   <IncubatorCard key={incubator.id} incubator={incubator} trend={trends[incubator.id]} onOpen={() => open(incubator)} />
                 ))}

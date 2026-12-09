@@ -163,7 +163,7 @@ export default function AppShell({
 
         {banner}
 
-        <main id="contenu" className="mx-auto w-full max-w-[1240px] flex-1 px-3 pb-24 pt-5 sm:px-6 sm:pt-8 lg:px-10 lg:pb-10">
+        <main id="contenu" className="mx-auto w-full max-w-[1440px] flex-1 px-3 pb-24 pt-5 sm:px-6 sm:pt-8 lg:px-10 lg:pb-10">
           {children ?? <Outlet />}
         </main>
       </div>
