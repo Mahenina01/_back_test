@@ -34,16 +34,16 @@ async function createUser(label) {
   return { token: login.body.access_token, id: login.body.user.id };
 }
 
-let macCounter = 0x500;
+// Fin d'adresse aléatoire : le numéro court (INCUB-XXXXXX) en dépend, et la
+// base de test garde les couveuses des exécutions précédentes.
 function newMac() {
-  macCounter += 1;
-  return `30AEA4${macCounter.toString(16).toUpperCase().padStart(6, '0')}`;
+  return `30AEA4${randomBytes(3).toString('hex').toUpperCase()}`;
 }
+const shortNumber = (hw) => `INCUB-${hw.slice(-6)}`;
 
 // Couveuse MASTER telle que le firmware la présente : clé créée par elle-même
 // (64 caractères hexadécimaux), numéro, adresse ; ses SLAVES dans nodes.
-function couveuse({ slaves = 0, name = 'Couveuse atelier' } = {}) {
-  const hw = newMac();
+function couveuse({ slaves = 0, name = 'Couveuse atelier', hw = newMac() } = {}) {
   const id = randomUUID();
   const key = randomBytes(32).toString('hex');
   const slaveList = Array.from({ length: slaves }, () => ({ hw: newMac(), id: randomUUID() }));
@@ -143,6 +143,43 @@ describeDb('ajout d’une couveuse par son numéro (PostgreSQL réel)', () => {
     expect((await c.sync()).body.claimed).toBe(true);
     const devices = (await call('GET', 'devices', { token: B.token })).body;
     expect(devices.find((device) => device.hardware_id === c.slaves[0].hw)).toMatchObject({ role: 'slave', incubator_id: c.slaves[0].id });
+  });
+
+  it('le numéro court INCUB-XXXXXX (fin de l’adresse de la carte) suffit', async () => {
+    const c = couveuse({ slaves: 1 });
+    await c.sync();
+    expect((await claim(A, 'INCUB-12')).status).toBe(400);
+    expect((await claim(A, shortNumber(newMac()))).status).toBe(404);
+    // Saisie libre : minuscules, espaces, sans tiret.
+    const added = await claim(A, ` incub ${c.hw.slice(-6).toLowerCase()} `);
+    expect(added.status).toBe(201);
+    expect(added.body).toMatchObject({ incubator: { id: c.id }, slaves: 1 });
+    expect((await c.sync()).body.claimed).toBe(true);
+    expect((await claim(A, shortNumber(c.hw))).status).toBe(409);  // déjà dans ce compte
+    expect((await claim(B, shortNumber(c.hw))).status).toBe(404);  // autre compte : introuvable
+    expect((await call('GET', 'incubators', { token: B.token })).body.map((item) => item.id)).not.toContain(c.id);
+  });
+
+  it('numéro court d’un SLAVE : son MASTER est ajouté avec lui', async () => {
+    const c = couveuse({ slaves: 1 });
+    await c.sync();
+    const added = await claim(B, shortNumber(c.slaves[0].hw));
+    expect(added.status).toBe(201);
+    expect(added.body.incubator.id).toBe(c.id);
+    expect((await c.sync()).body.claimed).toBe(true);
+  });
+
+  it('deux couveuses en ligne avec le même numéro court : aucune n’est ajoutée', async () => {
+    const first = couveuse();
+    const second = couveuse({ hw: `24D7EB${first.hw.slice(-6)}` });
+    await first.sync();
+    await second.sync();
+    expect((await claim(A, shortNumber(first.hw))).status).toBe(409);
+    // L'une ne se présente plus depuis longtemps : l'autre peut être ajoutée.
+    await query("UPDATE unclaimed_gateways SET last_seen_at = NOW() - INTERVAL '10 minutes' WHERE incubator_id = $1", [first.id]);
+    const added = await claim(A, shortNumber(first.hw));
+    expect(added.status).toBe(201);
+    expect(added.body.incubator.id).toBe(second.id);
   });
 
   it('deux comptes en même temps : un seul propriétaire', async () => {

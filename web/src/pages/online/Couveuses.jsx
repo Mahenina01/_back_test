@@ -10,7 +10,7 @@ import {
 } from '../../components/ui';
 import { useIncubator } from '../../context/IncubatorContext';
 import {
-  formatMac, formatNumber, formatRelative, isNum,
+  couveuseNumber, formatNumber, formatRelative, isNum,
 } from '../../lib/format';
 import { apiClient } from '../../services/cloud/apiClient';
 
@@ -78,7 +78,7 @@ export default function Couveuses() {
     ) },
     { key: 'link', header: 'État', render: (row) => <ConnectionBadge link={row.link} size="sm" /> },
     { key: 'module', header: 'Module', render: (row) => (row.hardware_id ? (
-      <span className="inline-flex items-center gap-2"><RoleBadge role={row.device_role} /><span className="num text-caption text-ink-soft">{formatMac(row.hardware_id)}</span></span>
+      <span className="inline-flex items-center gap-2"><RoleBadge role={row.device_role} /><span className="num text-caption text-ink-soft">{couveuseNumber(row.hardware_id)}</span></span>
     ) : <span className="text-caption text-ink-soft">Jamais connectée</span>) },
     { key: 'temp', header: 'Température', className: 'text-right', render: (row) => <span className="num">{isNum(row.latest?.temperature) ? `${formatNumber(row.latest.temperature)} °C` : '—'}</span> },
     { key: 'hum', header: 'Humidité', className: 'text-right', render: (row) => <span className="num">{isNum(row.latest?.humidity) ? `${formatNumber(row.latest.humidity, 0)} %` : '—'}</span> },

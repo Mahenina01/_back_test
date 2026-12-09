@@ -9,7 +9,7 @@ import { RoleBadge } from '../../components/online/IncubatorCard';
 import {
   Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Field, notify, PageHeader,
 } from '../../components/ui';
-import { formatRelative, shortId } from '../../lib/format';
+import { couveuseNumber, formatRelative, shortId } from '../../lib/format';
 import { INCUBATOR_ID } from '../../services/local/espClient';
 import { useLocal } from '../../services/local/LocalContext';
 import { organiseActions } from '../../services/local/localModel';
@@ -77,7 +77,7 @@ function OwnSettings({ client, info, password, onChanged }) {
 
   return (
     <Card title="Cette couveuse" icon={Router}
-      description="Identité et rôle de la couveuse à laquelle l’application est connectée. Les changements de numéro, de rôle et de clé s’appliquent au redémarrage.">
+      description="Identité et rôle de la couveuse à laquelle l’application est connectée. Les changements d’identifiant, de rôle et de clé s’appliquent au redémarrage.">
       {info?.restart_pending && (
         <Alert tone="warn" className="mb-4" title="Redémarrage nécessaire"
           action={<Button size="sm" loading={busy === 'reboot'} onClick={() => run('reboot', () => client.reboot(password), 'La couveuse redémarre')}>Redémarrer</Button>}>
@@ -97,18 +97,21 @@ function OwnSettings({ client, info, password, onChanged }) {
 
         <div className="space-y-2 border-t border-line pt-4">
           <p className="text-body text-ink-soft">
-            Numéro de la couveuse <span className="num select-all break-all text-ink">{info?.id}</span>
+            Numéro de la couveuse <span className="num select-all text-ink">{info?.number ?? couveuseNumber(info?.hw) ?? '—'}</span>
+          </p>
+          <p className="text-caption text-ink-soft">
+            Identifiant interne <span className="num select-all break-all text-ink">{info?.id}</span>
           </p>
           <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
             event.preventDefault();
             setConfirm({ kind: 'id', value: newId.trim().toLowerCase() });
           }}>
-            <Field label="Reprendre le numéro d’une autre couveuse" hint="Pour remplacer une couveuse en panne : collez son numéro, puis rajoutez-la dans votre espace en ligne avec ce numéro (son historique est gardé)." className="min-w-[16rem] flex-1"
-              error={newId && !INCUBATOR_ID.test(newId.trim()) ? 'Numéro attendu, par exemple 6f233a97-67ce-4c74-af1b-8c79fe37877a' : ''}>
+            <Field label="Reprendre l’identifiant interne d’une autre couveuse" hint="Pour remplacer une couveuse en panne : collez l’identifiant interne de l’ancienne, puis ajoutez celle-ci dans votre espace en ligne avec son propre numéro INCUB-… (l’historique est gardé)." className="min-w-[16rem] flex-1"
+              error={newId && !INCUBATOR_ID.test(newId.trim()) ? 'Identifiant attendu, par exemple 6f233a97-67ce-4c74-af1b-8c79fe37877a' : ''}>
               <input className="input-field num" value={newId} spellCheck={false} autoComplete="off" onChange={(event) => setNewId(event.target.value)} />
             </Field>
             <Button type="submit" disabled={!INCUBATOR_ID.test(newId.trim())} loading={busy === 'id'}>Remplacer</Button>
-            <Button type="button" variant="ghost" loading={busy === 'regen'} onClick={() => setConfirm({ kind: 'regen' })}>Générer un nouveau numéro</Button>
+            <Button type="button" variant="ghost" loading={busy === 'regen'} onClick={() => setConfirm({ kind: 'regen' })}>Générer un nouvel identifiant</Button>
           </form>
         </div>
 
@@ -139,7 +142,7 @@ function OwnSettings({ client, info, password, onChanged }) {
       </div>
 
       <ConfirmDialog open={Boolean(confirm)} onClose={() => setConfirm(null)} variant="primary"
-        title={confirm?.kind === 'role' ? `Passer cette couveuse en ${roleTarget === 'master' ? 'MASTER' : 'SLAVE'} ?` : 'Changer le numéro ?'}
+        title={confirm?.kind === 'role' ? `Passer cette couveuse en ${roleTarget === 'master' ? 'MASTER' : 'SLAVE'} ?` : 'Changer l’identifiant interne ?'}
         confirmLabel="Confirmer"
         message={confirm?.kind === 'role'
           ? (roleTarget === 'slave'

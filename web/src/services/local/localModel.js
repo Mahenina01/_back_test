@@ -1,4 +1,6 @@
 // Logique de la plateforme OFFLINE, indépendante de React (testée dans localModel.test.js).
+import { couveuseNumber } from '../../lib/format';
+
 const MINUTE = 60000;
 const VALID_EPOCH = 1577836800; // 2020-01-01 : en dessous, l'horloge du module n'est pas réglée
 
@@ -61,16 +63,17 @@ export function modulesFromState(status, { names = {}, reachable = true, receive
   const ownUid = moduleUid(status);
   if (!ownUid) return [];
   const own = {
-    uid: ownUid, name: status.name ?? null, role: status.role, fw: status.fw, online: true, live: status.live, lastSeenS: 0,
+    uid: ownUid, hw: status.hw ?? null, name: status.name ?? null, role: status.role, fw: status.fw, online: true, live: status.live, lastSeenS: 0,
     masterUid: status.role === 'slave' ? status.master_id || null : null,
   };
   const others = (status.nodes || []).map((node) => ({
-    uid: moduleUid(node), name: node.name ?? null, role: 'slave', fw: node.fw ?? null, online: Boolean(node.online),
+    uid: moduleUid(node), hw: node.hw ?? null, name: node.name ?? null, role: 'slave', fw: node.fw ?? null, online: Boolean(node.online),
     live: node.live ?? null, lastSeenS: node.last_seen_s ?? null, pending: node.pending ?? 0, masterUid: ownUid,
   }));
   return [own, ...others].map((module) => ({
     ...module,
     id: module.uid,
+    number: couveuseNumber(module.hw),
     nom: names[module.uid] || defaultName(module),
     device_role: module.role,
     link: !reachable ? 'local_unreachable' : module.online ? 'local_ok' : 'module_offline',
@@ -120,8 +123,9 @@ export function modulesFromKnown(known, link, masterUid = null) {
   return known
     .filter((module) => !masterUid || module.uid === masterUid || module.masterUid === masterUid)
     .map((module) => ({
-      uid: module.uid, role: module.role, fw: module.fw, online: false, live: module.lastLive ?? null, masterUid: module.masterUid ?? null,
+      uid: module.uid, hw: module.hw ?? null, role: module.role, fw: module.fw, online: false, live: module.lastLive ?? null, masterUid: module.masterUid ?? null,
       id: module.uid,
+      number: couveuseNumber(module.hw),
       nom: module.alias || defaultName(module),
       device_role: module.role,
       link,

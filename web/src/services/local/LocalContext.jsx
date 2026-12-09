@@ -135,7 +135,7 @@ export function LocalProvider({ children }) {
         records.push(readingRecord(module.uid, module.live, receivedAt, 'live'));
       }
       const row = {
-        ...previous, uid: module.uid, role: module.role, name: module.name ?? previous?.name ?? null,
+        ...previous, uid: module.uid, hw: module.hw ?? previous?.hw ?? null, role: module.role, name: module.name ?? previous?.name ?? null,
         fw: module.fw ?? previous?.fw ?? null, masterUid: module.masterUid,
         firstSeen: previous?.firstSeen ?? receivedAt,
         lastSeen: fresh ? receivedAt : previous?.lastSeen ?? null,

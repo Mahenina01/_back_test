@@ -3,7 +3,8 @@
 // Tache dediee : une requete HTTPS lente ou une coupure d'Internet ne bloque
 // jamais la regulation ni la liaison avec les SLAVES.
 namespace GatewayLink {
-void begin();
+// true : synchronisation demarree (la connexion HTTPS au serveur est prioritaire).
+bool begin();
 // Etat de la liaison avec l'espace en ligne :
 //   "off"        : pas MASTER, ou serveur non configure dans le firmware ;
 //   "connecting" : serveur pas encore joint (Wi-Fi absent, Internet coupe) ;

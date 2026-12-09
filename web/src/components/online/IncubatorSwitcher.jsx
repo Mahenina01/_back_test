@@ -4,7 +4,7 @@ import { Check, ChevronDown, Egg, Settings2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { useIncubator } from '../../context/IncubatorContext';
-import { cx, shortId } from '../../lib/format';
+import { cx, displayNumber } from '../../lib/format';
 import ConnectionBadge from '../ui/ConnectionBadge';
 import Popover from '../ui/Popover';
 
@@ -49,7 +49,7 @@ export default function IncubatorSwitcher() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-body font-medium text-ink">{incubator.nom}</span>
                       <span className="block truncate text-caption text-ink-soft">
-                        {incubator.device_role ? `${incubator.device_role === 'master' ? 'MASTER' : 'SLAVE'} · n° ${shortId(incubator.id)}` : 'Aucune couveuse reliée'}
+                        {incubator.device_role ? `${incubator.device_role === 'master' ? 'MASTER' : 'SLAVE'} · n° ${displayNumber(incubator.hardware_id, incubator.id)}` : 'Aucune couveuse reliée'}
                       </span>
                     </span>
                     <ConnectionBadge link={incubator.link} size="sm" />

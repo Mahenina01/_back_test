@@ -7,7 +7,7 @@ import {
 import {
   Alert, Badge, Button, Card, ConfirmDialog, CopyButton, Field, notify,
 } from '../../components/ui';
-import { cx, signalLabel } from '../../lib/format';
+import { couveuseNumber, cx, signalLabel } from '../../lib/format';
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const TRY_TIMEOUT_MS = 70000;
@@ -43,16 +43,16 @@ const CLOUD_BADGE = {
 };
 
 // Dernière étape, dans l'espace en ligne : le numéro suffit (aucune clé).
-export function AddToAccount({ id }) {
+export function AddToAccount({ number }) {
   return (
     <div className="space-y-2 rounded-card border border-line bg-surface-muted/60 p-3">
       <p className="text-body font-medium text-ink">Pour la voir à distance, ajoutez-la à votre compte avec son numéro :</p>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <code className="num min-w-0 flex-1 select-all break-all rounded-control border border-line bg-surface p-2.5 text-caption text-ink">{id}</code>
-        <CopyButton value={id} />
+        <code className="num min-w-0 flex-1 select-all break-all rounded-control border border-line bg-surface p-2.5 text-caption text-ink">{number}</code>
+        <CopyButton value={number} />
       </div>
       <p className="text-caption text-ink-soft">
-        Espace en ligne → « Ajouter une couveuse » → collez ce numéro. Le premier compte qui l’ajoute en devient propriétaire ; ses SLAVES suivent.
+        Espace en ligne → « Ajouter une couveuse » → saisissez ce numéro (il est aussi affiché sur l’écran de la couveuse). Le premier compte qui l’ajoute en devient propriétaire ; ses SLAVES suivent.
       </p>
     </div>
   );
@@ -81,6 +81,7 @@ export default function OnlineModeCard({
   const role = ROLE_TEXT[info?.role] ? info.role : 'unconfigured';
   const isMaster = role === 'master';
   const cloudState = info?.cloud?.state;
+  const number = info?.number ?? couveuseNumber(info?.hw);
   const [ssid, setSsid] = useState('');
   const [wifiPass, setWifiPass] = useState('');
   const [networks, setNetworks] = useState([]);
@@ -160,7 +161,7 @@ export default function OnlineModeCard({
             : <Badge tone="idle" size="sm">Hors ligne</Badge>}
           {online && CLOUD_BADGE[cloudState] && <Badge tone={CLOUD_BADGE[cloudState].tone} size="sm">{CLOUD_BADGE[cloudState].label}</Badge>}
         </p>
-        {online && !run && !resultOnly && cloudState !== 'online' && cloudState !== 'off' && info?.id && <AddToAccount id={info.id} />}
+        {online && !run && !resultOnly && cloudState !== 'online' && cloudState !== 'off' && number && <AddToAccount number={number} />}
 
         {run ? (
           <div className="space-y-3 rounded-card border border-line p-3">
@@ -182,7 +183,7 @@ export default function OnlineModeCard({
                 {cloudState === 'online' ? ' Ses mesures sont visibles dans votre espace en ligne.' : ''}
               </Alert>
             )}
-            {run.state === 'ok' && cloudState !== 'online' && info?.id && <AddToAccount id={info.id} />}
+            {run.state === 'ok' && cloudState !== 'online' && number && <AddToAccount number={number} />}
             {run.state === 'failed' && (
               <Alert tone="crit" title="Wi-Fi injoignable">
                 Vérifiez le nom du Wi-Fi et son mot de passe, et que la box est à portée, puis réessayez. Rien n’a changé sur la couveuse.

@@ -57,7 +57,10 @@ const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'tru
 export default function Commandes() {
   const { selectedIncubator, selectedIncubatorId } = useIncubator();
   const { derniereMesure, directEsp32 } = useLiveData();
-  const { connected: mqttConnected, debugLedState: mqttLedState, publishDebugLed } = useMqtt();
+  const { connected: brokerConnected, deviceStatus, debugLedState: mqttLedState, publishDebugLed } = useMqtt();
+  // Commande directe seulement si la couveuse elle-meme est reliee a MQTT ;
+  // sinon (synchronisation avec le serveur active) la commande passe par le MASTER.
+  const mqttConnected = brokerConnected && deviceStatus === 'online';
   const { commands, send, isBusy } = useCommands(selectedIncubatorId);
   const [confirm, setConfirm] = useState(null);
   const [schedules, setSchedules] = useState([]);

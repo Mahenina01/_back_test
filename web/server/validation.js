@@ -73,6 +73,18 @@ export function parseCouveuseNumber(value) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+// Numéro court affiché par la couveuse : « INCUB- » suivi des 6 derniers
+// chiffres hexadécimaux de son adresse (hardware_id). Renvoie ces 6 chiffres.
+export function parseShortNumber(value) {
+  if (typeof value !== 'string') return null;
+  const match = /^\s*(?:INCUB[\s-]*)?([0-9A-F]{6})\s*$/i.exec(value);
+  return match ? match[1].toUpperCase() : null;
+}
+
+export function couveuseNumber(hardwareId) {
+  return typeof hardwareId === 'string' && hardwareId.length >= 6 ? `INCUB-${hardwareId.slice(-6).toUpperCase()}` : null;
+}
+
 export function isOnline(timestamp, windowMs = DEVICE_ONLINE_WINDOW_MS) {
   return Boolean(timestamp && Date.now() - new Date(timestamp).getTime() < windowMs);
 }

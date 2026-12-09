@@ -37,6 +37,8 @@ const NEW = Number(args.new ?? 0);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Portail de secours : même page que le firmware (chaîne brute de src/rescue_page.cpp).
 const PAGE_SOURCE = path.resolve(HERE, '../../src/rescue_page.cpp');
+// Numéro de la couveuse : comme le firmware (Identity::number()).
+const shortNumber = (hw) => `INCUB-${hw.slice(-6)}`;
 const rescuePage = () => fs.readFileSync(PAGE_SOURCE, 'utf8').split('R"portail(')[1].split(')portail"')[0];
 const ALLOWED_ORIGINS = ['app://couveuse', 'http://localhost', 'https://localhost', 'capacitor://localhost', 'http://localhost:5175'];
 const MAX_SLAVES = 19;
@@ -161,7 +163,7 @@ const ageS = (module) => Math.round((Date.now() - module.lastSeen) / 1000);
 
 function statusJson(master) {
   return {
-    role: master.role, id: master.id, name: master.name, hw: master.hw, fw: '0.6.0-sim', radio: true, channel: 6,
+    role: master.role, number: shortNumber(master.hw), id: master.id, name: master.name, hw: master.hw, fw: '0.6.0-sim', radio: true, channel: 6,
     journal: { count: journal.length, pending: cloudState(master) === 'online' ? 0 : 12, lost: 0 },
     live: master.live, cloud: cloudState(master) === 'online',
     nodes: members(master).map((node) => ({
@@ -175,13 +177,13 @@ function modulesJson(master) {
   if (master.role !== 'master') {
     const owner = modules.find((other) => other.role === 'master' && other.id === master.masterId);
     return {
-      role: master.role, self: { id: master.id, name: master.name, fw: '0.6.0-sim' }, radio: master.role === 'slave' && master.mesh.key !== 'absente',
+      role: master.role, self: { number: shortNumber(master.hw), id: master.id, name: master.name, fw: '0.6.0-sim' }, radio: master.role === 'slave' && master.mesh.key !== 'absente',
       key: master.mesh.key !== 'absente', assigned: Boolean(master.masterId),
       master: { id: master.masterId ?? '', name: owner?.name ?? '', reachable: Boolean(owner?.online) }, requested: master.masterId ? '' : master.requested ?? '',
     };
   }
   return {
-    role: 'master', self: { id: master.id, name: master.name, fw: '0.6.0-sim' }, radio: true, key: true, capacity: MAX_SLAVES,
+    role: 'master', self: { number: shortNumber(master.hw), id: master.id, name: master.name, fw: '0.6.0-sim' }, radio: true, key: true, capacity: MAX_SLAVES,
     members: members(master).map((node) => ({
       id: node.id, name: node.name, online: node.online, present: node.online, last_seen_s: ageS(node), fw: '0.6.0-sim',
       conflict: conflict(node),
@@ -281,7 +283,7 @@ function localCommand(master, target, actuator, action) {
 
 function info(master) {
   return {
-    role: master.role, id: master.id, name: master.name, id_source: 'genere', restart_pending: master.restartPending,
+    role: master.role, number: shortNumber(master.hw), id: master.id, name: master.name, id_source: 'genere', restart_pending: master.restartPending,
     fw: '0.6.0-sim', ws_port: master.wsPort, sdk: 'simulateur', chip: 'ESP32 (simulé)', uptime_s: Math.round((Date.now() - bootAt) / 1000),
     reset_reason: 'mise sous tension', heap_free: 182000, heap_min: 151000, sketch_size: 1655703, sketch_free: 1966080,
     wifi: {

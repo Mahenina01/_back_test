@@ -36,7 +36,7 @@ export default function OfflineCouveuses() {
           columns={[
             { key: 'nom', header: 'Couveuse', render: (row) => <span className="font-medium text-ink">{row.nom}</span>, mobile: false },
             { key: 'role', header: 'Rôle', render: (row) => <RoleBadge role={row.device_role} /> },
-            { key: 'uid', header: 'Identifiant', render: (row) => <span className="num" title={row.uid}>{shortId(row.uid)}</span> },
+            { key: 'uid', header: 'Numéro', render: (row) => <span className="num">{row.number ?? shortId(row.uid)}</span> },
             { key: 'link', header: 'Liaison', render: (row) => <ConnectionBadge link={row.link} size="sm" /> },
             { key: 'temp', header: 'Température', render: (row) => <span className="num">{isNum(row.latest?.temperature) ? `${formatNumber(row.latest.temperature)} °C` : '—'}</span> },
             { key: 'seen', header: 'Dernière mesure', render: (row) => (row.latest?.recorded_at ? formatRelative(row.latest.recorded_at) : '—') },

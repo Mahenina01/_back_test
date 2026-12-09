@@ -1,6 +1,7 @@
 #include "identity.h"
 
 #include <Preferences.h>
+#include <esp_mac.h>
 #include <esp_random.h>
 
 namespace Identity {
@@ -14,6 +15,7 @@ static constexpr uint8_t ROLE_SLAVE = 2;
 static uint8_t roleValue = 0;
 static uint8_t idBytes[core::kIncubatorIdLen] = {};
 static char idString[37] = "";
+static char numberString[16] = "";  // INCUB-XXXXXX
 static const char* source = "genere";
 static char nameString[core::kMaxNameLen + 1] = "";
 static char cloudKeyString[129] = "";
@@ -82,11 +84,14 @@ void begin() {
   }
   core::bytesToUuid(idBytes, idString);
   lower(idString);
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);  // meme adresse que MeshLink::self()
+  snprintf(numberString, sizeof(numberString), "INCUB-%02X%02X%02X", mac[3], mac[4], mac[5]);
   if (!nameString[0] || !core::validName(nameString)) {
     snprintf(nameString, sizeof(nameString), "Couveuse %.4s", idString);
   }
   if (strlen(cloudKeyString) < 20) createCloudKey();
-  Serial.printf("Identite: %s (%s, %s) role %s\n", nameString, idString, source, roleName());
+  Serial.printf("Identite: %s, numero %s (%s, %s) role %s\n", nameString, numberString, idString, source, roleName());
 }
 
 bool configured() { return roleValue != 0; }
@@ -96,6 +101,7 @@ const char* roleName() {
 }
 const uint8_t* id() { return idBytes; }
 const char* idText() { return idString; }
+const char* number() { return numberString; }
 const char* idSource() { return source; }
 const char* name() { return nameString; }
 bool pendingRestart() { return restartNeeded; }

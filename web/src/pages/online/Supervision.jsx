@@ -18,7 +18,7 @@ import { useIncubator } from '../../context/IncubatorContext';
 import { useLiveData } from '../../context/LiveDataContext';
 import { useCommands } from '../../hooks/useCommands';
 import {
-  formatDate, formatDuration, formatMac, formatNumber, formatRelative, isNum,
+  couveuseNumber, formatDate, formatDuration, formatNumber, formatRelative, isNum,
 } from '../../lib/format';
 import { apiClient } from '../../services/cloud/apiClient';
 
@@ -131,7 +131,7 @@ export default function Supervision() {
           <span className="mt-2 flex flex-wrap items-center gap-2 text-body text-ink-soft">
             <ConnectionBadge link={link} />
             <RoleBadge role={selectedIncubator.device_role} size="md" />
-            {selectedIncubator.hardware_id && <span className="num">{formatMac(selectedIncubator.hardware_id)}</span>}
+            {selectedIncubator.hardware_id && <span className="num">{couveuseNumber(selectedIncubator.hardware_id)}</span>}
           </span>
         )}
         actions={(

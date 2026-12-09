@@ -258,7 +258,7 @@ static void handleInfo() {
   staSsid.replace("\\", "\\\\");
   staSsid.replace("\"", "\\\"");
   snprintf(buffer, sizeof(buffer),
-           "{\"role\":\"%s\",\"id\":\"%s\",\"name\":\"%s\",\"id_source\":\"%s\",\"restart_pending\":%s,"
+           "{\"role\":\"%s\",\"number\":\"%s\",\"id\":\"%s\",\"name\":\"%s\",\"id_source\":\"%s\",\"restart_pending\":%s,"
            "\"fw\":\"%s\",\"ws_port\":81,\"sdk\":\"%s\",\"chip\":\"%s rev %u\",\"uptime_s\":%lu,"
            "\"reset_reason\":\"%s\",\"heap_free\":%lu,\"heap_min\":%lu,\"sketch_size\":%lu,\"sketch_free\":%lu,"
            "\"wifi\":{\"configured\":%s,\"ssid\":\"%s\",\"connected\":%s,\"ip\":\"%s\",\"rssi\":%d,\"try\":\"%s\"},"
@@ -267,7 +267,7 @@ static void handleInfo() {
            "\"mesh\":{\"radio\":%s,\"channel\":%u,\"key\":\"%s\",\"fingerprint\":\"%s\"},"
            "\"cloud\":{\"state\":\"%s\",\"online\":%s},"
            "\"maintenance\":{\"default_password\":%s,\"http_ota\":%s,\"arduino_ota\":%s,\"direct\":%s}}",
-           Identity::roleName(), Identity::idText(), Identity::name(), Identity::idSource(),
+           Identity::roleName(), Identity::number(), Identity::idText(), Identity::name(), Identity::idSource(),
            Identity::pendingRestart() ? "true" : "false", FW_VERSION, ESP.getSdkVersion(), ESP.getChipModel(),
            (unsigned)ESP.getChipRevision(), (unsigned long)(millis() / 1000), resetReason(),
            (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(), (unsigned long)ESP.getSketchSize(),

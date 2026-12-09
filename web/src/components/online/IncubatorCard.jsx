@@ -3,7 +3,7 @@ import React from 'react';
 import { AlertTriangle, ChevronRight, Clock, Droplets, Thermometer } from 'lucide-react';
 
 import {
-  cx, formatNumber, formatRelative, isNum, shortId,
+  cx, displayNumber, formatNumber, formatRelative, isNum,
 } from '../../lib/format';
 import Badge from '../ui/Badge';
 import ConnectionBadge from '../ui/ConnectionBadge';
@@ -45,7 +45,7 @@ export default function IncubatorCard({ incubator, onOpen }) {
             <h3 className="truncate text-title text-ink">{incubator.nom}</h3>
             <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-caption text-ink-soft">
               <RoleBadge role={incubator.device_role} />
-              <span className="num" title={incubator.id}>{incubator.device_role ? `N° ${shortId(incubator.id)}` : 'Aucune couveuse reliée'}</span>
+              <span className="num">{incubator.device_role ? `N° ${displayNumber(incubator.hardware_id, incubator.id)}` : 'Aucune couveuse reliée'}</span>
             </p>
           </div>
           <ConnectionBadge link={incubator.link} size="sm" />

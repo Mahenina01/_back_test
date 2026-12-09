@@ -711,8 +711,8 @@ size_t statusJson(char* out, size_t size) {
   Out o{out, size};
   char hex[13], uuid[37];
   selfMac.toHex(hex);
-  o.put("{\"role\":\"%s\",\"id\":\"%s\",\"name\":\"%s\",\"hw\":\"%s\",\"fw\":\"%s\",\"radio\":%s,\"channel\":%u,",
-        Identity::roleName(), Identity::idText(), Identity::name(), hex, FW_VERSION, radioOn ? "true" : "false",
+  o.put("{\"role\":\"%s\",\"number\":\"%s\",\"id\":\"%s\",\"name\":\"%s\",\"hw\":\"%s\",\"fw\":\"%s\",\"radio\":%s,\"channel\":%u,",
+        Identity::roleName(), Identity::number(), Identity::idText(), Identity::name(), hex, FW_VERSION, radioOn ? "true" : "false",
         currentChannel);
   o.put("\"journal\":{\"count\":%lu,\"pending\":%lu,\"lost\":%lu},", (unsigned long)ring.count(),
         (unsigned long)ring.pending(), (unsigned long)ring.lost());
@@ -752,8 +752,8 @@ size_t modulesJson(char* out, size_t size) {
   Guard guard;
   Out o{out, size};
   char uuid[37], other[37];
-  o.put("{\"role\":\"%s\",\"self\":{\"id\":\"%s\",\"name\":\"%s\",\"fw\":\"%s\"},\"radio\":%s,\"key\":%s,",
-        Identity::roleName(), Identity::idText(), Identity::name(), FW_VERSION, radioOn ? "true" : "false",
+  o.put("{\"role\":\"%s\",\"self\":{\"number\":\"%s\",\"id\":\"%s\",\"name\":\"%s\",\"fw\":\"%s\"},\"radio\":%s,\"key\":%s,",
+        Identity::roleName(), Identity::number(), Identity::idText(), Identity::name(), FW_VERSION, radioOn ? "true" : "false",
         keyOk ? "true" : "false");
   if (!masterCore) {
     bytesToUuid(slaveCore->masterId(), uuid);

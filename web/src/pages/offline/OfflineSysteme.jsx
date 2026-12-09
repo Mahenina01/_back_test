@@ -9,7 +9,7 @@ import { RoleBadge } from '../../components/online/IncubatorCard';
 import {
   Badge, Button, Card, ConfirmDialog, CopyButton, EmptyState, notify, PageHeader,
 } from '../../components/ui';
-import { formatDuration } from '../../lib/format';
+import { couveuseNumber, formatDuration } from '../../lib/format';
 import { platform } from '../../platform';
 import { DEFAULT_HOST } from '../../services/local/espClient';
 import { useLocal } from '../../services/local/LocalContext';
@@ -71,6 +71,7 @@ export default function OfflineSysteme() {
   const reachable = client && connection === 'local_ok' && info;
   const online = info?.role === 'master' && info?.wifi?.connected;
   const inAccount = info?.cloud?.state === 'online';
+  const number = info?.number ?? couveuseNumber(info?.hw) ?? info?.id;
   return (
     <div className="space-y-6">
       <PageHeader title="Système" description="La couveuse à laquelle l’application est connectée : état, redémarrage, remise à l’état d’usine et portail de secours." />
@@ -99,8 +100,8 @@ export default function OfflineSysteme() {
             <div className="mt-2 space-y-2 border-t border-line pt-3">
               <p className="text-body text-ink-soft">Numéro de la couveuse</p>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <code className="num min-w-0 flex-1 select-all break-all rounded-control border border-line bg-surface-muted p-2.5 text-caption text-ink">{info.id}</code>
-                <CopyButton value={info.id} />
+                <code className="num min-w-0 flex-1 select-all break-all rounded-control border border-line bg-surface-muted p-2.5 text-caption text-ink">{number}</code>
+                <CopyButton value={number} />
               </div>
               <p className="text-caption text-ink-soft">
                 {inAccount ? 'Elle est dans votre compte en ligne.'

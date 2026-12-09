@@ -14,7 +14,7 @@ Ce guide explique comment installer une couveuse et choisir son rôle : **MASTER
 | **MASTER** | Une couveuse **qui peut avoir des SLAVES** (d'autres couveuses reliées à elle sans fil). Elle couve ses propres œufs, peut fonctionner sans SLAVE et peut se connecter au Wi-Fi de la ferme pour être suivie en ligne. |
 | **SLAVE** | Couveuse reliée par radio (ESP-NOW) à un MASTER. Elle n'utilise jamais Internet : c'est son MASTER qui la relaie. |
 | **À configurer** | Couveuse neuve dont le rôle n'est pas encore choisi. Son point d'accès Wi-Fi est ouvert et elle attend l'assistant. |
-| **Numéro de la couveuse** | Son identifiant unique (`CLOUD_INCUBATOR_ID`), par exemple `6f233a97-67ce-4c74-af1b-8c79fe37877a`, créé par la couveuse à son premier démarrage. C'est lui qui la désigne partout ; on l'abrège en `N° 6f233a97`. Il sert aussi à l'ajouter à votre compte en ligne (§6). Vous n'avez jamais d'adresse MAC à saisir. |
+| **Numéro de la couveuse** | Court et fixe, par exemple `INCUB-A1B2C3` : affiché sur l'écran de la couveuse et dans l'application. Il sert à l'ajouter à votre compte en ligne (§6). En interne, chaque couveuse a aussi un identifiant long, par exemple `6f233a97-67ce-4c74-af1b-8c79fe37877a`, utile seulement pour remplacer une couveuse en panne. |
 | **Clé de l'installation** | Clé secrète qui protège la liaison radio entre le MASTER et ses SLAVES. **Vous ne la voyez jamais** : l'application la crée en installant le premier MASTER, la mémorise, puis la transmet elle-même à chaque SLAVE. |
 | **Mot de passe de maintenance** | **Jamais demandé dans l'assistant.** Connecté au Wi-Fi (point d'accès) d'une couveuse, le téléphone est sur place : la couveuse accepte ses réglages sans mot de passe. Il n'est demandé que si l'on passe par le Wi-Fi de la ferme, et pour la mise à jour par le portail. |
 
@@ -116,19 +116,20 @@ La couveuse essaie d'abord le Wi-Fi, son point d'accès restant ouvert :
 - **Wi-Fi joint** : un MASTER reste MASTER. Une couveuse *à configurer* ou *SLAVE* **devient MASTER** (une couveuse qui peut avoir des SLAVES) et redémarre, connectée à Internet. Une SLAVE quitte alors son ancien MASTER. Pour garder une SLAVE avec son MASTER, passez plutôt **le MASTER** en ligne : ses SLAVES sont visibles en ligne avec lui.
 - **Mauvais mot de passe ou box hors de portée** : message « Wi-Fi injoignable », **rien ne change** sur la couveuse.
 
-Une fois en ligne, la couveuse se présente seule au serveur. L'application affiche « **À ajouter à votre compte** » et son **numéro**, avec un bouton **Copier** (aussi dans *Système → Numéro de la couveuse*).
+Une fois en ligne, la couveuse se présente seule au serveur. L'application affiche « **À ajouter à votre compte** » et son **numéro** `INCUB-…`, avec un bouton **Copier** (aussi dans *Système → Numéro de la couveuse*, et sur l'écran de la couveuse).
 
 ### Étape 2 : l'ajouter à votre compte (espace en ligne)
 
 1. Espace en ligne → **Ajouter une couveuse** (page *Mes couveuses* ou *Équipements*).
-2. Collez le **numéro** de la couveuse, par exemple `6f233a97-67ce-4c74-af1b-8c79fe37877a` (tirets et majuscules indifférents). Le nom est facultatif.
+2. Saisissez le **numéro** de la couveuse, par exemple `INCUB-A1B2C3` (majuscules indifférentes). Le nom est facultatif.
 3. **Ajouter**. Ses mesures, et celles de ses SLAVES, arrivent aussitôt, y compris celles enregistrées en attendant.
 
 Règles :
 - La couveuse doit être **en ligne** au moment de l'ajout. Sinon : « Aucune couveuse en ligne avec ce numéro ».
-- **Le premier compte qui saisit le numéro en devient propriétaire.** Aucun autre compte ne peut plus l'ajouter (« Cette couveuse appartient déjà à un autre compte »). Gardez ce numéro pour vous.
+- **Le premier compte qui saisit le numéro en devient propriétaire.** Aucun autre compte ne peut plus l'ajouter ensuite. Ajoutez-la juste après l'avoir passée en ligne.
 - Le numéro d'un SLAVE fonctionne aussi : il ajoute tout le groupe (son MASTER et les autres SLAVES).
-- Chaque couveuse a son propre numéro, créé à son premier démarrage. Il ne change pas, même après une remise à l'état d'usine.
+- Le numéro vient de la carte de la couveuse : il ne change jamais, même après une remise à l'état d'usine.
+- Rare : si deux couveuses en ligne affichent le même numéro, l'ajout est refusé. Passez-en une seule en ligne, ajoutez-la, puis l'autre.
 
 ### Retirer ou céder une couveuse
 

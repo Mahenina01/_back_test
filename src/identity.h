@@ -1,13 +1,16 @@
 #pragma once
 // Identite logique et role de la couveuse, persistants (NVS).
 //
-// - Identifiant metier : CLOUD_INCUBATOR_ID (UUID), le « numero » de la
-//   couveuse. Genere au premier demarrage (aleatoire, propre a chaque carte)
-//   et garde en NVS, ou saisi localement (portail / plateforme OFFLINE). Jamais
-//   compile dans le firmware : il serait identique sur toutes les cartes et
-//   connu de tous. Son proprietaire le saisit dans l'espace en ligne pour
-//   ajouter la couveuse a son compte. L'adresse MAC n'est jamais un
-//   identifiant metier : elle ne sert qu'a acheminer les trames ESP-NOW.
+// - Numero de la couveuse : « INCUB-XXXXXX », les 6 derniers chiffres
+//   hexadecimaux de l'adresse de la carte (MAC Wi-Fi). Court, fixe, affiche sur
+//   l'ecran et dans l'application ; c'est lui que l'on saisit dans l'espace en
+//   ligne pour ajouter la couveuse a son compte (le serveur le retrouve par
+//   l'adresse que la couveuse lui envoie).
+// - Identifiant interne : CLOUD_INCUBATOR_ID (UUID). Genere au premier
+//   demarrage (aleatoire, propre a chaque carte) et garde en NVS, ou repris
+//   d'une autre couveuse (remplacement d'une carte en panne, historique garde).
+//   Il identifie la couveuse dans les trames ESP-NOW et sur le serveur ; jamais
+//   compile dans le firmware.
 // - Role : MASTER ou SLAVE, choisi a l'installation depuis l'application
 //   (assistant « Ajouter une couveuse ») ou le portail de secours, jamais par le
 //   firmware televerse. Une couveuse neuve est « a configurer » : elle ouvre son
@@ -27,6 +30,7 @@ bool isMaster();
 const char* roleName();  // "master" | "slave" | "unconfigured"
 const uint8_t* id();     // 16 octets
 const char* idText();    // UUID en minuscules
+const char* number();    // « INCUB-XXXXXX » (adresse de la carte)
 const char* idSource();  // "local" | "genere"
 const char* name();
 

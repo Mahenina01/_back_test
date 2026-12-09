@@ -83,6 +83,8 @@ async function registerUnclaimed(gateway, nodes, fwVersion, beforeInsert) {
   const ownNode = nodes.find((node) => normalizeHardwareId(node?.hw) === gateway.hardwareId);
   const nodeIds = [...new Set(nodes.map((node) => normalizeIncubatorId(node?.id))
     .filter((id) => id && id !== gateway.incubatorId))];
+  const nodeHws = [...new Set(nodes.map((node) => normalizeHardwareId(node?.hw))
+    .filter((hw) => hw && hw !== gateway.hardwareId))];
   const known = await query('SELECT key_hash FROM unclaimed_gateways WHERE incubator_id = $1', [gateway.incubatorId]);
   if (known.rows[0] && known.rows[0].key_hash !== gateway.keyHash) throw new ApiError(409, NUMBER_TAKEN);
   if (!known.rows[0]) {
@@ -91,15 +93,15 @@ async function registerUnclaimed(gateway, nodes, fwVersion, beforeInsert) {
     await query('DELETE FROM unclaimed_gateways WHERE key_hash = $1', [gateway.keyHash]);
   }
   const saved = await query(
-    `INSERT INTO unclaimed_gateways (incubator_id, hardware_id, key_hash, name, fw_version, node_ids)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO unclaimed_gateways (incubator_id, hardware_id, key_hash, name, fw_version, node_ids, node_hws)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (incubator_id) DO UPDATE
        SET hardware_id = EXCLUDED.hardware_id, name = EXCLUDED.name, fw_version = EXCLUDED.fw_version,
-           node_ids = EXCLUDED.node_ids, last_seen_at = NOW()
+           node_ids = EXCLUDED.node_ids, node_hws = EXCLUDED.node_hws, last_seen_at = NOW()
        WHERE unclaimed_gateways.key_hash = EXCLUDED.key_hash
      RETURNING incubator_id`,
     [gateway.incubatorId, gateway.hardwareId, gateway.keyHash, nodeName(ownNode?.name, null),
-      typeof fwVersion === 'string' ? fwVersion.slice(0, 32) : null, nodeIds],
+      typeof fwVersion === 'string' ? fwVersion.slice(0, 32) : null, nodeIds, nodeHws],
   );
   if (!saved.rows[0]) throw new ApiError(409, NUMBER_TAKEN);
   unclaimedCleanupCount += 1;

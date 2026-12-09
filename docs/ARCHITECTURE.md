@@ -36,14 +36,14 @@ Un seul firmware, téléversé à l'identique sur toutes les couveuses (`pio run
 | `src/core/mesh_nodes.*` | Logique `MasterCore` / `SlaveCore` : relais, garde des données, commandes. |
 | `src/core/sync_json.*` | JSON de `/gateway/sync` (format vérifié contre le vrai backend). |
 | `src/commands.*` | Exécution **unifiée** des commandes sur la couveuse locale (serveur, MASTER, page locale). |
-| `src/identity.*` | Identité de la couveuse (numéro CLOUD_INCUBATOR_ID, nom, rôle, clé de synchronisation créée par la carte) en NVS. |
+| `src/identity.*` | Identité de la couveuse : numéro court `INCUB-XXXXXX` (fin de l'adresse de la carte, saisi pour l'ajouter à un compte), identifiant interne CLOUD_INCUBATOR_ID, nom, rôle, clé de synchronisation créée par la carte (NVS). |
 | `src/mesh_link.*` | Couche ESP32 : ESP‑NOW, LittleFS, horloge, canal radio, organisation MASTER/SLAVE persistante, page d'état. |
 | `src/gateway_link.*` | MASTER : tâche HTTPS de synchronisation (n'arrête jamais la régulation). |
 | `src/net.cpp` | Point d'accès local, API locale (dont `/api/modules`, `/api/identity`, `/api/role`, `/api/online`), portail de secours, OTA. |
 | `web/src/pages/offline/` | Plateforme OFFLINE (APK / Desktop) : supervision locale, organisation (page Équipements), plusieurs MASTER. |
 | `web/electron/` | Logiciel Desktop : processus principal, ponts `preload*.cjs`, liste blanche de navigation (`policy.cjs`). |
 | `web/server/gateway.js` | Endpoint `/gateway/sync` (dont la présentation des couveuses sans compte). |
-| `web/server/claim.js` | Ajout d'une couveuse à un compte par son numéro (`POST /devices/claim`, premier compte propriétaire). |
+| `web/server/claim.js` | Ajout d'une couveuse à un compte par son numéro court `INCUB-XXXXXX` ou son identifiant interne (`POST /devices/claim`, premier compte propriétaire). |
 | `web/server/userRoutes.js` | Routes utilisateur (toutes filtrées par propriétaire). |
 | `web/server/schema.js`, `db.js` | Schéma, migrations versionnées, RLS, `withTenant`. |
 

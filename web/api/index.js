@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ensureDatabase, query, rlsStatus, withTenant } from '../server/db.js';
 import { claimIncubator } from '../server/claim.js';
+import { addDefaultProfiles } from '../server/defaultProfiles.js';
 import { gatewaySync } from '../server/gateway.js';
 import { handleUserRoute } from '../server/userRoutes.js';
 import {
@@ -137,13 +138,19 @@ export default async function handler(req, res) {
         throw new ApiError(400, 'Nom, adresse e-mail ou mot de passe invalide (8 caractères minimum).');
       }
 
-      const result = await query(
+      // Compte et profils d'incubation par défaut, dans la même transaction.
+      const userId = randomUUID();
+      const passwordHash = await hashPassword(password);
+      const created = await withTenant(userId, async (db, account) => {
+        await addDefaultProfiles(db, userId);
+        return account;
+      }, async (db) => (await db.query(
         `INSERT INTO app_users (id, name, email, password_hash, role)
          VALUES ($1, $2, $3, $4, 'user')
          RETURNING id, name, email, role`,
-        [randomUUID(), name, email, await hashPassword(password)],
-      );
-      send(res, 201, { user: safeUser(result.rows[0]) });
+        [userId, name, email, passwordHash],
+      )).rows[0]);
+      send(res, 201, { user: safeUser(created) });
       return;
     }
 

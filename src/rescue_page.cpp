@@ -219,7 +219,7 @@ function equip(l){return[['Ventilateur',l.mixing_fan_on?badge('Marche','ok'):bad
 ['Moteur',l.motor_fault?badge('Défaut','crit'):(l.motor_running?badge('En mouvement','ok'):badge('Au repos','idle'))],['Sonde',l.sensor_fault?badge('En défaut','crit'):badge('OK','ok')],
 ['Jour d’incubation',esc(l.incubation_day)],['Phase',l.phase_auto?'automatique ('+esc(l.phase)+')':'manuelle'],['Heure de la couveuse',l.device_time?new Date(l.device_time*1000).toLocaleString('fr-FR'):'non réglée']]}
 function rn(r){return r=='master'?'MASTER':r=='slave'?'SLAVE':'À CONFIGURER'}
-function show(j){S=j;$('who').textContent=rn(j.role)+' · '+(j.name||'')+' · ID '+sid(j.id)+' · firmware '+j.fw;
+function show(j){S=j;$('who').textContent=rn(j.role)+' · '+(j.name||'')+' · '+(j.number?esc(j.number):'ID '+sid(j.id))+' · firmware '+j.fw;
 $('link').className='b '+(j.cloud?'ok':'warn');$('link').textContent=j.cloud?'Serveur joignable':'Hors ligne (fonctionnement local)';
 $('live').innerHTML=liveCards(j.live);
 $('liveNote').textContent=j.role=='slave'?(j.assigned?('MASTER « '+(j.master_name||sid(j.master_id))+' » : '+(j.master_reachable?'joignable':'injoignable — la couveuse continue seule')):'Aucun MASTER : couveuse autonome.'):'';
@@ -235,7 +235,7 @@ rows('wifiState',i.role=='slave'?[['Rôle','SLAVE : pas de Wi-Fi, liaison par le
 $('wifiForm').style.display=i.role=='slave'?'none':'';
 rows('meshState',[['Radio ESP-NOW',i.mesh.radio?badge('Active · canal '+i.mesh.channel,'ok'):badge('Coupée (clé absente)','crit')],['Clé réseau',i.mesh.key=='absente'?badge('Absente','crit'):'définie par le '+esc(i.mesh.key)],['Empreinte de la clé',i.mesh.fingerprint?'<code>'+esc(i.mesh.fingerprint)+'</code>':'—'],
 ['En ligne',i.cloud?({online:badge('Dans un compte','ok'),waiting:badge('En attente d’ajout à un compte','warn'),connecting:badge('Serveur pas encore joint','idle'),refused:badge('Numéro refusé par le serveur','crit')}[i.cloud.state]||badge('Non','idle')):'—']]);
-rows('idState',[['Rôle',badge(rn(i.role),i.role=='master'?'ok':i.role=='slave'?'idle':'warn')],['Nom',esc(i.name)],['CLOUD_INCUBATOR_ID','<code>'+esc(i.id)+'</code> ('+esc(i.id_source)+')'],['Redémarrage nécessaire',i.restart_pending?badge('Oui','warn'):'non']]);
+rows('idState',[['Rôle',badge(rn(i.role),i.role=='master'?'ok':i.role=='slave'?'idle':'warn')],['Nom',esc(i.name)],['Numéro','<code>'+esc(i.number||'—')+'</code>'],['CLOUD_INCUBATOR_ID','<code>'+esc(i.id)+'</code> ('+esc(i.id_source)+')'],['Redémarrage nécessaire',i.restart_pending?badge('Oui','warn'):'non']]);
 if(document.activeElement!=$('nm'))$('nm').value=i.name||'';
 var nw=i.role=='unconfigured';$('roleSw').textContent=nw?'Configurer en MASTER':i.role=='master'?'Passer en SLAVE':'Passer en MASTER';$('roleSl').style.display=nw?'':'none';
 $('otaState').innerHTML=i.maintenance.http_ota?'Mise à jour par le portail '+badge('Activée','ok'):'Mise à jour par le portail '+badge('Désactivée','warn')+' : définissez <code>MAINTENANCE_PASSWORD</code> (ou <code>OTA_PASSWORD</code>) dans <code>include/secrets.h</code> puis reflashez par USB. Le mot de passe par défaut ne protège pas suffisamment.';

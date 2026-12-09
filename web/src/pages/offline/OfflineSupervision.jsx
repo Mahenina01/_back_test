@@ -73,7 +73,7 @@ export default function OfflineSupervision() {
         meta={(
           <span className="flex flex-wrap items-center gap-2 text-caption text-ink-soft">
             <ConnectionBadge link={module.link} size="sm" /><RoleBadge role={module.device_role} />
-            <span className="num" title={module.uid}>N° {shortId(module.uid)}</span>
+            <span className="num">N° {module.number ?? shortId(module.uid)}</span>
             {reading?.recorded_at && <span>· mesure {formatRelative(reading.recorded_at)}</span>}
           </span>
         )}

@@ -61,9 +61,18 @@ static SyncBodyResult buildBody(size_t maxRecords) {
                        body, BODY_SIZE);
 }
 
+// La reponse est lue dans le tampon de la requete (deja envoyee) : aucune
+// reservation de 12 Ko a chaque cycle, qui morcelait la memoire et empechait
+// ensuite de rouvrir la connexion HTTPS (~35 Ko d'un seul tenant).
+struct BodyAllocator {
+  void* allocate(size_t size) { return size <= BODY_SIZE ? body : nullptr; }
+  void deallocate(void*) {}
+  void* reallocate(void* pointer, size_t size) { return size <= BODY_SIZE ? pointer : nullptr; }
+};
+
 // false : couveuse pas encore ajoutee a un compte (rien n'est accuse).
 static bool applyResponse(const String& response, const SyncBodyResult& sent, bool& backlog) {
-  DynamicJsonDocument doc(12288);
+  BasicJsonDocument<BodyAllocator> doc(BODY_SIZE);
   const DeserializationError error = deserializeJson(doc, response);
   if (error) {
     Serial.printf("Serveur: reponse illisible (%s)\n", error.c_str());
@@ -121,6 +130,7 @@ static void syncTask(void*) {
   uint32_t lastSuccess = 0;
   uint32_t interval = SYNC_MS;
   bool waiting = false;  // derniere reponse : pas encore ajoutee a un compte
+  uint32_t failures = 0;  // echecs consecutifs (journal serie)
   const String url = syncUrl();
   linkState = "connecting";
 
@@ -160,10 +170,12 @@ static void syncTask(void*) {
       bool backlog = false;
       const bool claimed = applyResponse(response, sent, backlog);
       lastSuccess = millis();
+      if (failures) Serial.printf("Serveur: liaison retablie apres %lu echec(s)\n", (unsigned long)failures);
+      failures = 0;
       if (!claimed) {
         // Les SLAVES gardent leur journal tant que le MASTER n'a pas de compte.
         if (!waiting) {
-          Serial.printf("Serveur: en ligne, en attente d'ajout a un compte (numero %s)\n", Identity::idText());
+          Serial.printf("Serveur: en ligne, en attente d'ajout a un compte (numero %s)\n", Identity::number());
         }
         waiting = true;
         MeshLink::setCloudOnline(false);
@@ -178,10 +190,16 @@ static void syncTask(void*) {
       if (backlog) interval = BACKLOG_SYNC_MS;
       continue;
     }
+    failures++;
     if (status > 0) {
       Serial.printf("Serveur: synchronisation refusee (HTTP %d) %s\n", status, http.getString().c_str());
     } else {
-      Serial.printf("Serveur: injoignable (%s)\n", HTTPClient::errorToString(status).c_str());
+      // Detail de l'echec : erreur TLS (certificat, memoire...) et memoire libre.
+      char tlsError[96] = "";
+      const int tlsCode = usesTls() ? tls.lastError(tlsError, sizeof(tlsError)) : 0;
+      Serial.printf("Serveur: injoignable (%s) tls=%d %s | memoire libre %u o, plus grand bloc %u o\n",
+                    HTTPClient::errorToString(status).c_str(), tlsCode, tlsError, (unsigned)ESP.getFreeHeap(),
+                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     }
     http.end();
     if (status == 409) {
@@ -200,30 +218,31 @@ static void syncTask(void*) {
 
 const char* state() { return linkState; }
 
-void begin() {
-  if (!Identity::isMaster()) return;  // un SLAVE passe par son MASTER
+bool begin() {
+  if (!Identity::isMaster()) return false;  // un SLAVE passe par son MASTER
   strlcpy(deviceKey, Identity::cloudKey(), sizeof(deviceKey));
   if (!configured()) {
     Serial.printf("Serveur: synchronisation desactivee (CLOUD_API_URL absent ou cle non enregistree). Couveuse %s\n",
                   Identity::idText());
-    return;
+    return false;
   }
   if (usesTls() && !CLOUD_ROOT_CA[0]) {
     Serial.println("Serveur: CLOUD_ROOT_CA manquant, HTTPS impossible.");
-    return;
+    return false;
   }
   body = static_cast<char*>(malloc(BODY_SIZE));
   if (!body) {
     Serial.println("Serveur: memoire insuffisante pour la synchronisation");
-    return;
+    return false;
   }
   if (xTaskCreatePinnedToCore(syncTask, "gateway-sync", 10240, nullptr, 1, nullptr, 0) != pdPASS) {
     Serial.println("Serveur: impossible de demarrer la tache de synchronisation");
     free(body);
     body = nullptr;
-    return;
+    return false;
   }
-  Serial.printf("Serveur: synchronisation active pour la couveuse %s\n", Identity::idText());
+  Serial.printf("Serveur: synchronisation active pour la couveuse %s\n", Identity::number());
+  return true;
 }
 
 }  // namespace GatewayLink

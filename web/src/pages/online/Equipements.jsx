@@ -10,7 +10,7 @@ import {
   Alert, Badge, Button, Card, ConfirmDialog, EmptyState, notify, PageHeader, Popover, Spinner,
 } from '../../components/ui';
 import { useIncubator } from '../../context/IncubatorContext';
-import { cx, formatRelative, shortId } from '../../lib/format';
+import { cx, displayNumber, formatRelative, shortId } from '../../lib/format';
 import { apiClient } from '../../services/cloud/apiClient';
 
 function StatusBadge({ device }) {
@@ -34,7 +34,7 @@ function NodeCard({ device, onAction }) {
               <span className="truncate">{title}</span><RoleBadge role={device.role} />
             </p>
             <p className="num truncate text-caption text-ink-soft" title={device.incubator_id ?? ''}>
-              {device.incubator_id ? `N° ${shortId(device.incubator_id)}` : 'Couveuse refusée (numéro en conflit)'}
+              {device.incubator_id ? `N° ${displayNumber(device.hardware_id, device.incubator_id)}` : 'Couveuse refusée (numéro en conflit)'}
             </p>
           </div>
         </div>

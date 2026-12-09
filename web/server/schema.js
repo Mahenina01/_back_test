@@ -1,4 +1,6 @@
 // Schéma PostgreSQL et migrations versionnées.
+import { DEFAULT_PROFILES_MIGRATION } from './defaultProfiles.js';
+
 // BASE_SCHEMA est idempotent (bases créées avant le versionnement) ; chaque
 // migration n'est appliquée qu'une fois, sous verrou consultatif, ce qui évite
 // les verrous DDL à chaque démarrage à froid d'une fonction Vercel.
@@ -306,4 +308,13 @@ BEGIN
   END IF;
 END $$;
 ` },
+  { version: 5, name: 'short-couveuse-number', sql: `
+-- ===== v5 : numéro court des couveuses =====
+-- Le numéro saisi pour ajouter une couveuse est « INCUB-XXXXXX », la fin de
+-- l'adresse de sa carte. Adresses des SLAVES d'un MASTER en attente, pour
+-- pouvoir l'ajouter aussi avec le numéro d'un de ses SLAVES.
+ALTER TABLE unclaimed_gateways ADD COLUMN IF NOT EXISTS node_hws TEXT[] NOT NULL DEFAULT '{}';
+` },
+  // Profils d'incubation par défaut (Poule, Canard...) pour les comptes existants.
+  { version: 6, name: 'default-species-profiles', sql: DEFAULT_PROFILES_MIGRATION },
 ];

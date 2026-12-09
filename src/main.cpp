@@ -73,8 +73,14 @@ void setup() {
     } else {
       Serial.println("Wi-Fi: configurez le reseau depuis le menu tactile.");
     }
-    GatewayLink::begin();
-    MqttLink::begin();
+    // Une seule connexion HTTPS tient en memoire (~35 Ko chacune) : la
+    // synchronisation avec le serveur passe avant MQTT (LED de diagnostic, qui
+    // reste pilotable par le serveur via le MASTER).
+    if (GatewayLink::begin()) {
+      Serial.println("MQTT: desactive, memoire reservee a la synchronisation avec le serveur.");
+    } else {
+      MqttLink::begin();
+    }
   } else {
     // SLAVE : jamais de Wi-Fi Internet. Le canal suit celui du MASTER.
     WiFi.setAutoReconnect(false);

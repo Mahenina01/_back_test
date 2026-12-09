@@ -8,7 +8,7 @@
 // de la couveuse passe directement de l'attente à ses identifiants.
 import { randomUUID } from 'node:crypto';
 import { withTenant } from './db.js';
-import { ApiError, isOnline, parseCouveuseNumber } from './validation.js';
+import { ApiError, isOnline, parseCouveuseNumber, parseShortNumber } from './validation.js';
 
 // La couveuse doit être en ligne : vue récemment (elle se présente toutes les 10 s).
 export const CLAIM_ONLINE_WINDOW_MS = 120000;
@@ -16,6 +16,26 @@ export const CLAIM_ONLINE_WINDOW_MS = 120000;
 const NOT_ONLINE = 'Aucune couveuse en ligne avec ce numéro. Vérifiez le numéro, et que la couveuse est bien passée en ligne (application hors ligne → Mode en ligne).';
 const ALREADY_MINE = 'Cette couveuse est déjà dans votre compte.';
 const TAKEN = 'Cette couveuse appartient déjà à un autre compte : elle ne peut pas être ajoutée.';
+const AMBIGUOUS = 'Plusieurs couveuses en ligne portent ce numéro. Passez une seule d’entre elles en ligne, ajoutez-la, puis les autres.';
+const ONLINE_INTERVAL = `${CLAIM_ONLINE_WINDOW_MS / 1000} seconds`;
+
+// Numéro court (INCUB-XXXXXX, fin de l'adresse de la carte) → numéro interne
+// d'une couveuse en attente : un MASTER, ou un SLAVE d'un MASTER en attente
+// (le MASTER est alors ajouté). Exécuté hors locataire : la liste d'attente
+// n'est visible d'aucun compte.
+async function resolveShortNumber(db, suffix) {
+  const waiting = await db.query(
+    `SELECT incubator_id, last_seen_at > NOW() - $2::interval AS online
+       FROM unclaimed_gateways
+      WHERE RIGHT(hardware_id, 6) = $1
+         OR EXISTS (SELECT 1 FROM unnest(node_hws) AS hw WHERE RIGHT(hw, 6) = $1)
+      ORDER BY last_seen_at DESC`,
+    [suffix, ONLINE_INTERVAL],
+  );
+  const online = waiting.rows.filter((row) => row.online);
+  if (online.length > 1) throw new ApiError(409, AMBIGUOUS);
+  return (online[0] ?? waiting.rows[0])?.incubator_id ?? null;
+}
 
 function cleanName(value) {
   const name = typeof value === 'string' ? value.trim().slice(0, 80) : '';
@@ -43,12 +63,21 @@ async function logEvent(db, incubatorId, message, actor) {
 }
 
 export async function claimIncubator(user, body) {
-  const number = parseCouveuseNumber(body?.number ?? body?.incubator_id);
-  if (!number) {
-    throw new ApiError(400, 'Numéro de couveuse invalide : 32 chiffres et lettres (a à f), tel qu’affiché par la couveuse.');
+  const typed = body?.number ?? body?.incubator_id;
+  // Numéro court (INCUB-XXXXXX) ; le numéro interne long reste accepté.
+  const longNumber = parseCouveuseNumber(typed);
+  const suffix = longNumber ? null : parseShortNumber(typed);
+  if (!longNumber && !suffix) {
+    throw new ApiError(400, 'Numéro de couveuse invalide : INCUB- suivi de 6 chiffres et lettres, tel qu’affiché par la couveuse (par exemple INCUB-A1B2C3).');
   }
 
-  return withTenant(user.id, async (db, waiting) => {
+  return withTenant(user.id, async (db, { number, waiting }) => {
+    if (!number) {
+      // Numéro court d'une couveuse qui n'attend pas : déjà dans ce compte ?
+      // (Celles des autres comptes sont invisibles ici.)
+      const mine = await db.query('SELECT 1 FROM devices WHERE RIGHT(hardware_id, 6) = $1 LIMIT 1', [suffix]);
+      throw new ApiError(mine.rows[0] ? 409 : 404, mine.rows[0] ? ALREADY_MINE : NOT_ONLINE);
+    }
     if (!waiting) {
       const mine = await db.query('SELECT id FROM incubators WHERE id = $1', [number]);
       if (mine.rows[0]) throw new ApiError(409, ALREADY_MINE);
@@ -123,6 +152,8 @@ export async function claimIncubator(user, body) {
   }, async (db) => {
     // Rôle de connexion : la couveuse en attente, retirée de l'attente (annulé
     // si l'ajout échoue). Verrou : deux comptes simultanés ne l'ajoutent pas tous deux.
+    const number = longNumber ?? await resolveShortNumber(db, suffix);
+    if (!number) return { number: null, waiting: null };
     const found = await db.query(
       `SELECT incubator_id, hardware_id, key_hash, name, fw_version, node_ids, last_seen_at
          FROM unclaimed_gateways
@@ -134,6 +165,6 @@ export async function claimIncubator(user, body) {
     );
     const waiting = found.rows[0] ?? null;
     if (waiting) await db.query('DELETE FROM unclaimed_gateways WHERE incubator_id = $1', [waiting.incubator_id]);
-    return waiting;
+    return { number, waiting };
   });
 }

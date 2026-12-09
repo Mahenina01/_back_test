@@ -65,6 +65,16 @@ export function formatDuration(seconds, { compact = false } = {}) {
 // reste disponible en infobulle ou en copie.
 export const shortId = (id) => (id && /^[0-9a-f]{8}-/i.test(id) ? id.slice(0, 8).toLowerCase() : id || '—');
 
+// Numéro de la couveuse, tel qu'affiché sur son écran : « INCUB- » suivi des
+// 6 derniers caractères de l'adresse de sa carte (firmware : Identity::number()).
+export function couveuseNumber(hw) {
+  const clean = String(hw ?? '').replace(/[^0-9a-f]/gi, '').toUpperCase();
+  return clean.length >= 6 ? `INCUB-${clean.slice(-6)}` : null;
+}
+
+// Numéro à afficher : le numéro court si l'adresse est connue, sinon l'identifiant abrégé.
+export const displayNumber = (hw, id) => couveuseNumber(hw) ?? shortId(id);
+
 export const formatMac = (hw) => (hw && /^[0-9A-F]{12}$/i.test(hw) ? hw.toUpperCase().match(/../g).join(':') : hw || '—');
 
 export function cx(...classes) {

@@ -953,9 +953,9 @@ static void refreshInfo() {
   txt(13, b, 170, 68, F_BODY, C_SOFT, 142);
   snprintf(b, sizeof b, "Capteur eau : %s", Sensors::waterOk ? "eau" : "VIDE");
   txt(14, b, 170, 92, F_BODY, C_SOFT, 142);
-  // Role et identifiant (CLOUD_INCUBATOR_ID) : a comparer avec la plateforme OFFLINE.
-  snprintf(b, sizeof b, "%s %.8s", !Identity::configured() ? "A CONFIGURER" : Identity::isMaster() ? "MASTER" : "SLAVE",
-           Identity::idText());
+  // Role et numero (INCUB-XXXXXX) : celui a saisir dans l'espace en ligne.
+  snprintf(b, sizeof b, "%s %s", !Identity::configured() ? "A CONFIGURER" : Identity::isMaster() ? "MASTER" : "SLAVE",
+           Identity::number());
   txt(15, b, 170, 116, F_BODY, Identity::isMaster() ? C_GREEN : C_INK, 142);
 }
 

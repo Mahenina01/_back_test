@@ -5,9 +5,13 @@ import {
 } from '../ui';
 import { apiClient } from '../../services/cloud/apiClient';
 
-// Numéro tel que saisi : tirets, espaces et majuscules acceptés (32 caractères 0-9 a-f).
-export function couveuseNumber(value) {
-  const hex = String(value ?? '').replace(/[\s-]/g, '').toLowerCase();
+// Numéro tel que saisi : « INCUB-A1B2C3 » (minuscules, espaces et absence de
+// tiret acceptés). L'ancien numéro long (32 caractères 0-9 a-f) reste accepté.
+export function typedCouveuseNumber(value) {
+  const text = String(value ?? '').trim();
+  const short = /^(?:INCUB[\s-]*)?([0-9A-F]{6})$/i.exec(text);
+  if (short) return `INCUB-${short[1].toUpperCase()}`;
+  const hex = text.replace(/[\s-]/g, '').toLowerCase();
   return /^[0-9a-f]{32}$/.test(hex) ? hex : null;
 }
 
@@ -24,14 +28,15 @@ export default function AddCouveuseModal({ open, onClose, onAdded }) {
 
   const submit = async (event) => {
     event.preventDefault();
-    if (!couveuseNumber(number)) {
-      setError('Numéro attendu : 32 chiffres et lettres (a à f), par exemple 6f233a97-67ce-4c74-af1b-8c79fe37877a.');
+    const typed = typedCouveuseNumber(number);
+    if (!typed) {
+      setError('Numéro attendu : INCUB- suivi de 6 chiffres et lettres, par exemple INCUB-A1B2C3.');
       return;
     }
     setSaving(true);
     setError('');
     try {
-      const added = await apiClient.claimIncubator(number.trim(), name.trim() || undefined);
+      const added = await apiClient.claimIncubator(typed, name.trim() || undefined);
       const slaves = added?.slaves ?? 0;
       notify.success('Couveuse ajoutée', `« ${added?.incubator?.name ?? 'Couveuse'} » est maintenant dans votre compte${slaves ? `, avec ${slaves} SLAVE${slaves > 1 ? 'S' : ''}` : ''}.`);
       onAdded?.(added);
@@ -54,9 +59,9 @@ export default function AddCouveuseModal({ open, onClose, onAdded }) {
       )}>
       <form id="add-couveuse" onSubmit={submit} className="space-y-4">
         <Field label="Numéro de la couveuse" error={error} required
-          hint="Dans l’application hors ligne, connectée à la couveuse : Système → Numéro → Copier.">
+          hint="Affiché sur l’écran de la couveuse (INCUB-…) et dans l’application hors ligne : Système → Numéro.">
           <input className="input-field num" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-            inputMode="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value={number}
+            inputMode="text" placeholder="INCUB-A1B2C3" maxLength={64} value={number}
             onChange={(event) => { setNumber(event.target.value); setError(''); }} />
         </Field>
         <Field label="Nom (facultatif)" hint="Sinon, le nom affiché par la couveuse.">
@@ -64,8 +69,8 @@ export default function AddCouveuseModal({ open, onClose, onAdded }) {
         </Field>
         <ol className="list-decimal space-y-1.5 pl-5 text-caption text-ink-soft">
           <li>Sur place, dans l’application hors ligne : <span className="text-ink">Mode en ligne</span>, avec le Wi-Fi de la ferme.</li>
-          <li>Copiez son numéro : <span className="text-ink">Système → Numéro</span>.</li>
-          <li>Ici, collez le numéro puis <span className="text-ink">Ajouter</span>.</li>
+          <li>Relevez son numéro <span className="text-ink">INCUB-…</span>, affiché sur l’écran de la couveuse.</li>
+          <li>Ici, saisissez ce numéro puis <span className="text-ink">Ajouter</span>.</li>
         </ol>
         <Alert tone="info" title="Une couveuse, un seul compte">
           Le premier compte qui ajoute une couveuse en devient propriétaire : aucun autre compte ne pourra l’ajouter. Ses SLAVES apparaissent automatiquement.
