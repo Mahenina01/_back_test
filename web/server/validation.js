@@ -1,6 +1,6 @@
 // Contrat de données firmware ↔ API. Doit rester aligné sur :
-//  - firmware/src/gateway_link.cpp (JSON envoyé par le MASTER) ;
-//  - firmware/src/commands.cpp (commandes exécutées par chaque module).
+//  - src/gateway_link.cpp (JSON envoyé par le MASTER) ;
+//  - src/commands.cpp (commandes exécutées par chaque module).
 
 export class ApiError extends Error {
   constructor(statusCode, message) {

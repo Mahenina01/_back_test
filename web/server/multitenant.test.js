@@ -49,7 +49,7 @@ function newMac() {
   return `24D7EB${macCounter.toString(16).toUpperCase().padStart(6, '0')}`;
 }
 
-// Mesure telle qu'envoyée par firmware/src/gateway_link.cpp.
+// Mesure telle qu'envoyée par src/gateway_link.cpp.
 function reading(overrides = {}) {
   return {
     temperature: 37.6, humidity: 55.2, heating_pwm: 40, sensor_fault: false,

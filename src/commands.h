@@ -1,7 +1,7 @@
 #pragma once
 // Execution unifiee des commandes de la couveuse locale, quelle que soit leur
 // origine (serveur via le MASTER, MASTER pour un SLAVE, page web locale).
-// Regles de validation identiques a software/server/validation.js (COMMAND_RULES).
+// Regles de validation identiques a web/server/validation.js (COMMAND_RULES).
 #include <Arduino.h>
 
 #include "core/mesh_nodes.h"

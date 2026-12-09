@@ -17,7 +17,7 @@ function getToken() {
 const onOff = (value) => (typeof value === "boolean" ? (value ? "on" : "off") : null);
 const finiteOrNull = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
-// Convertit une mesure de l'API (champs envoyés par firmware/src/net.cpp) vers le
+// Convertit une mesure de l'API (champs envoyés par src/net.cpp) vers le
 // vocabulaire de l'interface. Un champ absent donne null (« inconnu »), jamais
 // un faux « off » ou un faux 0.
 export function normalizeReading(reading) {

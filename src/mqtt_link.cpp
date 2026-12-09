@@ -30,7 +30,7 @@
 
 namespace MqttLink {
 
-// Doivent rester identiques a software/src/context/MqttContext.jsx.
+// Doivent rester identiques a web/src/context/MqttContext.jsx.
 static constexpr char STATUS_TOPIC[] = "esp32-devkit-v1/status";
 static constexpr char DEBUG_LED_COMMAND_TOPIC[] = "esp32-devkit-v1/commands/debug-led";
 static constexpr char DEBUG_LED_STATE_TOPIC[] = "esp32-devkit-v1/state/debug-led";

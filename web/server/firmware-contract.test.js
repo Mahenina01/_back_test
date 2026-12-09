@@ -1,7 +1,7 @@
 // Contrat firmware <-> API : le corps EXACT construit par le MASTER
-// (firmware/src/core/sync_json.cpp, généré par firmware/host_tests/run.sh dans fixtures/) est
+// (src/core/sync_json.cpp, généré par host_tests/run.sh dans fixtures/) est
 // soumis au vrai endpoint /gateway/sync sur PostgreSQL.
-//   ../firmware/host_tests/run.sh && TEST_DATABASE_URL=... npx vitest run server/firmware-contract.test.js
+//   ../host_tests/run.sh && TEST_DATABASE_URL=... npx vitest run server/firmware-contract.test.js
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

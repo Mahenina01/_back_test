@@ -591,7 +591,7 @@ struct FakeServer {
   bool online = true;
   double responseLoss = 0.1;  // reponse HTTP perdue apres traitement
 
-  // Meme logique que software/server/gateway.js (deliverCommands / expireCommands).
+  // Meme logique que web/server/gateway.js (deliverCommands / expireCommands).
   void sync(MasterCore& master) {
     if (!online) return;
     MasterCore::UploadPlan plan;
@@ -1028,7 +1028,7 @@ static void testSlavePollOnly() {
 }
 
 // Produit le corps EXACT envoye par le MASTER a POST /gateway/sync ; le test
-// software/server/firmware-contract.test.js le soumet au vrai backend (PostgreSQL).
+// web/server/firmware-contract.test.js le soumet au vrai backend (PostgreSQL).
 static void testSyncJson() {
   std::printf("JSON de synchronisation : borne, valide, fixture pour le test backend\n");
   g_now = 0;

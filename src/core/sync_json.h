@@ -1,6 +1,6 @@
 #pragma once
 // JSON echange avec l'API (portable, teste sur l'hote contre le vrai backend) :
-//  - champs d'une mesure attendus par software/server/validation.js (readingFromDevice) ;
+//  - champs d'une mesure attendus par web/server/validation.js (readingFromDevice) ;
 //  - corps de POST /gateway/sync construit par le MASTER.
 #include <stddef.h>
 #include <stdint.h>

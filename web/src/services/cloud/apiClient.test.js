@@ -11,7 +11,7 @@ describe("normalizeReading", () => {
     expect(reading.humidite).toBeNull();
   });
 
-  it("maps every firmware field (firmware/src/net.cpp) to the interface vocabulary", () => {
+  it("maps every firmware field (src/net.cpp) to the interface vocabulary", () => {
     const reading = normalizeReading({
       temperature: 37.6, humidity: 54, heating_pwm: 40, sensor_fault: false,
       target_temperature: 37.8, target_humidity: 55,

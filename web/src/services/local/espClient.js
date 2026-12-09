@@ -1,4 +1,4 @@
-// Client de l'API locale des modules ESP32 (firmware/src/net.cpp) : liaison directe sur le
+// Client de l'API locale des modules ESP32 (src/net.cpp) : liaison directe sur le
 // réseau local, sans Internet ni serveur. Seules des adresses locales sont acceptées.
 export const DEFAULT_HOST = '192.168.4.1';
 const TIMEOUT_MS = 5000;

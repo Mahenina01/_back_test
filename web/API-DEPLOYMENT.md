@@ -27,12 +27,12 @@ Architecture complète, scénarios hors ligne et sécurité : [`docs/ARCHITECTUR
 
 Chaque couveuse est identifiée par son **numéro** (`CLOUD_INCUBATOR_ID`, UUID créé aléatoirement par la carte à son premier démarrage et gardé en NVS, ou saisi en local). Il n’est plus compilé dans le firmware : un numéro commun à toutes les cartes ne pourrait ni les distinguer ni rester secret. Aucune adresse MAC n’est à saisir.
 
-1. `firmware/include/secrets.h` : `MESH_KEY_HEX` (`openssl rand -hex 32`, identique sur toutes les couveuses d’une installation, différente pour chaque installation — ou saisie en local) et `LOCAL_AP_PASSWORD`, `MAINTENANCE_PASSWORD`.
+1. `include/secrets.h` : `MESH_KEY_HEX` (`openssl rand -hex 32`, identique sur toutes les couveuses d’une installation, différente pour chaque installation — ou saisie en local) et `LOCAL_AP_PASSWORD`, `MAINTENANCE_PASSWORD`.
 2. Flashez le même firmware sur toutes les couveuses (`cd firmware && pio run -t upload`). Le rôle n’est pas fixé au téléversement : une couveuse neuve démarre « à configurer » et ouvre son point d’accès.
 3. **Installation et organisation (en local uniquement)** : application → *Ajouter une couveuse* (assistant : nom, rôle MASTER ou SLAVE d’un MASTER choisi, clé d’installation, Wi-Fi de la ferme pour un MASTER ; le SLAVE est associé automatiquement par le MASTER choisi). Réorganisation ensuite : *Connexion au MASTER* (un ou plusieurs MASTER), puis *Équipements* : les couveuses détectées par radio sont listées avec leur ID ; *Associer*, *Retirer*, *Identifier* (bip), *Rôle MASTER*. Le mot de passe de maintenance est demandé. Le portail de secours du module (`http://192.168.4.1`, onglet MASTER / SLAVE) offre les mêmes actions.
 4. **Mise en ligne, sans clé à copier** : application hors ligne → *Mode en ligne* (Wi-Fi de la ferme). Le MASTER crée lui-même sa clé (64 caractères hexadécimaux, gardée en NVS, conservée après une remise à l’état d’usine) et se présente au serveur avec son numéro : `/gateway/sync` répond `claimed: false` et note la couveuse dans `unclaimed_gateways` (table hors RLS, jamais lisible par le rôle locataire). Rien d’autre n’est enregistré ; la couveuse garde son journal. Dans l’espace en ligne, *Ajouter une couveuse* → numéro (`POST /api/devices/claim`, limité à 20 essais / 15 min par adresse) : la couveuse doit avoir été vue il y a moins de 2 min ; **le premier compte qui saisit le numéro en devient propriétaire**, les autres reçoivent 409. Le numéro d’un SLAVE ajoute tout son groupe. La synchronisation suivante est authentifiée par la clé : les SLAVES apparaissent automatiquement, le journal est transmis. *Retirer du compte* (Équipements) supprime la clé mais garde la couveuse réservée au compte ; *Supprimer* (Mes couveuses) libère un MASTER. Les anciennes clés générées par le compte (`POST /api/devices`) restent acceptées pour les couveuses déjà installées ; l’ancienne clé globale `DEVICE_API_KEY` n’est plus acceptée.
 
-**Attention : `firmware/src/cloud_secrets.h` est actuellement suivi par Git** ; ne le poussez pas sur un dépôt public. Pour HTTPS, `CLOUD_ROOT_CA` doit contenir le certificat PEM de l’autorité racine du domaine Vercel ; le firmware refuse la connexion HTTPS sans lui (ne désactivez pas la validation TLS).
+**Attention : `src/cloud_secrets.h` est actuellement suivi par Git** ; ne le poussez pas sur un dépôt public. Pour HTTPS, `CLOUD_ROOT_CA` doit contenir le certificat PEM de l’autorité racine du domaine Vercel ; le firmware refuse la connexion HTTPS sans lui (ne désactivez pas la validation TLS).
 
 **Déploiement simultané obligatoire** : les anciennes routes appareil (`/telemetry/readings`, `/commands/pending`, `/commands/<id>/ack`) répondent désormais 410. Un firmware ≤ 0.3 ne remonte plus rien tant qu’il n’est pas reflashé en 0.5 (la régulation locale, elle, continue).
 
@@ -44,7 +44,7 @@ Les autres données cloud et commandes applicatives utilisent l’API HTTPS. `CL
 
 ## Contrat firmware ↔ API
 
-Un seul endpoint appareil : `POST /gateway/sync` (MASTER, toutes les 5 s ; 1 s pendant un rattrapage), en-têtes `X-Device-Key` (clé créée par le MASTER ; connue : identifie le compte, inconnue : couveuse en attente d’ajout, réponse `claimed: false`), `X-Incubator-Id` (son numéro, CLOUD_INCUBATOR_ID) et `X-Device-Id` (adresse interne, relevée au premier contact puis vérifiée). Le corps est construit par `firmware/src/core/sync_json.cpp` ; ce format exact est vérifié contre le backend par `software/server/firmware-contract.test.js`.
+Un seul endpoint appareil : `POST /gateway/sync` (MASTER, toutes les 5 s ; 1 s pendant un rattrapage), en-têtes `X-Device-Key` (clé créée par le MASTER ; connue : identifie le compte, inconnue : couveuse en attente d’ajout, réponse `claimed: false`), `X-Incubator-Id` (son numéro, CLOUD_INCUBATOR_ID) et `X-Device-Id` (adresse interne, relevée au premier contact puis vérifiée). Le corps est construit par `src/core/sync_json.cpp` ; ce format exact est vérifié contre le backend par `web/server/firmware-contract.test.js`.
 
 - `nodes` : état de chaque couveuse (`id` = CLOUD_INCUBATOR_ID, `name`, `hw` interne, `role`, `online`, `last_seen_s`, `live` = mesure temps réel). Une couveuse inconnue est créée dans le compte du MASTER ; un ID appartenant à un autre compte ou déjà porté par un autre module est refusé (`rejected_nodes`).
 - `records` : journal horodaté (`hw`, `j` journal, `s` séquence, `t` heure, `tv` heure fiable + champs de mesure). Idempotent sur (module, journal, séquence) ; `records_ack` confirme le lot, et ce n’est qu’après cet accusé que les modules effacent leurs mesures.
@@ -59,14 +59,14 @@ Un seul endpoint appareil : `POST /gateway/sync` (MASTER, toutes les 5 s ; 1 s p
 
 ## Mise à jour OTA (point d’accès local)
 
-L’OTA n’est activée que si `OTA_PASSWORD` est défini dans `firmware/include/secrets.h`. Pendant un téléversement, le chauffage, l’humidificateur et le moteur sont mis hors tension.
+L’OTA n’est activée que si `OTA_PASSWORD` est défini dans `include/secrets.h`. Pendant un téléversement, le chauffage, l’humidificateur et le moteur sont mis hors tension.
 
 ## Applications Android et Desktop
 
 Les deux embarquent le même bundle local (`npm run build:app` → `dist-app/`) : choix de plateforme, plateforme **OFFLINE** complète (sans Internet), et ouverture de la plateforme **ONLINE** (site Cloud) dans l’application.
 
 - **Android (APK)** : `npm run build:app && npx cap sync android`, puis Android Studio (le Cloud et le portail s’ouvrent dans une WebView isolée, sans pont natif).
-- **Desktop (Electron)** : `npm run dev:desktop` (essai) ; `npm run build:desktop` (installateurs dans `software/release/` : AppImage, NSIS, DMG selon le système de build). URL du Cloud : variable `COUVEUSE_CLOUD_URL` (défaut : production).
+- **Desktop (Electron)** : `npm run dev:desktop` (essai) ; `npm run build:desktop` (installateurs dans `web/release/` : AppImage, NSIS, DMG selon le système de build). URL du Cloud : variable `COUVEUSE_CLOUD_URL` (défaut : production).
   - Processus principal (`electron/main.cjs`) séparé des pages ; renderers en `contextIsolation`, `sandbox`, **sans `nodeIntegration`** ; le bundle local est servi par `app://couveuse` avec une CSP stricte.
   - Pont minimal (`preload.cjs`) : ouvrir le Cloud, revenir au choix de plateforme, ouvrir un portail ; le site Cloud distant n’a que « revenir au choix de plateforme » (`preload-cloud.cjs`), dans une session séparée.
   - Liste blanche (`electron/policy.cjs`, testée) : le Cloud ne navigue que sur son origine HTTPS ; la plateforme OFFLINE et le portail ne joignent que le réseau local ; nouvelles fenêtres refusées (liens https externes ouverts dans le navigateur du système) ; `<webview>` interdit ; autorisations refusées sauf réseau local / presse-papiers.

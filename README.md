@@ -2,18 +2,17 @@
 
 ## Structure du projet
 
-Le firmware et le logiciel sont séparés : chacun a son dossier, ses outils et ses dépendances.
-
 ```
-firmware/    Firmware ESP32 (PlatformIO) : platformio.ini, src/, include/, host_tests/, certs/
-software/    Logiciel : site web Cloud (React/Vite), serveur API (server/, api/),
+platformio.ini, src/, include/, lib/, host_tests/, certs/, test/
+             Firmware ESP32 (PlatformIO), à la racine du dépôt
+web/         Logiciel : site web Cloud (React/Vite), serveur API (server/, api/),
              application Android (android/, Capacitor), logiciel Desktop (electron/), simulateur (scripts/)
 docs/        Architecture et guides d'utilisation
 ```
 
-- Firmware : `cd firmware && pio run -t upload` ; tests du cœur : `firmware/host_tests/run.sh`.
-- Logiciel : `cd software && npm install && npm run dev` (voir `software/API-DEPLOYMENT.md`).
-- VS Code : ouvrez `couveuse.code-workspace` (PlatformIO détecte le projet `firmware/`).
+- Firmware : `pio run -t upload` à la racine du dépôt ; tests du cœur : `host_tests/run.sh`.
+- Logiciel : `cd web && npm install && npm run dev` (voir `web/API-DEPLOYMENT.md`).
+- Vercel : le dossier racine (Root Directory) du projet est `web`.
 
 Le firmware ESP32 rejoint votre Wi-Fi et un broker MQTT TLS. L’application React utilise MQTT sur WebSocket sécurisé (WSS) et communique avec le backend de la couveuse.
 
@@ -38,12 +37,12 @@ Utilisez le topic `esp32-devkit-v1/status`. Autorisez l’utilisateur de la cart
 
 ## 2. Configurer et téléverser l’ESP32
 
-1. Copiez `firmware/include/secrets.example.h` sous le nom `firmware/include/secrets.h`.
+1. Copiez `include/secrets.example.h` sous le nom `include/secrets.h`.
 2. Renseignez l’hôte et le port MQTT, les identifiants du compte de la carte, et le certificat CA racine PEM du broker. Les identifiants Wi-Fi peuvent être saisis sur le TFT.
-3. Compilez et téléversez avec PlatformIO depuis le dossier `firmware/` (`pio run -t upload`).
+3. Compilez et téléversez avec PlatformIO à la racine du dépôt (`pio run -t upload`).
 4. Ouvrez le moniteur série à `115200` bauds pour vérifier la connexion.
 
-`firmware/include/secrets.h` est ignoré par Git. Ne le publiez pas. Le firmware refuse une connexion MQTT si la CA n’est pas renseignée ; la vérification TLS reste activée.
+`include/secrets.h` est ignoré par Git. Ne le publiez pas. Le firmware refuse une connexion MQTT si la CA n’est pas renseignée ; la vérification TLS reste activée.
 
 ## 3. Lancer ou publier l’application React
 
@@ -52,7 +51,7 @@ Dans `web`, copiez `.env.example` vers `.env.local`, puis renseignez l’URL du 
 Connectez-vous avec un compte géré par le backend. Les mesures et fonctions de gestion de la couveuse nécessitent que ce backend fournisse les routes API utilisées par l’application. La page « Matrice MAX7219 » publie le chiffre choisi par MQTT.
 
 ```powershell
-cd software
+cd web
 npm install
 npm run dev
 ```
@@ -77,7 +76,7 @@ npm run build
 Depuis la racine du projet, ouvrez PowerShell :
 
 ```powershell
-cd software
+cd web
 npx vercel@latest login
 npx vercel@latest
 ```
@@ -94,7 +93,7 @@ Les changements de variables d’environnement prennent effet au prochain build/
 
 ## Firmware de la couveuse
 
-Les modules C++ du dépôt `Mahenina01/incubateur_v1` sont maintenant directement dans `firmware/src/` et leur initialisation/boucle sont fusionnées avec le firmware MQTT dans `firmware/src/main.cpp`. La matrice MAX7219 utilise DIN sur GPIO23, CLK sur GPIO18 et CS/LOAD sur GPIO5. GPIO18 et GPIO23 partagent le bus SPI avec le TFT ; les lignes CS du TFT (GPIO15) et du tactile (GPIO13) restent désactivées pendant les écritures de la matrice. Le TFT utilise D/C sur GPIO2. GPIO5 est une broche de strapping de l’ESP32 ; le CS/LOAD du MAX7219 doit rester inactif (niveau haut) au démarrage. Reliez VCC selon les indications du module (souvent 5 V) et reliez sa masse à celle de l’ESP32. Vérifiez la tension logique de votre module MAX7219 ; un convertisseur de niveau 3,3 V vers 5 V peut être nécessaire si la matrice est alimentée en 5 V. La page web envoie un seul chiffre (0 à 9), conservé dans `esp32-devkit-v1/matrix/state`. Le point d’accès local de la couveuse est désactivé par défaut ; s’il est activé depuis l’écran TFT, il utilise le mode AP+STA pour conserver la connexion au Wi-Fi. Pour saisir ou modifier le réseau, ouvre **Menu → Wi-Fi → Configurer le réseau**. Le clavier tactile permet de saisir le SSID et le mot de passe (masqué), puis **Sauver** lance la connexion. Les identifiants sont enregistrés dans la mémoire NVS de l’ESP32 et utilisés par MQTT comme par l’API cloud ; ils restent prioritaires sur les identifiants de secours compilés dans les fichiers de configuration. L’ESP32 se connecte aux réseaux Wi-Fi 2,4 GHz.
+Les modules C++ du dépôt `Mahenina01/incubateur_v1` sont maintenant directement dans `src/` et leur initialisation/boucle sont fusionnées avec le firmware MQTT dans `src/main.cpp`. La matrice MAX7219 utilise DIN sur GPIO23, CLK sur GPIO18 et CS/LOAD sur GPIO5. GPIO18 et GPIO23 partagent le bus SPI avec le TFT ; les lignes CS du TFT (GPIO15) et du tactile (GPIO13) restent désactivées pendant les écritures de la matrice. Le TFT utilise D/C sur GPIO2. GPIO5 est une broche de strapping de l’ESP32 ; le CS/LOAD du MAX7219 doit rester inactif (niveau haut) au démarrage. Reliez VCC selon les indications du module (souvent 5 V) et reliez sa masse à celle de l’ESP32. Vérifiez la tension logique de votre module MAX7219 ; un convertisseur de niveau 3,3 V vers 5 V peut être nécessaire si la matrice est alimentée en 5 V. La page web envoie un seul chiffre (0 à 9), conservé dans `esp32-devkit-v1/matrix/state`. Le point d’accès local de la couveuse est désactivé par défaut ; s’il est activé depuis l’écran TFT, il utilise le mode AP+STA pour conserver la connexion au Wi-Fi. Pour saisir ou modifier le réseau, ouvre **Menu → Wi-Fi → Configurer le réseau**. Le clavier tactile permet de saisir le SSID et le mot de passe (masqué), puis **Sauver** lance la connexion. Les identifiants sont enregistrés dans la mémoire NVS de l’ESP32 et utilisés par MQTT comme par l’API cloud ; ils restent prioritaires sur les identifiants de secours compilés dans les fichiers de configuration. L’ESP32 se connecte aux réseaux Wi-Fi 2,4 GHz.
 
 La configuration de l’écran TFT prévoit son signal D/C sur GPIO2. Ne modifiez pas ce câblage : GPIO5 sert maintenant au CS/LOAD du MAX7219. Le capteur de niveau d’eau reste sur GPIO39, une entrée uniquement.
 

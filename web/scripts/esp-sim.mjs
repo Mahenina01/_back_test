@@ -1,5 +1,5 @@
 // Simulateur d'installation ESP32 (développement et tests sans matériel).
-// Reproduit l'API locale du firmware (firmware/src/net.cpp) : portail de secours, /api/state,
+// Reproduit l'API locale du firmware (src/net.cpp) : portail de secours, /api/state,
 // /api/info, /api/journal, /api/command, organisation locale (/api/modules,
 // /api/identity, /api/role, /api/online), WebSocket d'état, CORS et mot de passe
 // de maintenance. Les mesures sont SIMULÉES : ne jamais l'utiliser en production.
@@ -35,8 +35,8 @@ const FREE = Number(args.free ?? 3);
 const DUPLICATE = Number(args.duplicate ?? 1);
 const NEW = Number(args.new ?? 0);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-// Portail de secours : même page que le firmware (chaîne brute de firmware/src/rescue_page.cpp).
-const PAGE_SOURCE = path.resolve(HERE, '../../firmware/src/rescue_page.cpp');
+// Portail de secours : même page que le firmware (chaîne brute de src/rescue_page.cpp).
+const PAGE_SOURCE = path.resolve(HERE, '../../src/rescue_page.cpp');
 const rescuePage = () => fs.readFileSync(PAGE_SOURCE, 'utf8').split('R"portail(')[1].split(')portail"')[0];
 const ALLOWED_ORIGINS = ['app://couveuse', 'http://localhost', 'https://localhost', 'capacitor://localhost', 'http://localhost:5175'];
 const MAX_SLAVES = 19;
@@ -198,7 +198,7 @@ function modulesJson(master) {
   };
 }
 
-// Organisation : mêmes règles que MasterCore::requestConfig (firmware/src/core/mesh_nodes.cpp).
+// Organisation : mêmes règles que MasterCore::requestConfig (src/core/mesh_nodes.cpp).
 let nextRequest = 1;
 function organise(master, id, op) {
   if (!['join', 'leave', 'promote', 'identify'].includes(op)) return { error: 'Operation inconnue' };
