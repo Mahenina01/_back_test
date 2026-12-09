@@ -3,13 +3,15 @@ import React from 'react';
 import { cx } from '../../lib/format';
 import Badge from './Badge';
 
+// Pastille colorée derrière l'icône à partir de la tablette ; sur téléphone,
+// l'icône seule (sans fond) pour alléger les cartes.
 const ICON_TONES = {
-  ok: 'text-ok bg-ok-soft',
-  warn: 'text-warn bg-warn-soft',
-  crit: 'text-crit bg-crit-soft',
-  info: 'text-info bg-info-soft',
-  brand: 'text-brand-strong bg-brand-soft/70',
-  idle: 'text-brand-strong bg-brand-soft/70',
+  ok: 'text-ok sm:bg-ok-soft',
+  warn: 'text-warn sm:bg-warn-soft',
+  crit: 'text-crit sm:bg-crit-soft',
+  info: 'text-info sm:bg-info-soft',
+  brand: 'text-brand-strong sm:bg-brand-soft/70',
+  idle: 'text-brand-strong sm:bg-brand-soft/70',
 };
 
 // Mesure principale : valeur très lisible, unité séparée, consigne et état.
@@ -23,7 +25,7 @@ export default function Metric({
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 truncate text-body font-medium text-ink">{label}</p>
         {Icon && (
-          <span className={cx('flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-control', ICON_TONES[status?.tone] || ICON_TONES.idle)}>
+          <span className={cx('flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-control sm:h-9 sm:w-9', ICON_TONES[status?.tone] || ICON_TONES.idle)}>
             <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
           </span>
         )}
