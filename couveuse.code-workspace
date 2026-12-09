@@ -1,0 +1,11 @@
+{
+  "folders": [
+    { "name": "Firmware (ESP32, PlatformIO)", "path": "firmware" },
+    { "name": "Software (web, serveur, APK, Desktop)", "path": "software" },
+    { "name": "Documentation", "path": "docs" }
+  ],
+  "extensions": {
+    "recommendations": ["platformio.platformio-ide", "dbaeumer.vscode-eslint"],
+    "unwantedRecommendations": ["ms-vscode.cpptools-extension-pack", "pioarduino.pioarduino-ide"]
+  }
+}
