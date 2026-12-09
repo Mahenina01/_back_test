@@ -1,6 +1,25 @@
 import { describe, expect, it } from 'vitest';
 
-import { findGaps, inTolerance, seriesStats } from './stats';
+import {
+  bucketTrend, findGaps, inTolerance, seriesStats,
+} from './stats';
+
+describe('bucketTrend', () => {
+  const now = Date.UTC(2026, 11, 9, 12, 0, 0);
+  it('moyenne par tranche de 15 min et ignore les mesures anciennes ou en défaut', () => {
+    const rows = [
+      { t: now - 13 * 3600e3, temperature: 20, humidity: 10 },
+      { t: now - 20 * 60000, temperature: 37.4, humidity: 56 },
+      { t: now - 19 * 60000, temperature: 37.8, humidity: null },
+      { t: now - 18 * 60000, temperature: 99, humidity: 99, sensor_fault: true },
+      { t: now - 2 * 60000, temperature: 37.6, humidity: 58 },
+    ];
+    expect(bucketTrend(rows, { now })).toEqual([
+      { timestamp: new Date(now - 30 * 60000).toISOString(), temperature: 37.6, humidity: 56 },
+      { timestamp: new Date(now - 15 * 60000).toISOString(), temperature: 37.6, humidity: 58 },
+    ]);
+  });
+});
 
 describe('stats', () => {
   const points = [

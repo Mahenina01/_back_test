@@ -4,7 +4,10 @@ import {
   Activity, ArrowLeftRight, Bell, Cpu, Egg, Globe, LayoutDashboard, LineChart, PlusCircle, Settings, Wifi, Wrench,
 } from 'lucide-react';
 
+import { useNavigate } from 'react-router-dom';
+
 import AppShell from '../../components/shell/AppShell';
+import TopbarSearch from '../../components/shell/TopbarSearch';
 import { Button, ConnectionBadge, Select } from '../../components/ui';
 import { platform } from '../../platform';
 import { useLocal } from '../../services/local/LocalContext';
@@ -59,15 +62,37 @@ function MasterSwitcher() {
 }
 
 export default function OfflineLayout() {
-  const { connection, activeAlerts, storageError } = useLocal();
+  const {
+    connection, activeAlerts, storageError, modules,
+  } = useLocal();
+  const navigate = useNavigate();
+  const navGroups = buildNav(activeAlerts.length);
+  const reachable = connection === 'local_ok' ? modules.filter((module) => module.link === 'local_ok').length : 0;
   return (
     <AppShell
-      navGroups={buildNav(activeAlerts.length)}
+      navGroups={navGroups}
       subtitle="Hors ligne, sur place"
       topbarActions={(
         <>
           <MasterSwitcher />
-          <ConnectionBadge link={connection} size="sm" />
+          {modules.length > 0 ? (
+            <span
+              className={`mr-1 hidden items-center gap-1.5 text-caption font-medium md:inline-flex ${reachable === modules.length ? 'text-ok' : reachable ? 'text-warn' : 'text-crit'}`}
+              title="Couveuses qui répondent sur le réseau local"
+            >
+              <span className={`status-dot ${reachable === modules.length ? 'bg-ok' : reachable ? 'bg-warn' : 'bg-crit'}`} />
+              <span className="num">{reachable}/{modules.length}</span> joignables
+            </span>
+          ) : <ConnectionBadge link={connection} size="sm" />}
+          <TopbarSearch
+            navGroups={navGroups}
+            couveuses={modules.map((module) => ({
+              id: module.uid,
+              name: module.nom,
+              number: module.number,
+              open: () => navigate(`/offline/supervision?module=${module.uid}`),
+            }))}
+          />
           <Button variant="ghost" size="sm" icon={ArrowLeftRight} onClick={() => platform.openModeSelection()} aria-label="Changer de plateforme">
             <span className="hidden lg:inline">Changer de plateforme</span>
           </Button>

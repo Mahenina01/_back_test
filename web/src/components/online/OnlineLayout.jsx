@@ -3,16 +3,17 @@ import React from 'react';
 import {
   Activity, Bell, BookOpen, Egg, LayoutDashboard, LineChart, Router, Settings, SlidersHorizontal, UserRound,
 } from 'lucide-react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 
 import { useIncubator } from '../../context/IncubatorContext';
 import { useAuth } from '../../hooks/useAuth';
+import { displayNumber } from '../../lib/format';
 import AppShell from '../shell/AppShell';
+import TopbarSearch from '../shell/TopbarSearch';
 import Spinner from '../ui/Spinner';
 import { AlertsProvider, useAlerts } from './AlertsContext';
 import IncubatorSwitcher from './IncubatorSwitcher';
 import NotificationsMenu from './NotificationsMenu';
-import TopbarSearch from './TopbarSearch';
 import UserMenu from './UserMenu';
 
 const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'true';
@@ -52,8 +53,9 @@ function buildNav(activeAlerts) {
 
 function Shell() {
   const { active } = useAlerts();
-  const { incubators } = useIncubator();
+  const { incubators, selectIncubator } = useIncubator();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const showContext = CONTEXT_PAGES.some((path) => pathname.startsWith(path));
   const online = incubators.filter((incubator) => incubator.link === 'online').length;
   const navGroups = buildNav(active.length);
@@ -74,7 +76,15 @@ function Shell() {
             </span>
           )}
           <NotificationsMenu />
-          <TopbarSearch navGroups={navGroups} />
+          <TopbarSearch
+            navGroups={navGroups}
+            couveuses={incubators.map((incubator) => ({
+              id: incubator.id,
+              name: incubator.nom,
+              number: displayNumber(incubator.hardware_id, incubator.id),
+              open: () => { selectIncubator(incubator.id); navigate('/supervision'); },
+            }))}
+          />
           <UserMenu />
         </>
       )}

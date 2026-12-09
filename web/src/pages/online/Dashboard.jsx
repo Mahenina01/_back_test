@@ -8,39 +8,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAlerts } from '../../components/online/AlertsContext';
 import IncubatorCard from '../../components/online/IncubatorCard';
 import {
-  Badge, Button, Card, EmptyState, PageHeader, Skeleton,
+  Badge, Button, Card, EmptyState, PageHeader, Skeleton, StatCard,
 } from '../../components/ui';
 import { useIncubator } from '../../context/IncubatorContext';
 import { useAuth } from '../../hooks/useAuth';
-import { cx, formatRelative } from '../../lib/format';
+import { formatRelative } from '../../lib/format';
 import { severityInfo } from '../../lib/severity';
 import { apiClient } from '../../services/cloud/apiClient';
 import { eventMessage, eventTypeLabel } from '../../lib/activity';
-
-function Kpi({ label, value, icon: Icon, tone = 'idle', hint, to }) {
-  const tones = {
-    brand: 'text-brand-strong bg-brand-soft/70',
-    ok: 'text-ok bg-ok-soft',
-    warn: 'text-warn bg-warn-soft',
-    crit: 'text-crit bg-crit-soft',
-    idle: 'text-ink-soft bg-surface-muted',
-  };
-  const content = (
-    <>
-      <div className="flex items-center justify-between">
-        <p className="text-body font-medium text-ink">{label}</p>
-        <span className={cx('flex h-9 w-9 items-center justify-center rounded-control', tones[tone])}>
-          <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
-        </span>
-      </div>
-      <p className="num mt-3 text-metric text-ink">{value}</p>
-      <p className="mt-1 truncate text-caption text-ink-soft">{hint}</p>
-    </>
-  );
-  const className = 'block rounded-card border border-line bg-surface p-4 shadow-card sm:p-5';
-  return to ? <Link to={to} className={cx(className, 'transition-colors hover:border-line-strong')}>{content}</Link> : <div className={className}>{content}</div>;
-}
-
 
 function Onboarding() {
   const steps = [
@@ -122,10 +97,10 @@ export default function Dashboard() {
       ) : !total ? <Onboarding /> : (
         <>
           <section aria-label="Indicateurs clés" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            <Kpi label="Couveuses" value={total} icon={Egg} tone="brand" hint={running ? `${running} incubation${running > 1 ? 's' : ''} en cours` : 'Aucune incubation en cours'} to="/couveuses" />
-            <Kpi label="En ligne" value={online} icon={CheckCircle2} tone={online === total ? 'ok' : online ? 'warn' : 'crit'} hint={online === total ? 'Toutes les données arrivent' : `${total - online} sans données temps réel`} />
-            <Kpi label="Hors ligne" value={disconnected.length} icon={WifiOff} tone={disconnected.length ? 'crit' : 'idle'} hint={disconnected.length ? disconnected.map((incubator) => incubator.nom).join(', ') : withoutModule ? `${withoutModule} sans module associé` : 'Aucune coupure'} to={disconnected.length ? '/equipements' : undefined} />
-            <Kpi label="Alertes actives" value={alarmsLoaded ? activeAlarms.length : '…'} icon={Bell} tone={activeAlarms.length ? 'crit' : 'idle'} hint={activeAlarms.length ? 'À traiter' : 'Tout est normal'} to="/alertes" />
+            <StatCard label="Couveuses" value={total} icon={Egg} tone="brand" hint={running ? `${running} incubation${running > 1 ? 's' : ''} en cours` : 'Aucune incubation en cours'} to="/couveuses" />
+            <StatCard label="En ligne" value={online} icon={CheckCircle2} tone={online === total ? 'ok' : online ? 'warn' : 'crit'} hint={online === total ? 'Toutes les données arrivent' : `${total - online} sans données temps réel`} />
+            <StatCard label="Hors ligne" value={disconnected.length} icon={WifiOff} tone={disconnected.length ? 'crit' : 'idle'} hint={disconnected.length ? disconnected.map((incubator) => incubator.nom).join(', ') : withoutModule ? `${withoutModule} sans module associé` : 'Aucune coupure'} to={disconnected.length ? '/equipements' : undefined} />
+            <StatCard label="Alertes actives" value={alarmsLoaded ? activeAlarms.length : '…'} icon={Bell} tone={activeAlarms.length ? 'crit' : 'idle'} hint={activeAlarms.length ? 'À traiter' : 'Tout est normal'} to="/alertes" />
           </section>
 
           {disconnected.length > 0 && (

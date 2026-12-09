@@ -17,5 +17,6 @@ export { default as Popover } from './Popover';
 export { default as Segmented } from './Segmented';
 export { default as Select } from './Select';
 export { default as Spinner, Skeleton } from './Spinner';
+export { default as StatCard } from './StatCard';
 export { default as Toggle } from './Toggle';
 export { notify, Toaster } from './toast';

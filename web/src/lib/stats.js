@@ -1,6 +1,27 @@
 import { isNum } from './format';
 
 // Statistiques calculées uniquement sur les mesures présentes.
+// Tendance pour les petites courbes : moyennes par tranche (15 min par défaut)
+// sur les `hours` dernières heures, mesures valides seulement. Même forme que
+// la réponse du serveur (/telemetry/trend) : [{ timestamp, temperature, humidity }].
+export function bucketTrend(rows, { now = Date.now(), hours = 12, bucketMs = 15 * 60000 } = {}) {
+  const since = now - hours * 3600e3;
+  const buckets = new Map();
+  for (const row of rows || []) {
+    const t = row.t ?? new Date(row.timestamp).getTime();
+    if (!Number.isFinite(t) || t < since || row.sensor_fault) continue;
+    const key = Math.floor(t / bucketMs) * bucketMs;
+    const bucket = buckets.get(key) ?? { temperature: [], humidity: [] };
+    if (Number.isFinite(row.temperature)) bucket.temperature.push(row.temperature);
+    if (Number.isFinite(row.humidity)) bucket.humidity.push(row.humidity);
+    buckets.set(key, bucket);
+  }
+  const mean = (values) => (values.length ? Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10 : null);
+  return [...buckets.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([key, bucket]) => ({ timestamp: new Date(key).toISOString(), temperature: mean(bucket.temperature), humidity: mean(bucket.humidity) }));
+}
+
 export function seriesStats(points, key) {
   const values = points.map((point) => point[key]).filter(isNum);
   if (!values.length) return null;

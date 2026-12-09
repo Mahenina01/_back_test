@@ -3,15 +3,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Egg, Search } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
-import { useIncubator } from '../../context/IncubatorContext';
-import { cx, displayNumber } from '../../lib/format';
+import { cx } from '../../lib/format';
 
 // Sans accents ni majuscules : « equipements » trouve « Équipements ».
 const fold = (text) => String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-// Recherche de la barre du haut : pages du menu et couveuses du compte.
-export default function TopbarSearch({ navGroups }) {
-  const { incubators, selectIncubator } = useIncubator();
+// Recherche de la barre du haut (en ligne et hors ligne) : pages du menu et couveuses.
+// couveuses : [{ id, name, number, open }] ; `open` affiche la couveuse choisie.
+export default function TopbarSearch({ navGroups, couveuses = [] }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -22,23 +21,23 @@ export default function TopbarSearch({ navGroups }) {
   const results = useMemo(() => {
     const needle = fold(query.trim());
     if (!needle) return [];
-    const couveuses = incubators
-      .filter((incubator) => fold(`${incubator.nom} ${displayNumber(incubator.hardware_id, incubator.id)}`).includes(needle))
+    const found = couveuses
+      .filter((couveuse) => fold(`${couveuse.name} ${couveuse.number ?? ''}`).includes(needle))
       .slice(0, 5)
-      .map((incubator) => ({
-        key: `c-${incubator.id}`,
+      .map((couveuse) => ({
+        key: `c-${couveuse.id}`,
         icon: Egg,
-        label: incubator.nom,
-        hint: `N° ${displayNumber(incubator.hardware_id, incubator.id)}`,
-        go: () => { selectIncubator(incubator.id); navigate('/supervision'); },
+        label: couveuse.name,
+        hint: couveuse.number ? `N° ${couveuse.number}` : 'Couveuse',
+        go: couveuse.open,
       }));
     const pages = navGroups
       .flatMap((group) => group.items)
       .filter((item) => fold(item.label).includes(needle))
       .slice(0, 5)
       .map((item) => ({ key: `p-${item.path}`, icon: item.icon, label: item.label, hint: 'Page', go: () => navigate(item.path) }));
-    return [...couveuses, ...pages];
-  }, [query, incubators, navGroups, navigate, selectIncubator]);
+    return [...found, ...pages];
+  }, [query, couveuses, navGroups, navigate]);
 
   useEffect(() => { setCursor(0); }, [query]);
 
