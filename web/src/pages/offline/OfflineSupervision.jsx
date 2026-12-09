@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom';
 import MeasureChart from '../../components/charts/MeasureChart';
 import { RoleBadge } from '../../components/online/IncubatorCard';
 import EquipmentStates from '../../components/supervision/EquipmentStates';
-import IncubatorScene from '../../components/supervision/IncubatorScene';
+import IncubatorScene, { traySideOf } from '../../components/supervision/IncubatorScene';
 import { humidityStatus, temperatureStatus } from '../../components/supervision/readingStatus';
 import Setpoint from '../../components/supervision/Setpoint';
 import {
@@ -118,7 +118,7 @@ export default function OfflineSupervision() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <Card title="Chambre d'incubation" description={stale ? 'Dernier état connu' : 'État réel transmis par la couveuse'}>
           <div className="mx-auto max-w-xl">
-            <IncubatorScene compact turning={Boolean(reading?.motor_running) && !stale} hatching={false} inclineSide="right"
+            <IncubatorScene compact turning={Boolean(reading?.motor_running) && !stale} requested={isBusy('turn')} traySide={traySideOf(reading)} hatching={false}
               temperature={isNum(reading?.temperature) ? `${formatNumber(reading.temperature)} °C` : '—'}
               humidite={isNum(reading?.humidity) && !reading?.sensor_fault ? `${formatNumber(reading.humidity, 0)} %` : '—'}
               pwmChauffage={isNum(reading?.heating_pwm) ? `${reading.heating_pwm} %` : '—'} />

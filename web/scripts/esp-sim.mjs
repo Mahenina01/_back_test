@@ -253,8 +253,15 @@ function applyCommand(node, actuator, action) {
     case 'pump': l.pump_on = action === 'on'; return null;
     case 'debug_led': l.debug_led_on = action === 'on'; return null;
     case 'turning_motor':
-      l.motor_running = true;
-      setTimeout(() => { l.motor_running = false; l.motor_endstop_left = !l.motor_endstop_left; l.motor_endstop_right = !l.motor_endstop_right; l.next_turn_s = l.turn_interval_h * 3600; }, 4000);
+      // Comme le vrai plateau : la butée de départ se relâche pendant la bascule,
+      // celle d'arrivée s'appuie à la fin.
+      {
+        const toLeft = !l.motor_endstop_left;
+        l.motor_running = true;
+        l.motor_endstop_left = false;
+        l.motor_endstop_right = false;
+        setTimeout(() => { l.motor_running = false; l.motor_endstop_left = toLeft; l.motor_endstop_right = !toLeft; l.next_turn_s = l.turn_interval_h * 3600; }, 4000);
+      }
       return null;
     default: return 'commande inconnue';
   }

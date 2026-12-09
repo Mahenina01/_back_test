@@ -1,17 +1,66 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
-// Illustration de la chambre d'incubation. Elle n'affiche que l'état réel
-// transmis par le module : plateau en mouvement seulement si le moteur tourne,
-// valeurs « — » en l'absence de mesure.
+import { CheckCircle2, RotateCw } from 'lucide-react';
+
+const TRAY_ANGLE = 9;   // inclinaison du plateau (degrés)
+const EGG_ANGLE = 22;   // inclinaison des œufs sur le plateau
+const opposite = (side) => (side === 'left' ? 'right' : side === 'right' ? 'left' : null);
+
+// Côté du plateau d'après les butées de fin de course transmises par la couveuse.
+export function traySideOf(reading) {
+  if (reading?.motor_endstop_left) return 'left';
+  if (reading?.motor_endstop_right) return 'right';
+  return null;
+}
+
+// Illustration de la chambre d'incubation. Elle suit l'état réel transmis par la
+// couveuse : plateau incliné du côté de la butée atteinte, bascule animée vers
+// l'autre côté pendant que le moteur tourne, valeurs « — » sans mesure.
+//   traySide  : 'left' | 'right' | null (butées)
+//   turning   : moteur en marche
+//   requested : retournement demandé, pas encore commencé
 export default function IncubatorScene({
   turning,
+  requested = false,
+  traySide = null,
   hatching,
-  inclineSide,
   temperature,
   humidite,
   pwmChauffage,
   compact = false,
 }) {
+  // Dernier côté connu : pendant la bascule, aucune butée n'est appuyée.
+  const [knownSide, setKnownSide] = useState(traySide);
+  const [justTurned, setJustTurned] = useState(false);
+  const previous = useRef(traySide);
+  useEffect(() => {
+    if (!traySide) return undefined;
+    const changed = previous.current && previous.current !== traySide;
+    previous.current = traySide;
+    setKnownSide(traySide);
+    if (!changed) return undefined;
+    // Le plateau a changé de côté (même si le mouvement a eu lieu entre deux mesures).
+    setJustTurned(true);
+    const timer = setTimeout(() => setJustTurned(false), 6000);
+    return () => clearTimeout(timer);
+  }, [traySide]);
+
+  // Pendant la bascule : vers le côté opposé au dernier côté connu.
+  const shownSide = turning ? (opposite(knownSide) ?? null) : (traySide ?? knownSide);
+  const rocking = turning && !knownSide;  // côté de départ inconnu : balancement
+  const sign = shownSide === 'right' ? 1 : shownSide === 'left' ? -1 : 0;
+  const trayAngle = sign * TRAY_ANGLE;
+  const eggAngle = sign * EGG_ANGLE;
+  const status = turning
+    ? { tone: 'run', text: 'Retournement en cours…' }
+    : requested
+      ? { tone: 'run', text: 'Retournement demandé…' }
+      : justTurned
+        ? { tone: 'ok', text: 'Œufs retournés' }
+        : null;
+  const positionText = shownSide === 'left' ? 'Plateau incliné à gauche'
+    : shownSide === 'right' ? 'Plateau incliné à droite' : 'Position du plateau inconnue';
+
   const eggs = [
     { x: 226, delay: 0 },
     { x: 277, delay: 0.12 },
@@ -23,11 +72,16 @@ export default function IncubatorScene({
   return (
     <div className={`relative ${compact ? "w-full" : "h-full w-full"}`}>
       <style>{`
-        /* Animation fluide de transition lors de l'action, puis l'oeuf reste incliné */
-        @keyframes egg-tilt-transition {
-          0% { transform: translateY(0) rotate(0deg); }
-          50% { transform: translateY(-4px) rotate(calc(var(--target-angle) * 0.5deg)); }
-          100% { transform: translateY(-2px) rotate(calc(var(--target-angle) * 1deg)); }
+        /* Bascule du plateau : transition lente vers le côté affiché. */
+        .tray-group {
+          transform-box: view-box;
+          transform-origin: 340px 238px;
+          transition: transform 3.2s cubic-bezier(0.45, 0, 0.25, 1);
+        }
+        .tray-group.is-rocking { animation: tray-rock 2.4s ease-in-out infinite; }
+        @keyframes tray-rock {
+          0%, 100% { transform: rotate(-${TRAY_ANGLE}deg); }
+          50% { transform: rotate(${TRAY_ANGLE}deg); }
         }
         @keyframes egg-hatching-motion {
           0%, 15% { transform: translate(0, 0) rotate(0deg) scale(1); }
@@ -75,11 +129,8 @@ export default function IncubatorScene({
         .egg-group {
           transform-box: fill-box;
           transform-origin: center bottom;
-          transition: transform 1.2s cubic-bezier(0.25, 1, 0.5, 1);
-        }
-        .egg-group.is-turning {
-          animation: egg-tilt-transition 1.2s cubic-bezier(0.25, 1, 0.5, 1) forwards;
-          animation-delay: var(--egg-delay);
+          transition: transform 2.6s cubic-bezier(0.45, 0, 0.25, 1);
+          transition-delay: var(--egg-delay);
         }
         .egg-group.is-hatching {
           animation: egg-hatching-motion 3.6s cubic-bezier(0.25, 1, 0.5, 1) both;
@@ -122,8 +173,9 @@ export default function IncubatorScene({
         }
 
         @media (prefers-reduced-motion: reduce) {
+          .tray-group,
+          .tray-group.is-rocking,
           .egg-group,
-          .egg-group.is-turning,
           .egg-group.is-hatching,
           .shell-crack,
           .shell-top,
@@ -304,7 +356,7 @@ export default function IncubatorScene({
           markerEnd="url(#airArrow)"
         />
 
-        { }
+        <g className={`tray-group ${rocking ? 'is-rocking' : ''}`} style={{ transform: rocking ? undefined : `rotate(${trayAngle}deg)` }}>
         <path
           d="M184 226 L236 203 L444 203 L496 226 L444 250 L236 250 Z"
           fill="#475569"
@@ -329,7 +381,7 @@ export default function IncubatorScene({
             { }
             <ellipse
               className="egg-shadow"
-              cx={inclineSide === "right" ? 3 : inclineSide === "left" ? -3 : 0}
+              cx={sign * 3}
               cy="25"
               rx="20"
               ry="5.5"
@@ -338,19 +390,10 @@ export default function IncubatorScene({
             />
 
             <g
-              className={`egg-group ${turning ? "is-turning" : ""} ${hatching ? "is-hatching" : ""}`}
+              className={`egg-group ${hatching ? "is-hatching" : ""}`}
               style={{
                 "--egg-delay": `${delay}s`,
-                "--target-angle":
-                  inclineSide === "right"
-                    ? 22
-                    : inclineSide === "left"
-                      ? -22
-                      : 0,
-                transform:
-                  !turning && !hatching
-                    ? `rotate(${inclineSide === "right" ? 22 : inclineSide === "left" ? -22 : 0}deg)`
-                    : undefined,
+                transform: !hatching ? `rotate(${eggAngle}deg)` : undefined,
               }}
               filter="url(#eggShadow)"
             >
@@ -450,6 +493,7 @@ export default function IncubatorScene({
             </g>
           </g>
         ))}
+        </g>
 
         { }
         <path
@@ -546,6 +590,19 @@ export default function IncubatorScene({
           </text>
         </g>
       </svg>
+
+      {/* État du retournement, lisible sans regarder l'animation. */}
+      <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center" aria-live="polite">
+        {status && (
+          <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-caption font-medium shadow-card ${status.tone === 'ok' ? 'bg-ok-soft text-ok' : 'bg-brand-soft text-brand-ink'}`}>
+            {status.tone === 'ok'
+              ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              : <RotateCw className="h-3.5 w-3.5 animate-spin [animation-duration:2s]" aria-hidden="true" />}
+            {status.text}
+          </span>
+        )}
+      </div>
+      <p className="mt-1 text-center text-caption text-ink-soft">{turning ? 'Le plateau bascule…' : positionText}</p>
     </div>
   );
 }

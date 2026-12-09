@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom';
 import IncubationManager from '../../components/IncubationManager';
 import { RoleBadge } from '../../components/online/IncubatorCard';
 import EquipmentStates from '../../components/supervision/EquipmentStates';
-import IncubatorScene from '../../components/supervision/IncubatorScene';
+import IncubatorScene, { traySideOf } from '../../components/supervision/IncubatorScene';
 import { humidityStatus, temperatureStatus } from '../../components/supervision/readingStatus';
 import MeasureChart from '../../components/charts/MeasureChart';
 import {
@@ -182,8 +182,9 @@ export default function Supervision() {
             <IncubatorScene
               compact
               turning={Boolean(reading?.motor_running) && !stale}
+              requested={isBusy('turn')}
+              traySide={traySideOf(reading)}
               hatching={false}
-              inclineSide="right"
               temperature={isNum(reading?.temperature) ? `${formatNumber(reading.temperature)} °C` : '—'}
               humidite={isNum(reading?.humidity) && !reading?.sensor_fault ? `${formatNumber(reading.humidity, 0)} %` : '—'}
               pwmChauffage={isNum(reading?.heating_pwm) ? `${reading.heating_pwm} %` : '—'}
