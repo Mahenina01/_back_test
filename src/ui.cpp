@@ -206,25 +206,10 @@ static void ring(const Drawn& d, bool on) {
 // ---------------------------------------------------------------- Icones
 typedef void (*IconFn)(int cx, int cy, int r, uint16_t c, uint16_t bg);
 
-static void icHeat(int cx, int cy, int r, uint16_t c, uint16_t bg) {
-  const int s = r / 2, rin = s + s / 3 + 2, rout = s + (s * 2) / 3 + 5;
-  tft.fillCircle(cx, cy, s, c);
-  for (int k = 0; k < 8; k++) {
-    const float a = k * 0.785398f;
-    tft.drawWideLine(cx + cosf(a) * rin, cy + sinf(a) * rin, cx + cosf(a) * rout, cy + sinf(a) * rout, 2, c, bg);
-  }
-}
 static void icDrop(int cx, int cy, int r, uint16_t c, uint16_t) {
   const int w = (r * 3) / 4;
   tft.fillTriangle(cx, cy - r, cx - w, cy + r / 5, cx + w, cy + r / 5, c);
   tft.fillCircle(cx, cy + r / 4, w, c);
-}
-static void icFan(int cx, int cy, int r, uint16_t c, uint16_t bg) {
-  for (int k = 0; k < 4; k++) {
-    const float a = k * 1.570796f + 0.4f;
-    tft.fillCircle(cx + (int)(cosf(a) * r * 0.55f), cy + (int)(sinf(a) * r * 0.55f), (int)(r * 0.42f), c);
-  }
-  tft.fillCircle(cx, cy, r / 5 + 1, bg);
 }
 static void icEgg(int cx, int cy, int r, uint16_t c, uint16_t) { tft.fillEllipse(cx, cy, (r * 3) / 4, r, c); }
 static void icTherm(int cx, int cy, int r, uint16_t c, uint16_t bg) {
@@ -246,9 +231,6 @@ static void icBell(int cx, int cy, int r, uint16_t c, uint16_t) {
   tft.fillRoundRect(cx - r, cy + r / 3, 2 * r + 1, 3, 1, c);
   tft.fillCircle(cx, cy + r / 3 + 5, 2, c);
   tft.fillRect(cx - 1, cy - r - 1, 3, 3, c);
-}
-static void icMenu(int cx, int cy, int r, uint16_t c, uint16_t) {
-  for (int i = -1; i <= 1; i++) tft.fillRoundRect(cx - r, cy + i * 6 - 1, 2 * r, 3, 1, c);
 }
 static void icClock(int cx, int cy, int r, uint16_t c, uint16_t bg) {
   tft.fillSmoothCircle(cx, cy, r, c, bg);
@@ -469,188 +451,226 @@ static void runCal() {
 }
 
 // ---------------------------------------------------------------- Dashboard
-//  0   [ Jour 12 (Phase 1)                         wifi   14:32 ]  en-tete (rouge si alarme)
-//  40  [ Temperature   37.6 C      ] [ Humidite      55 %        ]  cartes : valeur, jauge, cible
-//  144 [ Chauffage ] [ Ventilation ] [ Eau ]                         etats (couleur = actif)
-//  194 [ POINT D'ACCES  ON  (o) ] [ Alarmes ] [ Menu ]               raccourcis
-static const Btn D_TEMP = {8, 40, 148, 98, "Temperature", C_CARD, C_INK};
-static const Btn D_HUM  = {164, 40, 148, 98, "Humidite", C_CARD, C_INK};
-static const Btn D_TILE[3] = {
-  {8, 144, 96, 44, "Chauffage", C_CARD, C_INK},
-  {110, 144, 96, 44, "Ventilation", C_CARD, C_INK},
-  {212, 144, 100, 44, "Eau", C_CARD, C_INK},
-};
-static const Btn B_AP    = {8, 194, 142, 42, "POINT D'ACCES", C_CARD, C_INK};
-static const Btn B_ALARM = {156, 194, 80, 42, "Alarmes", C_CARD, C_INK};
-static const Btn B_MENU  = {242, 194, 70, 42, "Menu", C_BLUE, C_CARD};
-static const Btn B_BACK  = {8, 204, 304, 32, "Retour", C_CARD, C_INK};
+//  0   [ Jour restant : 5   (o) Poule   13:21 / 12-12-26             [Menu] ]
+//  36  [ Temperature           (therm) ] [ Humidite  Brumisateur : OFF  (eau) ]
+//      [ 29,3 C                         ] [ 79 %                               ]
+//      [ Consigne 37,8 C          [rg] ] [ Consigne 59 %                 [rg] ]
+//  133 [ Chauffage ] [ Brassage ] [ Plateau ] [ Retournement ]
+//  183 [ Niveau d'eau : OK    Alarme :          ]    Wi-Fi
+//      [ Pompe : OFF          Oeufs en bon etat ]    [ AP ]
+#define D_BG       COL(255, 255, 255)
+#define D_FRAME    COL(150, 220, 244)  // cadre de l'ecran
+#define D_CARD     COL(221, 243, 252)  // cartes temperature / humidite
+#define D_CARD_BD  COL(143, 214, 240)
+#define D_TILE_BG  COL(236, 249, 254)  // equipements et bandeau du bas
+#define D_TILE_BD  COL(186, 230, 246)
+#define D_BLUE     COL(20, 121, 201)   // valeurs
+#define D_INK      COL(40, 52, 66)     // titres
+#define D_SOFT     COL(96, 110, 126)   // libelles
+#define D_YELLOW   COL(253, 226, 140)  // bouton Menu
+#define D_CYAN     COL(64, 200, 240)   // point d'acces ouvert
+#define D_GREEN    COL(29, 179, 107)   // equipement en marche
+#define D_AMBER    COL(242, 168, 5)
+#define D_GREY     COL(170, 178, 188)  // equipement a l'arret
+#define D_EGG      COL(222, 150, 70)
 
-enum : uint8_t { K_HEADER, K_TILE0, K_TILE1, K_TILE2, K_AP, K_ALARM, K_BAR_T, K_BAR_H, K_LINK, K_COUNT };
+static const Btn D_TEMP = {8, 36, 148, 92, "Temperature", D_CARD, D_INK};
+static const Btn D_HUM  = {164, 36, 148, 92, "Humidite", D_CARD, D_INK};
+static const Btn D_TILE[4] = {
+  {8, 133, 70, 44, "Chauffage", D_TILE_BG, D_INK},
+  {82, 133, 64, 44, "Brassage", D_TILE_BG, D_INK},
+  {150, 133, 66, 44, "Plateau", D_TILE_BG, D_INK},
+  {220, 133, 92, 44, "Retournement", D_BG, D_INK},
+};
+static const Btn D_BOTTOM = {8, 183, 250, 52, "", D_TILE_BG, D_INK};
+static const Btn D_WATER  = {8, 183, 124, 52, "Eau", D_TILE_BG, D_INK};     // zone tactile
+static const Btn D_ALARM  = {132, 183, 126, 52, "Alarme", D_TILE_BG, D_INK};  // zone tactile
+static const Btn B_AP     = {264, 200, 48, 35, "AP", D_CYAN, D_BG};
+static const Btn B_MENU   = {260, 5, 52, 26, "Menu", D_YELLOW, D_BLUE};
+static const Btn B_BACK   = {8, 204, 304, 32, "Retour", C_CARD, C_INK};
+
+static constexpr int INCUBATION_DAYS = 21;  // programme automatique (poule) : control.cpp
+
+enum : uint8_t {
+  K_DAYMODE, K_HEAT, K_FAN, K_TRAY, K_BOTTOM, K_AP, K_LINK, K_COUNT
+};
 static int32_t dashKey[K_COUNT];
 
-static void drawCard(const Btn& c, const char* label, uint16_t accent, IconFn ic) {
-  panel(c.x, c.y, c.w, c.h, 12, C_CARD, C_LINE, C_BG);
-  putT(label, c.x + 12, c.y + 9, F_BODY, C_SOFT);
-  ic(c.x + c.w - 20, c.y + 17, 9, accent, C_CARD);
-}
-
-// Valeur principale en tres grands caracteres, unite en exposant.
+// Valeur principale en grands caracteres, unite a la suite.
 static void cardValue(uint8_t id, const Btn& c, const char* v, bool celsius, uint16_t col) {
   if (!changed(id, v, col)) return;
-  tft.fillRect(c.x + 8, c.y + 27, c.w - 16, 39, C_CARD);
-  putT(v, c.x + 12, c.y + 28, F_HUGE, col);
-  int ux = c.x + 12 + tw(v, F_HUGE) + 5;
-  if (celsius) { degree(ux + 3, c.y + 34, 3, col); ux += 10; }
-  putT(celsius ? "C" : "%", ux, c.y + 30, F_MED, col);
+  tft.fillRect(c.x + 8, c.y + 34, c.w - 36, 36, c.bg);
+  putT(v, c.x + 10, c.y + 36, F_LARGE, col);
+  int ux = c.x + 10 + tw(v, F_LARGE) + 3;
+  if (celsius) { degree(ux + 3, c.y + 40, 3, col); ux += 9; }
+  putT(celsius ? "C" : "%", ux, c.y + 36, F_MED, col);
 }
 
 static void cardTarget(uint8_t id, const Btn& c, const char* v, bool celsius) {
-  if (!changed(id, v, C_INK)) return;
-  tft.fillRect(c.x + 8, c.y + 77, c.w - 16, 19, C_CARD);
-  putT("Cible", c.x + 12, c.y + 78, F_BODY, C_SOFT);
-  int x = c.x + 12 + tw("Cible", F_BODY) + 8;
-  putT(v, x, c.y + 78, F_BODY, C_INK);
-  x += tw(v, F_BODY) + 4;
-  if (celsius) { degree(x + 2, c.y + 81, 2, C_INK); x += 7; }
-  putT(celsius ? "C" : "%", x, c.y + 78, F_BODY, C_INK);
+  if (!changed(id, v, D_INK)) return;
+  const int y = c.y + 80;
+  tft.fillRect(c.x + 8, y - 9, c.w - 36, 18, c.bg);
+  putT("Consigne", c.x + 10, y, F_SMALL, D_SOFT, ML_DATUM);
+  int x = c.x + 10 + tw("Consigne ", F_SMALL);
+  putT(v, x, y, F_SMALL, D_INK, ML_DATUM);
+  x += tw(v, F_SMALL) + 1;
+  if (celsius) { tft.drawCircle(x + 2, y - 4, 2, D_INK); x += 6; }
+  putT(celsius ? "C" : "%", x, y, F_SMALL, D_INK, ML_DATUM);
 }
 
-// Jauge : valeur actuelle + repere de la consigne.
-static void gauge(uint8_t key, const Btn& c, float frac, float target, uint16_t col) {
-  const int x = c.x + 12, y = c.y + 68, w = c.w - 24;
-  const int f = isnan(frac) ? 0 : constrain((int)(frac * w), 0, w);
-  const int t = isnan(target) ? -1 : constrain((int)(target * w), 0, w);
-  const int32_t k = f * 1024 + t + 1;
-  if (dashKey[key] == k) return;
-  dashKey[key] = k;
-  tft.fillRect(x - 2, y - 3, w + 4, 12, C_CARD);
-  tft.fillSmoothRoundRect(x, y, w, 6, 3, C_TRACK, C_CARD);
-  if (f >= 6) tft.fillSmoothRoundRect(x, y, f, 6, 3, col, C_CARD);
-  else if (f > 0) tft.fillRect(x, y, f, 6, col);
-  if (t >= 0) tft.fillRect(x + t - 1, y - 3, 3, 12, C_INK);
+// Carte temperature / humidite : titre, icone, petit bouton de reglage.
+static void drawCard(const Btn& c, IconFn ic, int iconR) {
+  panel(c.x, c.y, c.w, c.h, 14, D_CARD, D_CARD_BD, D_BG);
+  putT(c.label, c.x + 10, c.y + 14, F_BODY, D_INK, ML_DATUM);
+  ic(c.x + c.w - 18, c.y + 22, iconR, D_BLUE, D_CARD);
+  tft.fillSmoothRoundRect(c.x + c.w - 26, c.y + 71, 17, 17, 4, D_GREY, D_CARD);
+  icGear(c.x + c.w - 18, c.y + 79, 6, D_BG, D_GREY);
 }
 
-struct TileLook { const char* value; uint16_t fill, border, accent; };
-
-static void drawTile(uint8_t i, const TileLook& l, IconFn ic) {
+static void drawTileFrame(uint8_t i) {
   const Btn& t = D_TILE[i];
-  panel(t.x, t.y, t.w, t.h, 10, l.fill, l.border, C_BG);
-  ic(t.x + 16, t.y + t.h / 2, 10, l.accent, l.fill);
-  const char* label = t.label;
-  if (tw(label, F_SMALL) > t.w - 34) label = "Ventil.";
-  putT(label, t.x + 31, t.y + 5, F_SMALL, C_SOFT);
-  putT(l.value, t.x + 31, t.y + 21, fit(l.value, F_MED, t.w - 35), l.accent);
+  panel(t.x, t.y, t.w, t.h, 9, t.bg, D_TILE_BD, D_BG);
+  putT(t.label, t.x + 5, t.y + 12, F_SMALL, D_SOFT, ML_DATUM);
 }
 
-static void drawDashHeader(AlarmId a) {
-  const uint16_t bg = a != AL_NONE ? C_RED : C_CARD;
-  tft.fillRect(0, 0, 320, HEADER_H - 1, bg);
-  tft.drawFastHLine(0, HEADER_H - 1, 320, a != AL_NONE ? C_RED : C_LINE);
-  if (a != AL_NONE) {
-    icWarn(18, 16, 10, C_CARD, C_RED);
-    char b[32];
-    snprintf(b, sizeof b, "ALARME : %s", Alarms::shortName(a));
-    putT(b, 36, HEADER_H / 2, fit(b, F_MED, 172), C_CARD, ML_DATUM);
-    return;
+// Valeur d'un equipement et voyant d'etat (vert = en marche).
+static void tileValue(uint8_t id, uint8_t key, uint8_t i, const char* v, uint16_t col, int32_t dot) {
+  const Btn& t = D_TILE[i];
+  const bool hasDot = dot >= 0;
+  txt(id, v, t.x + 5, t.y + 31, F_BODY, col, t.w - (hasDot ? 19 : 10), ML_DATUM, t.bg);
+  if (!hasDot || dashKey[key] == dot) return;
+  dashKey[key] = dot;
+  tft.fillSmoothCircle(t.x + t.w - 8, t.y + 31, 4, (uint16_t)dot, t.bg);
+}
+
+static void drawBottom(bool alarm) {
+  const Btn& b = D_BOTTOM;
+  panel(b.x, b.y, b.w, b.h, 10, alarm ? C_RED_LT : D_TILE_BG, alarm ? C_RED : D_TILE_BD, D_BG);
+  const uint16_t bg = alarm ? C_RED_LT : D_TILE_BG;
+  putT("Niveau d'eau :", b.x + 8, b.y + 15, F_SMALL, D_SOFT, ML_DATUM);
+  putT("Pompe :", b.x + 8, b.y + 36, F_SMALL, D_SOFT, ML_DATUM);
+  if (alarm) icWarn(D_ALARM.x + 10, b.y + 15, 0, C_RED, bg);
+  putT("Alarme :", D_ALARM.x + (alarm ? 24 : 4), b.y + 15, F_SMALL, alarm ? C_RED : D_SOFT, ML_DATUM);
+  for (uint8_t id = 13; id <= 15; id++) cacheS[id][0] = 0, cacheC[id] = 0;
+}
+
+static const char* alarmText(AlarmId a) {
+  switch (a) {
+    case AL_TEMP_HIGH:   return "Trop chaud";
+    case AL_TEMP_LOW:    return "Trop froid";
+    case AL_WATER_EMPTY: return "Reservoir vide";
+    case AL_MOTOR:       return "Moteur bloque";
+    case AL_DHT_LOST:    return "Sonde en panne";
+    default:             return "Oeufs en bon etat";
   }
-  char b[16];
-  if (Control::day > 0) snprintf(b, sizeof b, "Jour %d", Control::day);
-  else snprintf(b, sizeof b, "Jour --");
-  putT(b, 12, HEADER_H / 2, F_MED, C_INK, ML_DATUM);
-  const char* ph = Control::phase == 0 ? "Phase 1" : Control::phase == 1 ? "Phase 2" : "Profil perso";
-  const int x = 12 + tw(b, F_MED) + 10, w = tw(ph, F_SMALL) + 20;
-  tft.fillSmoothRoundRect(x, 6, w, 21, 10, C_BLUE_LT, bg);
-  putT(ph, x + w / 2, 17, F_SMALL, C_BLUE, MC_DATUM);
 }
 
-static void drawAlarmBtn(int32_t code) {
-  const Btn& b = B_ALARM;
-  const bool unacked = code & 1, active = code & 2;
-  const uint16_t fill = unacked ? C_RED : active ? C_RED_LT : C_CARD;
-  const uint16_t fg = unacked ? C_CARD : active ? C_RED : C_INK;
-  panel(b.x, b.y, b.w, b.h, 10, fill, (unacked || active) ? C_RED : C_LINE, C_BG);
-  icBell(b.x + b.w / 2, b.y + 13, 8, unacked || active ? fg : C_SOFT, fill);
-  putT(b.label, b.x + b.w / 2, b.y + 31, fit(b.label, F_BODY, b.w - 8), fg, MC_DATUM);
+static void drawApButton(bool on) {
+  const Btn& b = B_AP;
+  const uint16_t fill = on ? D_CYAN : D_BG;
+  panel(b.x, b.y, b.w, b.h, 8, fill, on ? D_CYAN : D_GREY, D_BG);
+  icWifi(b.x + b.w / 2, b.y + 17, 11, on ? D_BG : D_GREY, fill);
+  putT("AP", b.x + b.w / 2, b.y + 27, F_SMALL, on ? D_BG : D_SOFT, MC_DATUM);
 }
 
 static void drawDash() {
-  resetScreen(C_BG);
+  resetScreen(D_BG);
   for (int32_t& k : dashKey) k = -1;
-  drawCard(D_TEMP, D_TEMP.label, C_BLUE, icTherm);
-  drawCard(D_HUM, D_HUM.label, C_TEAL, icDrop);
-  panel(B_MENU.x, B_MENU.y, B_MENU.w, B_MENU.h, 10, C_BLUE, C_BLUE, C_BG);
-  icMenu(B_MENU.x + B_MENU.w / 2, B_MENU.y + 14, 9, C_CARD, C_BLUE);
-  putT(B_MENU.label, B_MENU.x + B_MENU.w / 2, B_MENU.y + 31, F_BODY, C_CARD, MC_DATUM);
+  tft.drawRoundRect(0, 0, 320, 240, 8, D_FRAME);
+  tft.drawRoundRect(1, 1, 318, 238, 7, D_FRAME);
+  panel(B_MENU.x, B_MENU.y, B_MENU.w, B_MENU.h, 8, D_YELLOW, D_YELLOW, D_BG);
+  putT(B_MENU.label, B_MENU.x + B_MENU.w / 2, B_MENU.y + B_MENU.h / 2, F_BODY, D_BLUE, MC_DATUM);
+  icEgg(132, 18, 6, D_EGG, D_BG);
+  tft.drawCircle(195, 11, 5, D_INK);    // horloge
+  tft.drawFastVLine(195, 8, 4, D_INK);
+  tft.drawFastHLine(195, 11, 3, D_INK);
+  tft.fillRect(190, 21, 11, 9, D_INK);   // calendrier
+  tft.fillRect(191, 24, 9, 5, D_BG);
+  drawCard(D_TEMP, icTherm, 11);
+  drawCard(D_HUM, icDrop, 10);
+  for (uint8_t i = 0; i < 4; i++) drawTileFrame(i);
 }
 
 static void refreshDash() {
-  char b[24];
+  char b[28];
   int y, mo, d, h, mi;
   Sensors::getTime(y, mo, d, h, mi);
 
-  // En-tete : jour et phase, ou alarme active.
-  const AlarmId a = Alarms::top();
-  const int32_t hk = a != AL_NONE ? 100000 + a : Control::phase * 1000 + constrain(Control::day, 0, 999);
-  const uint16_t hbg = a != AL_NONE ? C_RED : C_CARD;
-  if (dashKey[K_HEADER] != hk) {
-    dashKey[K_HEADER] = hk;
-    drawDashHeader(a);
-    cacheS[0][0] = 0;
-    dashKey[K_LINK] = -1;
+  // En-tete : jours restants (programme automatique) ou jour d'incubation.
+  const bool countdown = S.phaseAuto;
+  if (dashKey[K_DAYMODE] != countdown) {
+    dashKey[K_DAYMODE] = countdown;
+    tft.fillRect(8, 6, 116, 24, D_BG);
+    putT(countdown ? "Jour restant :" : "Jour :", 10, 18, F_SMALL, D_INK, ML_DATUM);
+    cacheS[2][0] = 0;
   }
+  const int labelW = tw(countdown ? "Jour restant : " : "Jour : ", F_SMALL);
+  if (Control::day <= 0) snprintf(b, sizeof b, "--");
+  else snprintf(b, sizeof b, "%d", countdown ? max(0, INCUBATION_DAYS - Control::day) : Control::day);
+  txt(2, b, 10 + labelW, 18, F_BODY, D_BLUE, 116 - labelW, ML_DATUM, D_BG);
+  txt(3, S.phaseAuto ? "Poule" : "Perso", 141, 18, F_SMALL, D_BLUE, 44, ML_DATUM, D_BG);
   snprintf(b, sizeof b, "%02d:%02d", h, mi);
-  txt(0, b, 310, HEADER_H / 2, F_MED, a != AL_NONE ? C_CARD : C_INK, 64, MR_DATUM, hbg);
-  const bool online = WiFi.status() == WL_CONNECTED;  // Wi-Fi de la ferme (mode en ligne)
-  if (dashKey[K_LINK] != online) {
-    dashKey[K_LINK] = online;
-    tft.fillRect(214, 2, 28, HEADER_H - 4, hbg);
-    icWifi(228, 25, 12, a != AL_NONE ? C_CARD : online ? C_TEAL : C_MUTED, hbg);
-  }
+  txt(0, b, 203, 11, F_SMALL, D_INK, 40, ML_DATUM, D_BG);
+  snprintf(b, sizeof b, "%02d-%02d-%02d", d, mo, y % 100);
+  txt(1, b, 203, 26, 1, D_INK, 50, ML_DATUM, D_BG);
 
   // Temperature
-  const uint16_t tcol = (Control::critHigh || Control::critLow) ? C_RED : C_INK;
-  if (isnan(Sensors::temp)) snprintf(b, sizeof b, "--.-"); else snprintf(b, sizeof b, "%.1f", Sensors::temp);
-  cardValue(3, D_TEMP, b, true, tcol);
-  gauge(K_BAR_T, D_TEMP, (Sensors::temp - 30.0f) / 10.0f, (Control::effTemp - 30.0f) / 10.0f, C_BLUE);
+  const uint16_t tcol = (Control::critHigh || Control::critLow) ? C_RED : D_BLUE;
+  if (isnan(Sensors::temp)) snprintf(b, sizeof b, "--,-");
+  else { snprintf(b, sizeof b, "%.1f", Sensors::temp); if (char* p = strchr(b, '.')) *p = ','; }
+  cardValue(4, D_TEMP, b, true, tcol);
   snprintf(b, sizeof b, "%.1f", Control::effTemp);
-  cardTarget(4, D_TEMP, b, true);
+  if (char* p = strchr(b, '.')) *p = ',';
+  cardTarget(5, D_TEMP, b, true);
 
-  // Humidite
+  // Humidite et brumisateur
   if (isnan(Sensors::hum)) snprintf(b, sizeof b, "--"); else snprintf(b, sizeof b, "%.0f", Sensors::hum);
-  cardValue(6, D_HUM, b, false, C_INK);
-  gauge(K_BAR_H, D_HUM, Sensors::hum / 100.0f, Control::effHum / 100.0f, C_TEAL);
+  cardValue(6, D_HUM, b, false, D_BLUE);
   snprintf(b, sizeof b, "%.0f", Control::effHum);
   cardTarget(7, D_HUM, b, false);
+  txt(8, Control::humOn ? "Brumisateur : ON" : "Brumisateur : OFF", D_HUM.x + 10, D_HUM.y + 28, 1,
+      Control::humOn ? D_BLUE : D_SOFT, 108, ML_DATUM, D_CARD);
 
-  // Etats : chauffage, ventilation, eau.
-  const int32_t heat = Control::heaterOn ? 1 : 0;
-  if (dashKey[K_TILE0] != heat) {
-    dashKey[K_TILE0] = heat;
-    drawTile(0, heat ? TileLook{"ON", C_ORANGE_LT, C_ORANGE, C_ORANGE} : TileLook{"OFF", C_CARD, C_LINE, C_MUTED}, icHeat);
-  }
-  const int32_t fan = Control::fanOn ? 1 : S.fanMode == 0 ? 2 : 0;
-  if (dashKey[K_TILE1] != fan) {
-    dashKey[K_TILE1] = fan;
-    drawTile(1, fan == 1 ? TileLook{"ON", C_TEAL_LT, C_TEAL, C_TEAL}
-              : fan == 2 ? TileLook{"AUTO", C_CARD, C_LINE, C_SOFT} : TileLook{"OFF", C_CARD, C_LINE, C_MUTED}, icFan);
-  }
-  const int32_t water = Control::water;
-  if (dashKey[K_TILE2] != water) {
-    dashKey[K_TILE2] = water;
-    drawTile(2, water == Control::WTR_OK ? TileLook{"OK", C_BLUE_LT, C_BLUE, C_BLUE}
-              : water == Control::WTR_LOW ? TileLook{"BASSE", C_AMBER_LT, C_AMBER, C_AMBER}
-              : TileLook{"VIDE", C_RED_LT, C_RED, C_RED}, icDrop);
-  }
+  // Equipements
+  snprintf(b, sizeof b, "%d%%", (int)constrain(lroundf(Control::pidOut), 0L, 100L));
+  tileValue(9, K_HEAT, 0, b, D_BLUE, Control::heaterOn ? D_GREEN : D_GREY);
+  tileValue(10, K_FAN, 1, Control::fanOn ? "Marche" : "Arret", D_BLUE, Control::fanOn ? D_GREEN : D_GREY);
+  const bool tray = Turner::state == Turner::T_RUN;
+  const char* pos = Turner::fault ? "Bloque" : tray ? "Bascule" : Sensors::limL ? "Gauche" : Sensors::limR ? "Droite" : "A plat";
+  tileValue(11, K_TRAY, 2, pos, Turner::fault ? C_RED : D_BLUE, Turner::fault ? C_RED : tray ? D_AMBER : D_GREEN);
+  const long next = Turner::secondsToNext();
+  if (Turner::fault) snprintf(b, sizeof b, "Bloque");
+  else if (tray) snprintf(b, sizeof b, "En cours");
+  else if (next < 0) snprintf(b, sizeof b, "Arrete");
+  else if (next >= 3600) snprintf(b, sizeof b, "%ldh%02ldmin", next / 3600, (next % 3600) / 60);
+  else snprintf(b, sizeof b, "%ldmin%02lds", next / 60, next % 60);
+  tileValue(12, 0, 3, b, Turner::fault ? C_RED : D_BLUE, -1);
 
-  // Raccourcis : point d'acces (etat reel) et alarmes.
+  // Bandeau du bas : eau, pompe, alarme.
+  const AlarmId a = Alarms::top();
+  const bool alarm = a != AL_NONE;
+  if (dashKey[K_BOTTOM] != alarm) {
+    dashKey[K_BOTTOM] = alarm;
+    drawBottom(alarm);
+  }
+  const uint16_t bbg = alarm ? C_RED_LT : D_TILE_BG;
+  const int wx = D_BOTTOM.x + 8 + tw("Niveau d'eau : ", F_SMALL);
+  const uint16_t wcol = Control::water == Control::WTR_OK ? D_BLUE : Control::water == Control::WTR_LOW ? D_AMBER : C_RED;
+  txt(13, Control::water == Control::WTR_OK ? "OK" : Control::water == Control::WTR_LOW ? "BAS" : "VIDE",
+      wx, D_BOTTOM.y + 15, F_SMALL, wcol, D_ALARM.x - wx - 2, ML_DATUM, bbg);
+  txt(14, Control::pumpOn ? "ON" : "OFF", D_BOTTOM.x + 8 + tw("Pompe : ", F_SMALL), D_BOTTOM.y + 36, F_SMALL,
+      Control::pumpOn ? D_BLUE : D_SOFT, 50, ML_DATUM, bbg);
+  txt(15, alarmText(a), D_ALARM.x + 4, D_BOTTOM.y + 36, F_SMALL, alarm ? C_RED : D_BLUE, D_ALARM.w - 10, ML_DATUM, bbg);
+
+  // Point d'acces (etat reel) ; libelle Wi-Fi vert quand la couveuse est en ligne.
   if (dashKey[K_AP] != (int32_t)Net::apOn) {
     dashKey[K_AP] = Net::apOn;
-    drawApBtn(B_AP, Net::apOn);
+    drawApButton(Net::apOn);
   }
-  const int32_t al = (Alarms::anyUnacked() ? 1 : 0) | (a != AL_NONE ? 2 : 0);
-  if (dashKey[K_ALARM] != al) {
-    dashKey[K_ALARM] = al;
-    drawAlarmBtn(al);
+  const bool online = WiFi.status() == WL_CONNECTED;
+  if (dashKey[K_LINK] != online) {
+    dashKey[K_LINK] = online;
+    put("Wi-Fi", B_AP.x + B_AP.w / 2, 190, F_SMALL, online ? D_GREEN : D_SOFT, D_BG, MC_DATUM, 48);
   }
 }
 
@@ -1025,11 +1045,12 @@ static bool onTouch(int x, int y) {
   switch (scr) {
     case S_DASH:
       if (hit(B_MENU, x, y, 3)) go(S_MENU);
-      else if (hit(B_ALARM, x, y, 3)) go(S_ALARM);
       else if (hit(B_AP, x, y, 3)) { Net::setAp(!Net::apOn); refreshDash(); }  // vrai point d'acces ESP32
       else if (hit(D_TEMP, x, y) || hit(D_TILE[0], x, y)) openFrom(S_TEMP, S_DASH);
       else if (hit(D_HUM, x, y) || hit(D_TILE[1], x, y)) openFrom(S_HUM, S_DASH);
-      else if (hit(D_TILE[2], x, y)) openFrom(S_WATER, S_DASH);
+      else if (hit(D_TILE[2], x, y) || hit(D_TILE[3], x, y)) openFrom(S_TURN, S_DASH);
+      else if (hit(D_ALARM, x, y)) go(S_ALARM);
+      else if (hit(D_WATER, x, y)) openFrom(S_WATER, S_DASH);
       break;
     case S_MENU:
       for (const MItem& m : MENU) if (hit(m.b, x, y)) { openFrom(m.s, S_MENU); return false; }
@@ -1044,7 +1065,7 @@ static bool onTouch(int x, int y) {
       if (rowTouch(x, y)) return true;
       if (hit(B_TMODE, x, y)) { S.turnAuto = !S.turnAuto; settingsSave(); refreshTurn(); }
       else if (hit(B_TNOW, x, y)) Turner::requestTurn();
-      else if (hit(B_BACK, x, y)) go(S_MENU);
+      else if (hit(B_BACK, x, y)) go(backTo);
       break;
     case S_WATER:
       if (hit(B_PURGE, x, y)) Control::pumpPurge(5);
