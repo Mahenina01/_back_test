@@ -41,6 +41,7 @@ export default function OfflineEcran() {
         alarms={alarms}
         info={{ fw: module.fw, role: module.device_role, number: module.number, name: module.nom }}
         apOn={isMaster ? info?.ap?.on : undefined}
+        apName={isMaster ? info?.ap?.ssid : undefined}
         online={isMaster ? Boolean(info?.wifi?.connected) : false}
         onOpenNetwork={() => navigate('/offline/reseau')}
         readOnly={module.link !== 'local_ok'}

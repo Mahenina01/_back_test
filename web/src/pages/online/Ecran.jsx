@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
-import { useNavigate } from 'react-router-dom';
-
 import TftPanel from '../../components/tft/TftPanel';
 import { Card, EmptyState, PageHeader } from '../../components/ui';
 import { useIncubator } from '../../context/IncubatorContext';
@@ -15,7 +13,6 @@ const when = (value) => { const d = new Date(value); return `${pad2(d.getDate())
 
 // Mode écran (en ligne) : l'écran tactile de la couveuse, à distance.
 export default function Ecran() {
-  const navigate = useNavigate();
   const { selectedIncubator, selectedIncubatorId } = useIncubator();
   const { derniereMesure } = useLiveData();
   const { commands, send } = useCommands(selectedIncubatorId);
@@ -69,7 +66,6 @@ export default function Ecran() {
           number: displayNumber(selectedIncubator.hardware_id, selectedIncubator.id), name: selectedIncubator.nom,
         }}
         online={link === 'online'}
-        onOpenNetwork={() => navigate('/parametres')}
         readOnly={link !== 'online'}
         readOnlyReason="Couveuse injoignable pour le moment : l’écran montre la dernière mesure reçue, les touches n’envoient rien."
       />

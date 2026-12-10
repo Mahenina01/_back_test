@@ -411,15 +411,29 @@ function ClockScreen({ reading, now, send, back, clock }) {
   );
 }
 
-function WifiScreen({ apOn, online, back, clock, onOpenNetwork }) {
+// Comme l'écran Wi-Fi de la couveuse : état, point d'accès, [Réseau Wi-Fi]
+// [Point d'accès]. Hors ligne, les boutons ouvrent la page « Mode en ligne et
+// Wi-Fi » de l'application (nom et mot de passe du point d'accès compris) ;
+// en ligne, ces réglages se font sur la couveuse ou en local.
+function WifiScreen({ apOn, apName, online, back, clock, onOpenNetwork }) {
   return (
     <>
       <Title text="Wi-Fi" clock={clock} />
-      <T x={12} y={52} font="body">{`État : ${online ? 'connectée (en ligne)' : 'hors ligne'}`}</T>
-      <T x={12} y={74} font="body" color={apOn ? C.teal : C.soft}>{`Point d’accès : ${apOn === undefined ? 'inconnu' : apOn ? 'ouvert' : 'fermé'}`}</T>
-      <T x={12} y={104} color={C.soft}>Le réseau Wi-Fi et le point d’accès se règlent</T>
-      <T x={12} y={120} color={C.soft}>dans l’application.</T>
-      {onOpenNetwork && <Btn x={8} y={146} w={304} h={44} label="Réseau Wi-Fi" fill={C.blue} color={C.white} onPress={onOpenNetwork} />}
+      <T x={12} y={46} font="body">{`État : ${online ? 'connectée (en ligne)' : 'hors ligne'}`}</T>
+      <T x={12} y={68} font="body" color={apOn ? C.teal : C.soft}>{`Point d’accès : ${apOn === undefined ? 'inconnu' : apOn ? 'ouvert' : 'fermé'}`}</T>
+      {apName && <T x={12} y={88} color={C.soft}>{`Nom : ${apName}`}</T>}
+      {onOpenNetwork ? (
+        <>
+          <Btn x={8} y={114} w={148} h={38} label="Réseau Wi-Fi" fill={C.blue} color={C.white} font="body" onPress={onOpenNetwork} />
+          <Btn x={164} y={114} w={148} h={38} label="Point d’accès" fill={C.blue} color={C.white} font="body" onPress={onOpenNetwork} />
+          <T x={12} y={170} color={C.soft}>Nom et mot de passe : dans l’application ou sur la couveuse.</T>
+        </>
+      ) : (
+        <>
+          <T x={12} y={120} color={C.soft}>Le réseau Wi-Fi et le point d’accès se règlent</T>
+          <T x={12} y={136} color={C.soft}>sur l’écran de la couveuse ou dans l’application hors ligne.</T>
+        </>
+      )}
       <Back onPress={back} />
     </>
   );
@@ -593,7 +607,7 @@ function SystemScreen({ info, send, back, clock }) {
 // reading : dernière mesure (champs de l'API). readingAt : date de cette mesure.
 // send(key, actuator, action, label) : envoi d'un ordre. alarms : [{ label, when, active }].
 export default function TftScreen({
-  reading, readingAt, send, alarms, info, apOn, online, onOpenNetwork, readOnly, initialScreen = 'dash', aspect, cycle, profiles,
+  reading, readingAt, send, alarms, info, apOn, online, onOpenNetwork, readOnly, initialScreen = 'dash', aspect, cycle, profiles, apName,
 }) {
   const [screen, setScreen] = useState(initialScreen);
   const [backTo, setBackTo] = useState('menu');
@@ -641,7 +655,7 @@ export default function TftScreen({
         {screen === 'turn' && <TurnScreen {...common} />}
         {screen === 'water' && <WaterScreen {...common} />}
         {screen === 'clock' && <ClockScreen {...common} />}
-        {screen === 'wifi' && <WifiScreen apOn={apOn} online={online} back={back} clock={clock} onOpenNetwork={onOpenNetwork} />}
+        {screen === 'wifi' && <WifiScreen apOn={apOn} apName={apName} online={online} back={back} clock={clock} onOpenNetwork={onOpenNetwork} />}
         {screen === 'alarms' && <AlarmScreen alarms={alarms} back={back} clock={clock} />}
         {screen === 'system' && <SystemScreen info={info} send={act} back={back} clock={clock} />}
         {screen === 'cycle' && <CycleScreen {...common} go={go} cycle={cycle} profile={profile} />}
