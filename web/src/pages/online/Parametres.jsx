@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
-import { Clock, Cpu, Download, History, Layers, RotateCw } from 'lucide-react';
+import {
+  Clock, Cpu, Download, History, Layers, Pencil, Power, RotateCcw, RotateCw, Wrench,
+} from 'lucide-react';
 
 import { RoleBadge } from '../../components/online/IncubatorCard';
 import {
-  Alert, Badge, Button, Card, CommandStatus, ConnectionBadge, DataList, EmptyState, Field, notify, PageHeader, Segmented, Spinner, Toggle,
+  Alert, Badge, Button, Card, CommandStatus, ConfirmDialog, ConnectionBadge, DataList, EmptyState, Field, notify, PageHeader, Segmented, Spinner, Toggle,
 } from '../../components/ui';
 import { useIncubator } from '../../context/IncubatorContext';
 import { useLiveData } from '../../context/LiveDataContext';
@@ -16,6 +18,24 @@ import { apiClient } from '../../services/cloud/apiClient';
 import { EVENT_TYPES, eventMessage, eventTypeLabel } from '../../lib/activity';
 
 
+// Nom accepté par l'écran de la couveuse (server/validation.js isValidModuleName).
+const MODULE_NAME_MAX_BYTES = 24;
+const nameBytes = (value) => new TextEncoder().encode(value).length;
+
+function MaintenanceAction({
+  icon: Icon, title, children, action,
+}) {
+  return (
+    <div className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <p className="flex items-center gap-2 text-body font-semibold text-ink"><Icon className="h-4 w-4 flex-shrink-0 text-ink-soft" aria-hidden="true" /> {title}</p>
+        <p className="mt-1 text-caption text-ink-soft">{children}</p>
+      </div>
+      <div className="flex-shrink-0">{action}</div>
+    </div>
+  );
+}
+
 function InfoRow({ label, children }) {
   return (
     <div className="flex items-center justify-between gap-4 py-2.5">
@@ -26,7 +46,7 @@ function InfoRow({ label, children }) {
 }
 
 export default function Parametres() {
-  const { selectedIncubator, selectedIncubatorId } = useIncubator();
+  const { selectedIncubator, selectedIncubatorId, loadIncubators } = useIncubator();
   const { derniereMesure } = useLiveData();
   const { commands, send, isBusy } = useCommands(selectedIncubatorId);
   const reading = derniereMesure?.data;
@@ -37,6 +57,11 @@ export default function Parametres() {
   const [eventType, setEventType] = useState('all');
   const [syncing, setSyncing] = useState(null);
   const [now, setNow] = useState(Date.now());
+  const [newName, setNewName] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const [confirm, setConfirm] = useState(null);
+
+  useEffect(() => { setNewName(selectedIncubator?.nom ?? ''); }, [selectedIncubatorId, selectedIncubator?.nom]);
 
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   useEffect(() => {
@@ -75,6 +100,27 @@ export default function Parametres() {
     }
   };
 
+  const saveName = async (event) => {
+    event.preventDefault();
+    const name = newName.trim();
+    setSavingName(true);
+    try {
+      const saved = await apiClient.putIncubator(selectedIncubatorId, { name });
+      await loadIncubators(selectedIncubatorId);
+      notify.success('Nom enregistré', saved?.command ? 'Il s’affichera aussi sur l’écran de la couveuse.' : undefined);
+    } catch (err) {
+      notify.error('Nom non enregistré', err.message);
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const runMaintenance = (kind) => {
+    setConfirm(null);
+    const label = kind === 'factory' ? 'Remise à l’état d’usine' : 'Redémarrage';
+    send(kind, kind === 'factory' ? 'factory_reset' : 'reboot', 'go', { label }).catch(() => {});
+  };
+
   const filteredEvents = useMemo(() => (events || []).filter((item) => eventType === 'all' || item.type === eventType), [events, eventType]);
   const exportEvents = () => {
     const csv = ['date;type;message;auteur', ...filteredEvents.map((item) => [item.timestamp, item.type, `"${eventMessage(item).replace(/"/g, '""')}"`, item.user].join(';'))].join('\n');
@@ -89,6 +135,11 @@ export default function Parametres() {
   const deviceTime = isNum(reading?.device_time) ? reading.device_time * 1000 : null;
   const clockDrift = deviceTime && reading?.timestamp ? Math.round((deviceTime - new Date(reading.timestamp).getTime()) / 1000) : null;
   const appliedTurn = reading?.turn_auto === undefined ? null : reading.turn_auto ? `Automatique, toutes les ${reading.turn_interval_h} h` : 'Désactivé';
+  const trimmedName = newName.trim();
+  const nameTooLong = nameBytes(trimmedName) > MODULE_NAME_MAX_BYTES;
+  const nameInvalid = trimmedName.length < 2 || /["\\]/.test(trimmedName);
+  const unreachable = selectedIncubator.link !== 'online';
+  const isMaster = selectedIncubator.device_role === 'master';
   const turnPending = autoTurn && reading?.turn_auto !== undefined && (reading.turn_auto !== autoTurn.enabled || (autoTurn.enabled && reading.turn_interval_h !== Number(autoTurn.frequency_hours)));
 
   return (
@@ -161,7 +212,49 @@ export default function Parametres() {
             <InfoRow label="Dernière communication">{formatRelative(selectedIncubator.last_seen_at ?? device?.last_seen_at)}</InfoRow>
           </dl>
         </Card>
+        <Card title="Entretien" icon={Wrench} className="lg:col-span-2"
+          description="Les mêmes actions que sur la page Système de la couveuse, à distance.">
+          <div className="divide-y divide-line">
+            <form onSubmit={saveName} className="pb-4">
+              <p className="flex items-center gap-2 text-body font-semibold text-ink"><Pencil className="h-4 w-4 flex-shrink-0 text-ink-soft" aria-hidden="true" /> Nom de la couveuse</p>
+              <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-start">
+                <div className="min-w-0 flex-1">
+                  <input className="input-field" maxLength={40} value={newName} aria-label="Nom de la couveuse"
+                    onChange={(event) => setNewName(event.target.value)} />
+                  <p className={`mt-1 text-caption ${nameTooLong ? 'text-warn' : 'text-ink-soft'}`}>
+                    {nameTooLong ? 'Trop long pour l’écran de la couveuse : il ne changera qu’ici. 24 lettres au plus pour l’écran.'
+                      : 'Changé ici et sur l’écran de la couveuse (24 lettres au plus, sans guillemet).'}
+                  </p>
+                </div>
+                <Button type="submit" variant="primary" loading={savingName}
+                  disabled={nameInvalid || trimmedName === selectedIncubator.nom}>Enregistrer</Button>
+              </div>
+            </form>
+            <MaintenanceAction icon={Power} title="Redémarrer"
+              action={<Button loading={isBusy('reboot')} disabled={unreachable || isBusy('factory')} onClick={() => setConfirm('reboot')}>Redémarrer</Button>}>
+              La couveuse redémarre (environ 10 secondes) et reprend la régulation avec ses réglages.
+              {isMaster && ' Ses SLAVES restent en marche ; ils sont de nouveau visibles dès qu’elle est revenue.'}
+            </MaintenanceAction>
+            <MaintenanceAction icon={RotateCcw} title="Remise à l’état d’usine (formatage)"
+              action={<Button variant="danger" loading={isBusy('factory')} disabled={unreachable || isBusy('reboot')} onClick={() => setConfirm('factory')}>Remettre à l’état d’usine</Button>}>
+              Efface le rôle MASTER/SLAVE, le nom, le Wi-Fi, les réglages d’incubation, les alarmes et le journal des mesures.
+              Elle ne sera plus visible à distance : il faudra la réinstaller sur place avec l’application.
+            </MaintenanceAction>
+          </div>
+          {unreachable && <p className="mt-3 text-caption text-ink-soft">Couveuse injoignable pour le moment : redémarrage et remise à l’état d’usine sont possibles quand elle est en ligne.</p>}
+          <CommandStatus command={commands.reboot ?? commands.factory} className="mt-3" />
+        </Card>
       </div>
+
+      <ConfirmDialog open={Boolean(confirm)} onClose={() => setConfirm(null)} variant={confirm === 'factory' ? 'danger' : 'primary'}
+        title={confirm === 'factory' ? `Remettre « ${selectedIncubator.nom} » à l’état d’usine ?` : `Redémarrer « ${selectedIncubator.nom} » ?`}
+        confirmLabel={confirm === 'factory' ? 'Tout effacer' : 'Redémarrer'}
+        message={confirm === 'factory'
+          ? (isMaster
+            ? 'Tous ses réglages sont effacés, elle quitte Internet et ses SLAVES perdent leur MASTER : il faudra la réinstaller sur place, puis rajouter les SLAVES avec l’assistant. Action définitive.'
+            : 'Tous ses réglages sont effacés et elle quitte son MASTER : il faudra la réinstaller sur place avec l’assistant. Action définitive.')
+          : 'La couveuse redémarre (environ 10 secondes) ; la régulation reprend avec ses réglages.'}
+        onConfirm={() => runMaintenance(confirm)} />
 
       <Card
         title="Journal d’événements"

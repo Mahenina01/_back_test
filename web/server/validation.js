@@ -19,7 +19,12 @@ export const COMMAND_TTL_SECONDS = 300;         // action ponctuelle jamais exé
 export const COMMAND_RESULT_TIMEOUT_SECONDS = 600; // reçue par le SLAVE mais sans résultat
 // Actions ponctuelles : les exécuter longtemps après la demande serait dangereux.
 // Les réglages restent livrés au retour du module pour éviter une désynchronisation.
-export const EXPIRING_ACTUATORS = ['turning_motor', 'pump'];
+export const EXPIRING_ACTUATORS = ['turning_motor', 'pump', 'reboot', 'factory_reset'];
+// Entretien à distance : l'action est un jeton fixé par le serveur à la
+// création (la couveuse ne l'exécute qu'une fois, même relivrée après son
+// redémarrage).
+export const SYSTEM_ACTUATORS = ['reboot', 'factory_reset'];
+export const MODULE_NAME_MAX_BYTES = 24; // src/core/mesh_protocol.h kMaxNameLen
 
 // Ordre des états d'une commande ; un état ne peut jamais régresser.
 export const COMMAND_STATES = ['pending', 'delivered', 'received', 'executing', 'acknowledged', 'failed', 'expired'];
@@ -142,6 +147,19 @@ export function readingFromDevice(body) {
   return reading;
 }
 
+// Nom enregistré sur la couveuse (écran, réseau local) : mêmes règles que
+// core::validName (2 à 24 octets UTF-8, ni guillemet, ni barre oblique
+// inverse, ni caractère de contrôle, sans espace final).
+export function isValidModuleName(value) {
+  if (typeof value !== 'string' || value !== value.trimEnd() || value.trim().length < 2) return false;
+  if (Buffer.byteLength(value, 'utf8') > MODULE_NAME_MAX_BYTES) return false;
+  for (const char of value) {
+    const code = char.codePointAt(0);
+    if (code < 0x20 || code === 0x7f || char === '"' || char === '\\') return false;
+  }
+  return true;
+}
+
 const ON_OFF = ['on', 'off'];
 const COMMAND_RULES = {
   pump: (action) => ON_OFF.includes(action),
@@ -155,6 +173,9 @@ const COMMAND_RULES = {
   hum_setpoint: (action) => /^\d{2}$/.test(action) && Number(action) >= 30 && Number(action) <= 90,
   set_time: (action) => /^\d{10}$/.test(action)
     && Number(action) >= 1577836800 && Number(action) <= 4102444800,
+  reboot: (action) => /^\d{10}$/.test(action),
+  factory_reset: (action) => /^\d{10}$/.test(action),
+  set_name: isValidModuleName,
 };
 
 export function validateCommand(actuator, action) {

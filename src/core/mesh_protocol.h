@@ -116,6 +116,8 @@ bool acceptFrame(ReplayState& state, const FrameHeader& header, uint32_t myBoot,
 enum class Actuator : uint8_t {
   Unknown = 0, Pump = 1, TurningMotor = 2, MixingFan = 3, DebugLed = 4, TurnAuto = 5,
   PhaseAuto = 6, TurnInterval = 7, TempSetpoint = 8, HumSetpoint = 9, SetTime = 10,
+  // Entretien a distance (memes actions que la page Systeme locale).
+  Reboot = 11, FactoryReset = 12, SetName = 13,
 };
 Actuator actuatorFromName(const char* name);
 const char* actuatorName(Actuator a);
@@ -132,7 +134,7 @@ enum CmdDetail : uint8_t {
 const char* cmdDetailText(uint8_t detail);
 
 constexpr size_t kCommandIdLen = 16;
-constexpr size_t kMaxActionLen = 15;
+constexpr size_t kMaxActionLen = 24;  // = kMaxNameLen (set_name)
 bool uuidToBytes(const char* uuid, uint8_t out[kCommandIdLen]);
 void bytesToUuid(const uint8_t in[kCommandIdLen], char out[37]);
 

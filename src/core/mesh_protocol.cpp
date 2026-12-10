@@ -160,6 +160,7 @@ bool acceptFrame(ReplayState& s, const FrameHeader& h, uint32_t myBoot, bool req
 static const char* const ACTUATOR_NAMES[] = {
   "", "pump", "turning_motor", "mixing_fan", "debug_led", "turn_auto",
   "phase_auto", "turn_interval", "temp_setpoint", "hum_setpoint", "set_time",
+  "reboot", "factory_reset", "set_name",
 };
 Actuator actuatorFromName(const char* name) {
   if (!name) return Actuator::Unknown;
@@ -322,8 +323,10 @@ bool decodeCommand(const uint8_t* in, size_t len, CommandPayload& p) {
   p.pollOnly = (in[16] & 0x80) != 0;
   memcpy(p.action, in + 18, actionLen);
   p.action[actionLen] = '\0';
+  // UTF-8 accepte (nom de couveuse accentue) ; caracteres de controle refuses.
   for (size_t i = 0; i < actionLen; i++) {
-    if (p.action[i] < 0x20 || p.action[i] > 0x7E) return false;
+    const uint8_t c = (uint8_t)p.action[i];
+    if (c < 0x20 || c == 0x7F) return false;
   }
   return true;
 }

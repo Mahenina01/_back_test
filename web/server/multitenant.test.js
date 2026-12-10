@@ -300,6 +300,44 @@ describeDb('architecture MASTER/SLAVE multi-utilisateurs (PostgreSQL réel)', ()
     await A.gw.sync({ updates: [{ id: other.body.id, status: 'acknowledged' }] });
   });
 
+  it('entretien à distance : redémarrage, formatage et nom transmis à la couveuse', async () => {
+    const before = Math.floor(Date.now() / 1000);
+    // Le jeton est fixé par le serveur, jamais par le client.
+    const reboot = await call('POST', `incubators/${A.incubators[2]}/commands`, {
+      token: A.user.token, body: { actuator: 'reboot', action: 'maintenant' },
+    });
+    expect(reboot.status).toBe(202);
+    expect(Number(reboot.body.action)).toBeGreaterThanOrEqual(before);
+    const factory = await call('POST', `incubators/${A.incubators[2]}/commands`, {
+      token: A.user.token, body: { actuator: 'factory_reset', action: 'x' },
+    });
+    expect(factory.status).toBe(202);
+    expect(factory.body.action).toMatch(/^\d{10}$/);
+
+    // Nouveau nom : enregistré en ligne et envoyé à la couveuse.
+    const renamed = await call('PUT', `incubators/${A.incubators[2]}`, {
+      token: A.user.token, body: { name: 'Poussins été' },
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body).toMatchObject({ name: 'Poussins été', command: { actuator: 'set_name', action: 'Poussins été' } });
+    // Trop long pour l'écran de la couveuse : changé en ligne seulement.
+    const longName = await call('PUT', `incubators/${A.incubators[2]}`, {
+      token: A.user.token, body: { name: 'Couveuse du grand bâtiment nord' },
+    });
+    expect(longName.status).toBe(200);
+    expect(longName.body.command).toBeNull();
+    const badName = await call('POST', `incubators/${A.incubators[2]}/commands`, {
+      token: A.user.token, body: { actuator: 'set_name', action: 'a"b' },
+    });
+    expect(badName.status).toBe(400);
+
+    const delivered = (await A.gw.sync({ nodes: liveNodes(A) })).body.commands;
+    expect(delivered.map((command) => command.actuator)).toEqual(['reboot', 'factory_reset', 'set_name']);
+    expect(delivered.every((command) => command.hw === A.slaves[1])).toBe(true);
+    expect(delivered[0].action).toBe(reboot.body.action);
+    await A.gw.sync({ updates: delivered.map((command) => ({ id: command.id, status: 'acknowledged' })) });
+  });
+
   it('commandes simultanées : chacune livrée une seule fois, dans l’ordre', async () => {
     const created = await Promise.all(Array.from({ length: 12 }, (_, index) => call(
       'POST', `incubators/${A.incubators[1 + (index % 3)]}/commands`,

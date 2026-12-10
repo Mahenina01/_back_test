@@ -302,6 +302,21 @@ static void testProtocol() {
   CHECK(actuatorFromName("hum_setpoint") == Actuator::HumSetpoint);
   CHECK(actuatorFromName("rm -rf") == Actuator::Unknown);
   CHECK(std::string(actuatorName(Actuator::SetTime)) == "set_time");
+  CHECK(actuatorFromName("reboot") == Actuator::Reboot);
+  CHECK(actuatorFromName("factory_reset") == Actuator::FactoryReset);
+  CHECK(std::string(actuatorName(Actuator::SetName)) == "set_name");
+
+  // Nom de couveuse (24 octets, UTF-8) transmis au SLAVE sans perte.
+  CommandPayload named = {};
+  named.actuator = Actuator::SetName;
+  std::strcpy(named.action, "Couveuse \xC3\xA9table 1234567");  // 24 octets
+  CHECK(std::strlen(named.action) == kMaxActionLen);
+  uint8_t namedBuf[48];
+  CommandPayload namedBack;
+  const size_t namedLen = encodeCommand(named, namedBuf);
+  CHECK(namedLen + kMeshHeaderLen + kMeshTagLen <= kMeshMaxFrame);
+  CHECK(decodeCommand(namedBuf, namedLen, namedBack) && namedBack.actuator == Actuator::SetName &&
+        std::string(namedBack.action) == named.action);
   CHECK(std::string(cmdResultApiName(CmdResult::Succeeded)) == "acknowledged");
 }
 

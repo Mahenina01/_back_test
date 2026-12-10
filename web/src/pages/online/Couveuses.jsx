@@ -51,9 +51,9 @@ export default function Couveuses() {
   const open = (incubator) => { selectIncubator(incubator.id); navigate('/supervision'); };
 
   const rename = async (name) => {
-    await apiClient.putIncubator(renaming.id, { name });
+    const saved = await apiClient.putIncubator(renaming.id, { name });
     await loadIncubators(renaming.id);
-    notify.success('Couveuse renommée');
+    notify.success('Couveuse renommée', saved?.command ? 'Le nouveau nom s’affichera aussi sur l’écran de la couveuse.' : undefined);
   };
   const remove = async () => {
     setDeleteBusy(true);

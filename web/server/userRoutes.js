@@ -8,9 +8,11 @@ import {
   ApiError,
   isOnline,
   isUuid,
+  isValidModuleName,
   normalizeHardwareId,
   normalizeIncubatorId,
   requireUuid,
+  SYSTEM_ACTUATORS,
   validateCommand,
 } from './validation.js';
 
@@ -102,6 +104,8 @@ function profileFromBody(body) {
 // La commande est liée au module associé À SA CRÉATION : si le module est
 // réassigné ensuite, elle expire au lieu d'atteindre une autre couveuse.
 async function createCommand(db, incubatorId, actuator, action, actor, { requireDevice = true } = {}) {
+  // Redémarrage / formatage : jeton unique fixé ici, jamais par le client.
+  if (SYSTEM_ACTUATORS.includes(actuator)) action = String(Math.floor(Date.now() / 1000));
   validateCommand(actuator, action);
   const device = await deviceForIncubator(db, incubatorId);
   if (!device) {
@@ -423,7 +427,13 @@ async function incubatorRoutes(ctx) {
       if (name.length < 2 || name.length > 80) throw new ApiError(400, 'Nom de couveuse invalide.');
       const result = await db.query(
         'UPDATE incubators SET name = $1 WHERE id = $2 RETURNING id, name, status', [name, incubatorId]);
-      return [200, result.rows[0]];
+      // Le nouveau nom est aussi envoyé à la couveuse (écran, réseau local),
+      // quand il respecte ses règles. Sinon il ne change qu'en ligne.
+      let command = null;
+      if (name !== incubator.name && isValidModuleName(name)) {
+        command = await createCommand(db, incubatorId, 'set_name', name, user.email, { requireDevice: false });
+      }
+      return [200, { ...result.rows[0], command }];
     }
     if (method === 'DELETE') {
       // Son MASTER quitte le compte avec elle (clé comprise) : la couveuse est

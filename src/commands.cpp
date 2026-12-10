@@ -1,11 +1,14 @@
 #include "commands.h"
 
+#include <Preferences.h>
 #include <ctype.h>
 #include <math.h>
 #include <string.h>
 
 #include "config.h"
 #include "control.h"
+#include "identity.h"
+#include "net.h"
 #include "sensors.h"
 #include "settings.h"
 #include "turner.h"
@@ -41,6 +44,41 @@ static bool parseTenths(const char* s, int& tenths) {
 static CmdResult fail(uint8_t& detail, uint8_t why) {
   detail = why;
   return CmdResult::Failed;
+}
+
+// Redemarrage / remise a l'etat d'usine demandes a distance.
+// L'action porte un jeton (heure de creation de la commande cote serveur),
+// memorise AVANT de redemarrer dans un espace que le formatage conserve :
+// une commande relivree apres le redemarrage (resultat pas encore parvenu au
+// serveur) est confirmee sans etre executee une seconde fois.
+static constexpr const char* SYS_NS = "syscmd";
+static constexpr uint32_t SYS_RESTART_DELAY_MS = 6000;  // laisse partir le resultat (synchro 5 s)
+
+static bool tokenAlreadyDone(const char* token) {
+  Preferences pr;
+  if (!pr.begin(SYS_NS, true)) return false;
+  const String last = pr.getString("tok", "");
+  pr.end();
+  return last.length() && last == token;
+}
+
+static bool rememberToken(const char* token) {
+  Preferences pr;
+  if (!pr.begin(SYS_NS, false)) return false;
+  const bool ok = pr.putString("tok", token) > 0;
+  pr.end();
+  return ok;
+}
+
+static CmdResult systemRestart(const char* token, bool factory, uint8_t& detail) {
+  if (!allDigits(token, 10, 10)) return fail(detail, core::CD_INVALID_VALUE);
+  if (tokenAlreadyDone(token)) return CmdResult::Succeeded;  // deja fait avant le redemarrage
+  if (!rememberToken(token)) return fail(detail, core::CD_STORAGE);
+  if (factory) Net::scheduleFactoryReset(SYS_RESTART_DELAY_MS);
+  else Net::scheduleRestart(SYS_RESTART_DELAY_MS);
+  Serial.printf("Commande: %s dans %u s\n", factory ? "remise a l'etat d'usine" : "redemarrage",
+                (unsigned)(SYS_RESTART_DELAY_MS / 1000));
+  return CmdResult::Succeeded;
 }
 
 CmdResult LocalIncubator::execute(Actuator actuator, const char* action, uint8_t& detail) {
@@ -121,6 +159,15 @@ CmdResult LocalIncubator::execute(Actuator actuator, const char* action, uint8_t
       turnDirBefore_ = S.lastDir;
       Turner::requestTurn();
       return CmdResult::Executing;  // resultat reel apres la butee de fin de course
+    case Actuator::Reboot:
+      return systemRestart(action, false, detail);
+    case Actuator::FactoryReset:
+      return systemRestart(action, true, detail);
+    case Actuator::SetName: {
+      const char* error = Identity::setName(action);
+      if (!error) return CmdResult::Succeeded;
+      return fail(detail, strstr(error, "invalide") ? core::CD_INVALID_VALUE : core::CD_STORAGE);
+    }
     default:
       return fail(detail, core::CD_UNSUPPORTED);
   }

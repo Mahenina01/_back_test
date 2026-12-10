@@ -31,6 +31,9 @@ export function commandMessage(actuator, action) {
     case 'hum_setpoint': return `Humidité réglée à ${action} %`;
     case 'turn_interval': return `Retournement toutes les ${action} h`;
     case 'set_time': return 'Heure de la couveuse mise à jour';
+    case 'reboot': return 'Redémarrage de la couveuse demandé';
+    case 'factory_reset': return 'Remise à l’état d’usine de la couveuse demandée';
+    case 'set_name': return `Nom de la couveuse changé en « ${action} »`;
     default: return 'Commande envoyée à la couveuse';
   }
 }

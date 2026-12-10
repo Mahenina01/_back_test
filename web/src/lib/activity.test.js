@@ -10,6 +10,9 @@ describe('commandMessage', () => {
     expect(commandMessage('temp_setpoint', '37.5')).toBe('Température réglée à 37,5 °C');
     expect(commandMessage('hum_setpoint', '55')).toBe('Humidité réglée à 55 %');
     expect(commandMessage('turn_interval', '4')).toBe('Retournement toutes les 4 h');
+    expect(commandMessage('reboot', '1765000000')).toBe('Redémarrage de la couveuse demandé');
+    expect(commandMessage('factory_reset', '1765000000')).toBe('Remise à l’état d’usine de la couveuse demandée');
+    expect(commandMessage('set_name', 'Poussins')).toBe('Nom de la couveuse changé en « Poussins »');
     expect(commandMessage('inconnu', 'x')).toBe('Commande envoyée à la couveuse');
   });
 });
