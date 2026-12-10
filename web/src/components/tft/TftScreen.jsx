@@ -111,10 +111,12 @@ function nextTurnText(reading, secondsLeft) {
 }
 
 // ---------------------------------------------------------------- Écrans
-function Frame({ children }) {
+// vb : zone visible ; plus large (ou plus haute) que 320 x 240 quand le
+// conteneur n'est pas en 4:3 : le cadre suit les bords, le contenu reste centré.
+function Frame({ vb, children }) {
   return (
     <>
-      <rect x={0.5} y={0.5} width={319} height={239} rx={8} fill={C.bg} stroke={C.frame} strokeWidth={2} />
+      <rect x={vb.x + 0.5} y={vb.y + 0.5} width={vb.w - 1} height={vb.h - 1} rx={8} fill={C.bg} stroke={C.frame} strokeWidth={2} />
       {children}
     </>
   );
@@ -434,7 +436,7 @@ function SystemScreen({ info, send, back, clock }) {
 // reading : dernière mesure (champs de l'API). readingAt : date de cette mesure.
 // send(key, actuator, action, label) : envoi d'un ordre. alarms : [{ label, when, active }].
 export default function TftScreen({
-  reading, readingAt, send, alarms, info, apOn, online, onOpenNetwork, readOnly, initialScreen = 'dash',
+  reading, readingAt, send, alarms, info, apOn, online, onOpenNetwork, readOnly, initialScreen = 'dash', aspect,
 }) {
   const [screen, setScreen] = useState(initialScreen);
   const [backTo, setBackTo] = useState('menu');
@@ -458,10 +460,16 @@ export default function TftScreen({
   const act = (key, actuator, action, label) => { if (!readOnly) send(key, actuator, action, label); };
   const common = { reading, send: act, back, clock, secondsLeft, now: deviceNow };
 
+  const vb = useMemo(() => {
+    if (!aspect || Math.abs(aspect - 4 / 3) < 0.01) return { x: 0, y: 0, w: 320, h: 240 };
+    if (aspect > 4 / 3) { const w = 240 * aspect; return { x: -(w - 320) / 2, y: 0, w, h: 240 }; }
+    const h = 320 / aspect;
+    return { x: 0, y: -(h - 240) / 2, w: 320, h };
+  }, [aspect]);
   return (
-    <svg viewBox="0 0 320 240" className="block h-full w-full select-none" role="img" aria-label="Écran de la couveuse">
+    <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} className="block h-full w-full select-none" role="img" aria-label="Écran de la couveuse">
       <style>{'.tft-press:active{opacity:.6}'}</style>
-      <Frame>
+      <Frame vb={vb}>
         {screen === 'dash' && <Dashboard reading={reading} now={deviceNow} secondsLeft={secondsLeft} apOn={apOn} online={online} go={go} />}
         {screen === 'menu' && <Menu go={go} clock={clock} />}
         {screen === 'temp' && <TempScreen {...common} />}

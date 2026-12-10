@@ -10,6 +10,8 @@ android {
 dependencies {
     implementation project(':capacitor-app')
     implementation project(':capacitor-inappbrowser')
+    implementation project(':capacitor-screen-orientation')
+    implementation project(':capacitor-status-bar')
 
 }
 

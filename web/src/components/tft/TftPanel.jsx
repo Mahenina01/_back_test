@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Maximize2, RotateCw, X } from 'lucide-react';
 
+import { platform } from '../../platform';
 import { Alert, Button, Card, CommandStatus } from '../ui';
 import TftScreen from './TftScreen';
 
@@ -20,16 +22,41 @@ function useViewport() {
   return size;
 }
 
+const isNative = () => platform.kind === 'android' || platform.kind === 'ios';
+
+// Paysage et plein écran. Dans l'APK : modules natifs (orientation verrouillée,
+// barre d'état masquée) ; dans un navigateur : API plein écran et orientation.
+// Renvoie true si l'orientation paysage a été obtenue.
 async function enterLandscape() {
+  if (isNative()) {
+    try {
+      const [{ ScreenOrientation }, { StatusBar }] = await Promise.all([
+        import('@capacitor/screen-orientation'), import('@capacitor/status-bar'),
+      ]);
+      StatusBar.hide().catch(() => {});
+      await ScreenOrientation.lock({ orientation: 'landscape' });
+      return true;
+    } catch { return false; }
+  }
   try {
-    if (document.fullscreenElement == null && document.documentElement.requestFullscreen) {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
       await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
     }
   } catch { /* plein écran refusé : la vue occupe quand même toute la fenêtre */ }
-  try { await window.screen?.orientation?.lock?.('landscape'); } catch { /* rotation manuelle ou automatique ci-dessous */ }
+  try { await window.screen.orientation.lock('landscape'); return true; } catch { return false; }
 }
 
 async function leaveLandscape() {
+  if (isNative()) {
+    try {
+      const [{ ScreenOrientation }, { StatusBar }] = await Promise.all([
+        import('@capacitor/screen-orientation'), import('@capacitor/status-bar'),
+      ]);
+      await ScreenOrientation.unlock();
+      await StatusBar.show();
+    } catch { /* sans effet */ }
+    return;
+  }
   try { window.screen?.orientation?.unlock?.(); } catch { /* sans effet */ }
   try { if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* sans effet */ }
 }
@@ -55,44 +82,59 @@ export default function TftPanel({
   useEffect(() => {
     if (!full) return undefined;
     const onKey = (event) => { if (event.key === 'Escape') close(); };
-    const onFullscreen = () => { if (!document.fullscreenElement) setFull(false); };
+    const onFullscreen = () => { if (!document.fullscreenElement && !isNative()) setFull(false); };
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', onKey);
     document.addEventListener('fullscreenchange', onFullscreen);
     return () => {
+      document.body.style.overflow = overflow;
       window.removeEventListener('keydown', onKey);
       document.removeEventListener('fullscreenchange', onFullscreen);
     };
   }, [full]);
+  // Quitter la page en plein écran (bouton retour du téléphone) : orientation libérée.
+  useEffect(() => () => { leaveLandscape(); }, []);
 
-  const screen = <TftScreen {...screenProps} send={sendAndTrack} readOnly={readOnly} />;
   const status = lastKey && commands?.[lastKey];
+  const statusText = readOnly ? readOnlyReason : status ? `${status.label} : ${status.status === 'acknowledged' ? 'exécutée' : status.status === 'failed' || status.status === 'expired' ? `échec${status.error ? ` (${status.error})` : ''}` : 'en cours…'}` : '';
 
   if (full) {
+    // Tout l'écran du téléphone ; tenu en portrait, la vue est pivotée.
     const portrait = h > w;
     const turned = portrait && rotate;
-    const availW = (turned ? h : w) - 16;
-    const availH = (turned ? w : h) - 56;
-    const width = Math.max(160, Math.min(availW, (availH * 4) / 3));
-    return (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-ink" role="dialog" aria-label="Écran de la couveuse">
-        <div style={{ width, height: (width * 3) / 4, transform: turned ? 'rotate(90deg)' : undefined }} className="relative">
-          {screen}
-          <div className="absolute -bottom-11 left-0 right-0 flex items-center justify-between gap-2">
-            <div className="min-w-0 flex-1 truncate text-caption text-white/80">
-              {readOnly ? readOnlyReason : status ? `${status.label} : ${status.status === 'acknowledged' ? 'exécutée' : status.status === 'failed' ? `échec${status.error ? ` (${status.error})` : ''}` : 'en cours…'}` : ''}
-            </div>
+    const boxW = turned ? h : w;
+    const boxH = turned ? w : h;
+    return createPortal(
+      <div className="fixed inset-0 z-[1000] overflow-hidden bg-white" role="dialog" aria-modal="true" aria-label="Écran de la couveuse">
+        <div className="absolute left-1/2 top-1/2" style={{
+          width: boxW, height: boxH, transform: `translate(-50%, -50%)${turned ? ' rotate(90deg)' : ''}`, touchAction: 'manipulation',
+        }}>
+          <TftScreen {...screenProps} send={sendAndTrack} readOnly={readOnly} aspect={boxW / boxH} />
+          <div className="absolute right-2 top-2 flex flex-col gap-2">
+            <button type="button" onClick={close} aria-label="Fermer le plein écran"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-ink/70 text-white shadow-pop active:bg-ink">
+              <X className="h-5 w-5" />
+            </button>
             {portrait && (
-              <Button size="sm" icon={RotateCw} onClick={() => setRotate((value) => !value)}>
-                {rotate ? 'Droit' : 'Pivoter'}
-              </Button>
+              <button type="button" onClick={() => setRotate((value) => !value)} aria-label={rotate ? 'Afficher droit' : 'Pivoter'}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-ink/70 text-white shadow-pop active:bg-ink">
+                <RotateCw className="h-5 w-5" />
+              </button>
             )}
-            <Button size="sm" icon={X} onClick={close}>Fermer</Button>
           </div>
+          {statusText && (
+            <div className="pointer-events-none absolute bottom-2 left-1/2 max-w-[90%] -translate-x-1/2 truncate rounded-full bg-ink/75 px-3 py-1 text-caption text-white">
+              {statusText}
+            </div>
+          )}
         </div>
-      </div>
+      </div>,
+      document.body,
     );
   }
 
+  const screen = <TftScreen {...screenProps} send={sendAndTrack} readOnly={readOnly} />;
   return (
     <div className="space-y-4">
       {readOnly && <Alert tone="warn" title="Lecture seule">{readOnlyReason}</Alert>}
