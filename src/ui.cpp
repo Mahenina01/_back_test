@@ -17,27 +17,33 @@
 #include "wifi_config.h"
 #include "identity.h"
 
-// ---------------------------------------------------------------- Theme clair
+// ---------------------------------------------------------------- Theme (maquette)
+// Fond blanc encadre de bleu clair, cartes bleu ciel, valeurs en bleu,
+// boutons de navigation (Menu, Retour) jaunes.
 #define COL(r, g, b) ((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
-#define C_BG        COL(238, 242, 247)  // fond gris tres clair
-#define C_CARD      COL(255, 255, 255)  // cartes et boutons secondaires
-#define C_LINE      COL(210, 218, 229)  // bordures
-#define C_INK       COL(17, 32, 56)     // texte principal (bleu nuit)
-#define C_SOFT      COL(90, 106, 128)   // texte secondaire
-#define C_MUTED     COL(150, 162, 178)  // etat OFF / inactif
-#define C_TRACK     COL(225, 231, 239)  // fond des jauges
-#define C_BLUE      COL(29, 95, 209)    // bleu professionnel (action principale)
-#define C_BLUE_DK   COL(18, 60, 140)
-#define C_BLUE_LT   COL(228, 237, 252)
-#define C_TEAL      COL(12, 160, 156)   // turquoise (accent)
-#define C_TEAL_LT   COL(221, 245, 243)
-#define C_ORANGE    COL(230, 112, 10)   // chauffage actif
+#define C_BG        COL(255, 255, 255)  // fond blanc
+#define C_FRAME     COL(150, 220, 244)  // cadre de l'ecran
+#define C_CARD      COL(236, 249, 254)  // cartes et boutons secondaires (bleu tres clair)
+#define C_LINE      COL(186, 230, 246)  // bordures
+#define C_INK       COL(40, 52, 66)     // titres
+#define C_SOFT      COL(96, 110, 126)   // libelles
+#define C_MUTED     COL(170, 178, 188)  // etat OFF / inactif
+#define C_TRACK     COL(225, 240, 248)  // fond des interrupteurs
+#define C_BLUE      COL(20, 121, 201)   // valeurs et action principale
+#define C_BLUE_DK   COL(14, 84, 150)
+#define C_BLUE_LT   COL(221, 243, 252)  // cartes principales
+#define C_BLUE_BD   COL(143, 214, 240)
+#define C_TEAL      COL(30, 170, 220)   // humidite, point d'acces
+#define C_TEAL_LT   COL(221, 243, 252)
+#define C_YELLOW    COL(253, 226, 140)  // Menu / Retour
+#define C_ORANGE    COL(230, 112, 10)
 #define C_ORANGE_LT COL(255, 238, 222)
-#define C_AMBER     COL(196, 134, 0)
+#define C_AMBER     COL(242, 168, 5)
 #define C_AMBER_LT  COL(255, 245, 210)
 #define C_RED       COL(212, 44, 44)
 #define C_RED_LT    COL(253, 230, 230)
-#define C_GREEN     COL(20, 145, 85)
+#define C_GREEN     COL(29, 179, 107)
+#define C_WHITE     COL(255, 255, 255)
 #define C_SLEEP     COL(80, 86, 100)    // veille : ecran sombre
 
 static constexpr int HEADER_H = 34;
@@ -166,11 +172,16 @@ static void resetScreen(uint16_t bg) {
   drawGen++;
 }
 
-static uint16_t edge(uint16_t fill) { return fill == C_CARD ? C_LINE : fill; }
+static uint16_t edge(uint16_t fill) { return fill == C_CARD ? C_LINE : fill == C_YELLOW ? C_YELLOW : fill; }
+
+static void frame() {
+  tft.drawRoundRect(0, 0, 320, 240, 8, C_FRAME);
+  tft.drawRoundRect(1, 1, 318, 238, 7, C_FRAME);
+}
 
 static void drawBtn(const Btn& b, const char* label = nullptr) {
   const char* l = label ? label : b.label;
-  panel(b.x, b.y, b.w, b.h, b.h < 24 ? 5 : 9, b.bg, edge(b.bg), b.y < HEADER_H ? C_CARD : C_BG);
+  panel(b.x, b.y, b.w, b.h, b.h < 24 ? 5 : 9, b.bg, edge(b.bg), C_BG);
   const uint8_t f = fit(l, b.h >= 30 ? F_MED : b.h >= 20 ? F_BODY : F_SMALL, b.w - 10);
   putT(l, b.x + b.w / 2, b.y + b.h / 2, f, b.fg, MC_DATUM);
 }
@@ -272,19 +283,19 @@ static void drawApBtn(const Btn& b, bool on) {
   const uint16_t fill = on ? C_TEAL : C_CARD;
   panel(b.x, b.y, b.w, b.h, 10, fill, on ? C_TEAL : C_LINE, C_BG);
   const int cy = b.y + b.h / 2;
-  icWifi(b.x + 20, cy + 7, 15, on ? C_CARD : C_MUTED, fill);
-  putT("POINT D'ACCES", b.x + 40, cy - 18, F_SMALL, on ? C_CARD : C_SOFT);
-  putT(on ? "ON" : "OFF", b.x + 40, cy - 1, F_MED, on ? C_CARD : C_MUTED);
-  toggle(b.x + b.w - 42, cy + 1, on, C_CARD, C_TEAL, fill);
+  icWifi(b.x + 20, cy + 7, 15, on ? C_WHITE : C_MUTED, fill);
+  putT("POINT D'ACCES", b.x + 40, cy - 18, F_SMALL, on ? C_WHITE : C_SOFT);
+  putT(on ? "ON" : "OFF", b.x + 40, cy - 1, F_MED, on ? C_WHITE : C_MUTED);
+  toggle(b.x + b.w - 42, cy + 1, on, C_WHITE, C_TEAL, fill);
 }
 
 // ---------------------------------------------------------------- En-tete des ecrans
 static void title(const char* t) {
   resetScreen(C_BG);
-  tft.fillRect(0, 0, 320, HEADER_H, C_CARD);
-  tft.drawFastHLine(0, HEADER_H, 320, C_LINE);
-  tft.fillRoundRect(0, 8, 5, 18, 2, C_BLUE);
-  put(t, 14, HEADER_H / 2, F_MED, C_INK, C_CARD, ML_DATUM);
+  frame();
+  tft.fillSmoothRoundRect(8, 8, 5, 19, 2, C_BLUE, C_BG);
+  put(t, 20, HEADER_H / 2, F_MED, C_INK, C_BG, ML_DATUM);
+  tft.drawFastHLine(8, HEADER_H, 304, C_LINE);
 }
 
 // ---------------------------------------------------------------- Lignes de reglage (- valeur +)
@@ -458,20 +469,20 @@ static void runCal() {
 //  133 [ Chauffage ] [ Brassage ] [ Plateau ] [ Retournement ]
 //  183 [ Niveau d'eau : OK    Alarme :          ]    Wi-Fi
 //      [ Pompe : OFF          Oeufs en bon etat ]    [ AP ]
-#define D_BG       COL(255, 255, 255)
-#define D_FRAME    COL(150, 220, 244)  // cadre de l'ecran
-#define D_CARD     COL(221, 243, 252)  // cartes temperature / humidite
-#define D_CARD_BD  COL(143, 214, 240)
-#define D_TILE_BG  COL(236, 249, 254)  // equipements et bandeau du bas
-#define D_TILE_BD  COL(186, 230, 246)
-#define D_BLUE     COL(20, 121, 201)   // valeurs
-#define D_INK      COL(40, 52, 66)     // titres
-#define D_SOFT     COL(96, 110, 126)   // libelles
-#define D_YELLOW   COL(253, 226, 140)  // bouton Menu
+#define D_BG       C_BG
+#define D_FRAME    C_FRAME
+#define D_CARD     C_BLUE_LT  // cartes temperature / humidite
+#define D_CARD_BD  C_BLUE_BD
+#define D_TILE_BG  C_CARD     // equipements et bandeau du bas
+#define D_TILE_BD  C_LINE
+#define D_BLUE     C_BLUE
+#define D_INK      C_INK
+#define D_SOFT     C_SOFT
+#define D_YELLOW   C_YELLOW
 #define D_CYAN     COL(64, 200, 240)   // point d'acces ouvert
-#define D_GREEN    COL(29, 179, 107)   // equipement en marche
-#define D_AMBER    COL(242, 168, 5)
-#define D_GREY     COL(170, 178, 188)  // equipement a l'arret
+#define D_GREEN    C_GREEN
+#define D_AMBER    C_AMBER
+#define D_GREY     C_MUTED
 #define D_EGG      COL(222, 150, 70)
 
 static const Btn D_TEMP = {8, 36, 148, 92, "Temperature", D_CARD, D_INK};
@@ -487,7 +498,7 @@ static const Btn D_WATER  = {8, 183, 124, 52, "Eau", D_TILE_BG, D_INK};     // z
 static const Btn D_ALARM  = {132, 183, 126, 52, "Alarme", D_TILE_BG, D_INK};  // zone tactile
 static const Btn B_AP     = {264, 200, 48, 35, "AP", D_CYAN, D_BG};
 static const Btn B_MENU   = {260, 5, 52, 26, "Menu", D_YELLOW, D_BLUE};
-static const Btn B_BACK   = {8, 204, 304, 32, "Retour", C_CARD, C_INK};
+static const Btn B_BACK   = {8, 204, 304, 32, "Retour", C_YELLOW, C_BLUE};
 
 static constexpr int INCUBATION_DAYS = 21;  // programme automatique (poule) : control.cpp
 
@@ -576,8 +587,7 @@ static void drawApButton(bool on) {
 static void drawDash() {
   resetScreen(D_BG);
   for (int32_t& k : dashKey) k = -1;
-  tft.drawRoundRect(0, 0, 320, 240, 8, D_FRAME);
-  tft.drawRoundRect(1, 1, 318, 238, 7, D_FRAME);
+  frame();
   panel(B_MENU.x, B_MENU.y, B_MENU.w, B_MENU.h, 8, D_YELLOW, D_YELLOW, D_BG);
   putT(B_MENU.label, B_MENU.x + B_MENU.w / 2, B_MENU.y + B_MENU.h / 2, F_BODY, D_BLUE, MC_DATUM);
   icEgg(132, 18, 6, D_EGG, D_BG);
@@ -691,8 +701,8 @@ static void drawMenu() {
   title("Menu");
   for (const MItem& m : MENU) {
     const Btn& b = m.b;
-    panel(b.x, b.y, b.w, b.h, 12, C_CARD, C_LINE, C_BG);
-    m.ic(b.x + b.w / 2, b.y + (m.ic == icWifi ? 38 : 30), m.ic == icWifi ? 15 : 13, m.accent, C_CARD);
+    panel(b.x, b.y, b.w, b.h, 12, C_BLUE_LT, C_BLUE_BD, C_BG);
+    m.ic(b.x + b.w / 2, b.y + (m.ic == icWifi ? 38 : 30), m.ic == icWifi ? 15 : 13, m.accent, C_BLUE_LT);
     putT(b.label, b.x + b.w / 2, b.y + 60, fit(b.label, F_BODY, b.w - 6), C_INK, MC_DATUM);
   }
   drawBtn(B_BACK);
@@ -714,7 +724,7 @@ static void drawHum() {
 
 // ---------------------------------------------------------------- Retournement
 static const Btn B_TMODE = {8, 80, 148, 44, "Mode", C_CARD, C_INK};
-static const Btn B_TNOW  = {164, 80, 148, 44, "Tourner", C_GREEN, C_CARD};
+static const Btn B_TNOW  = {164, 80, 148, 44, "Tourner", C_GREEN, C_WHITE};
 
 static void drawTurn() {
   title("Retournement");
@@ -738,7 +748,7 @@ static void refreshTurn() {
 }
 
 // ---------------------------------------------------------------- Reservoir
-static const Btn B_PURGE = {8, 160, 304, 38, "Purge pompe 5 s", C_BLUE, C_CARD};
+static const Btn B_PURGE = {8, 160, 304, 38, "Purge pompe 5 s", C_BLUE, C_WHITE};
 
 static void drawWater() {
   title("Reservoir");
@@ -760,10 +770,10 @@ static void refreshWater() {
 }
 
 // ---------------------------------------------------------------- Horloge et demarrage
-static const Btn B_RAPPLY = {8, 172, 92, 28, "Appliquer", C_GREEN, C_CARD};
+static const Btn B_RAPPLY = {8, 172, 92, 28, "Appliquer", C_GREEN, C_WHITE};
 static const Btn B_RPHASE = {104, 172, 112, 28, "Phase", C_CARD, C_INK};
 static const Btn B_RSTART = {220, 172, 92, 28, "Demarrer", C_CARD, C_INK};
-static const Btn B_RSTART_CONFIRM = {220, 172, 92, 28, "Confirmer?", C_ORANGE, C_CARD};
+static const Btn B_RSTART_CONFIRM = {220, 172, 92, 28, "Confirmer?", C_ORANGE, C_WHITE};
 
 static int daysInMonth(int y, int m) {
   static const uint8_t d[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
@@ -788,13 +798,13 @@ static void refreshRtc() {
 }
 
 // ---------------------------------------------------------------- Wi-Fi
-static const Btn B_WIFI_CONFIG = {8, 140, 148, 58, "Reseau Wi-Fi", C_BLUE, C_CARD};
+static const Btn B_WIFI_CONFIG = {8, 140, 148, 58, "Reseau Wi-Fi", C_BLUE, C_WHITE};
 static const Btn B_WTOG        = {164, 140, 148, 58, "POINT D'ACCES", C_CARD, C_INK};
 static const Btn B_WIFI_MODE   = {6, 198, 60, 36, "abc", C_CARD, C_INK};
 static const Btn B_WIFI_SPACE  = {70, 198, 70, 36, "Espace", C_CARD, C_INK};
 static const Btn B_WIFI_DELETE = {144, 198, 58, 36, "<-", C_CARD, C_INK};
-static const Btn B_WIFI_SAVE   = {206, 198, 108, 36, "Sauver", C_GREEN, C_CARD};
-static const Btn B_WIFI_CANCEL = {236, 3, 78, 28, "Annuler", C_CARD, C_INK};
+static const Btn B_WIFI_SAVE   = {206, 198, 108, 36, "Sauver", C_GREEN, C_WHITE};
+static const Btn B_WIFI_CANCEL = {232, 5, 80, 26, "Annuler", C_YELLOW, C_BLUE};
 
 static void drawWifi() {
   title("Wi-Fi");
@@ -917,8 +927,8 @@ static bool wifiKeyboardTouch(int x, int y) {
 }
 
 // ---------------------------------------------------------------- Alarmes
-static const Btn B_ACK   = {8, 204, 148, 32, "Acquitter", C_RED, C_CARD};
-static const Btn B_ABACK = {164, 204, 148, 32, "Retour", C_CARD, C_INK};
+static const Btn B_ACK   = {8, 204, 148, 32, "Acquitter", C_RED, C_WHITE};
+static const Btn B_ABACK = {164, 204, 148, 32, "Retour", C_YELLOW, C_BLUE};
 
 static void drawAlarm() {
   title("Alarmes");
@@ -944,7 +954,7 @@ static const Btn B_RECAL   = {8, 152, 148, 44, "Recalibrer", C_CARD, C_INK};
 // Remise a l'etat d'usine : deux appuis (le second dans les 5 s, bouton rouge
 // « Confirmer ? ») pour eviter un effacement par erreur.
 static const Btn B_FACTORY = {164, 152, 148, 44, "Etat d'usine", C_CARD, C_RED};
-static const Btn B_FACTORY_CONFIRM = {164, 152, 148, 44, "Confirmer ?", C_RED, C_CARD};
+static const Btn B_FACTORY_CONFIRM = {164, 152, 148, 44, "Confirmer ?", C_RED, C_WHITE};
 static bool factoryStarted = false;
 
 static void drawInfo() {
@@ -999,7 +1009,7 @@ static void refresh() {
     Sensors::getTime(y, mo, d, h, mi);
     char hb[8];
     snprintf(hb, sizeof hb, "%02d:%02d", h, mi);
-    txt(23, hb, 308, HEADER_H / 2, F_BODY, C_SOFT, 52, MR_DATUM, C_CARD);
+    txt(23, hb, 308, HEADER_H / 2, F_BODY, C_SOFT, 52, MR_DATUM, C_BG);
   }
   switch (scr) {
     case S_DASH:  refreshDash(); break;
