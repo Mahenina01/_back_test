@@ -19,13 +19,14 @@ export function useCommands(incubatorId) {
     timers.current[key] = setTimeout(() => update(key, undefined), delay);
   };
 
-  const send = useCallback(async (key, actuator, action, { label = 'Commande' } = {}) => {
+  const send = useCallback(async (key, actuator, action, { label = 'Commande', timeoutMs } = {}) => {
     if (!incubatorId) throw new Error('Aucune couveuse sélectionnée.');
     clearTimeout(timers.current[key]);
     update(key, { status: 'pending', label });
     try {
       const created = await apiClient.postCommand(incubatorId, actuator, action);
       const final = USE_MOCKS ? { ...created, status: 'acknowledged' } : await apiClient.waitForCommand(incubatorId, created, {
+        ...(timeoutMs ? { timeoutMs } : null),
         onProgress: (current) => update(key, { status: current.status, label, detail: current.status_detail }),
       });
       update(key, { status: 'acknowledged', label });

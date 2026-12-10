@@ -6,14 +6,17 @@ import {
 import { Link } from 'react-router-dom';
 
 import { RoleBadge } from '../../components/online/IncubatorCard';
+import HardwareCheck from '../../components/supervision/HardwareCheck';
 import {
   Badge, Button, Card, ConfirmDialog, CopyButton, EmptyState, notify, PageHeader,
 } from '../../components/ui';
 import { couveuseNumber, formatDuration } from '../../lib/format';
 import { platform } from '../../platform';
 import { DEFAULT_HOST } from '../../services/local/espClient';
-import { useLocal } from '../../services/local/LocalContext';
+import { useLocal, useLocalCommands } from '../../services/local/LocalContext';
+import ModulePicker from './ModulePicker';
 import Unlock from './Unlock';
+import { useSelectedModule } from './useSelectedModule';
 
 const ROLE_HELP = {
   master: 'Peut avoir des SLAVES : d’autres couveuses reliées à elle sans fil.',
@@ -51,6 +54,8 @@ export default function OfflineSysteme() {
     client, connection, info, password, setPassword, refreshInfo, lastError,
   } = useLocal();
   const [busy, setBusy] = useState('');
+  const { module, modules, select } = useSelectedModule();
+  const checks = useLocalCommands(module?.uid);
   const [confirm, setConfirm] = useState(null);
   const unlocked = Boolean(password || info?.maintenance?.direct);
   const name = info?.name || 'cette couveuse';
@@ -74,7 +79,7 @@ export default function OfflineSysteme() {
   const number = info?.number ?? couveuseNumber(info?.hw) ?? info?.id;
   return (
     <div className="space-y-6">
-      <PageHeader title="Système" description="La couveuse à laquelle l’application est connectée : état, redémarrage, remise à l’état d’usine et portail de secours." />
+      <PageHeader title="Système" description="La couveuse à laquelle l’application est connectée : état, redémarrage, remise à l’état d’usine, portail de secours et vérification du matériel." />
 
       {!reachable ? (
         <Card>
@@ -131,6 +136,29 @@ export default function OfflineSysteme() {
               <Button icon={ExternalLink} onClick={() => platform.openPortal(client?.portalUrl ?? `http://${DEFAULT_HOST}/`)}>Ouvrir le portail de secours</Button>
             </Card>
           </div>
+        </div>
+      )}
+
+      {module && (
+        <div className="space-y-3">
+          {modules.length > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-body text-ink-soft">Couveuse vérifiée</p>
+              <ModulePicker modules={modules} value={module.uid} onChange={select} />
+            </div>
+          )}
+          <HardwareCheck
+            reading={module.latest}
+            readingAt={module.latest?.recorded_at}
+            link={module.link}
+            role={module.device_role}
+            wifi={module.device_role === 'master' && info?.wifi ? { connected: Boolean(info.wifi.connected), rssi: info.wifi.rssi } : undefined}
+            send={checks.send}
+            commands={checks.commands}
+            isBusy={checks.isBusy}
+            canTest={module.link === 'local_ok'}
+            onRefresh={() => refreshInfo().catch(() => {})}
+          />
         </div>
       )}
 

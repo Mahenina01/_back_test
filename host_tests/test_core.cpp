@@ -306,6 +306,7 @@ static void testProtocol() {
   CHECK(actuatorFromName("factory_reset") == Actuator::FactoryReset);
   CHECK(actuatorFromName("cycle") == Actuator::Cycle);
   CHECK(actuatorFromName("profile_name") == Actuator::ProfileName);
+  CHECK(actuatorFromName("hw_test") == Actuator::HwTest);
   CHECK(std::string(actuatorName(Actuator::SetName)) == "set_name");
 
   // Nom de couveuse (24 octets, UTF-8) transmis au SLAVE sans perte.
@@ -1094,6 +1095,14 @@ static void testSyncJson() {
   CHECK(std::strstr(body, "\"temperature\":null") != nullptr);  // sonde en defaut : null, pas 0
   CHECK(std::strstr(body, "\"tv\":false") != nullptr);          // heure non fiable signalee
   CHECK(std::strstr(body, "nan") == nullptr && std::strstr(body, "inf") == nullptr);
+  CHECK(std::strstr(body, "wifi_rssi") == nullptr);  // force inconnue : champ absent
+  {
+    static char withRssi[20000];
+    MasterCore::UploadPlan rssiPlan;
+    const SyncBodyResult r = buildSyncBody(*w.master, w.masterMac, w.masterIncubator.reading(), "0.5.0", 0, rssiPlan,
+                                           withRssi, sizeof(withRssi), -61);
+    CHECK(r.ok && std::strstr(withRssi, "\"wifi_rssi\":-61") != nullptr);
+  }
 
   // Un tampon trop petit ne produit jamais de requete tronquee.
   static char tiny[600];

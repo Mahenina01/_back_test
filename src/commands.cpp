@@ -152,7 +152,7 @@ CmdResult LocalIncubator::execute(Actuator actuator, const char* action, uint8_t
 #endif
     case Actuator::TurningMotor:
       if (strcmp(action, "trigger") != 0) return fail(detail, core::CD_INVALID_VALUE);
-      if (turnPending_ || Turner::fault || Turner::state != Turner::T_IDLE) return fail(detail, core::CD_BUSY);
+      if (testKind_ || turnPending_ || Turner::fault || Turner::state != Turner::T_IDLE) return fail(detail, core::CD_BUSY);
       turnPending_ = true;
       turnStarted_ = false;
       turnRequestedMs_ = millis();
@@ -190,6 +190,27 @@ CmdResult LocalIncubator::execute(Actuator actuator, const char* action, uint8_t
       if (S.startEpoch) { S.turnIntervalH = p.turnH; settingsSave(); }  // cycle en cours : intervalle du profil
       return CmdResult::Succeeded;
     }
+    case Actuator::HwTest: {
+      // Chauffage / humidificateur : en marche 90 s, la mesure doit monter.
+      // Ventilateur : 15 s, sans capteur pour le verifier (a ecouter).
+      Control::TestOut which = strcmp(action, "heater") == 0 ? Control::TEST_HEATER
+                             : strcmp(action, "humidifier") == 0 ? Control::TEST_HUMIDIFIER
+                             : strcmp(action, "fan") == 0 ? Control::TEST_FAN : Control::TEST_NONE;
+      if (which == Control::TEST_NONE) return fail(detail, core::CD_INVALID_VALUE);
+      if (turnPending_ || testKind_) return fail(detail, core::CD_BUSY);
+      const bool sensorOk = Sensors::dhtOk && !isnan(Sensors::temp) && !isnan(Sensors::hum);
+      if (which != Control::TEST_FAN && !sensorOk) return fail(detail, core::CD_UNAVAILABLE);
+      if (which == Control::TEST_HEATER && Sensors::temp > 39.0f) return fail(detail, core::CD_BUSY);  // deja trop chaud
+      if (which == Control::TEST_HUMIDIFIER && (Control::water == Control::WTR_EMPTY || Sensors::hum > 85.0f)) {
+        return fail(detail, core::CD_UNAVAILABLE);
+      }
+      const uint32_t ms = which == Control::TEST_FAN ? 15000UL : 90000UL;
+      if (!Control::startTest(which, ms)) return fail(detail, core::CD_BUSY);
+      testKind_ = (uint8_t)which;
+      testStart_ = which == Control::TEST_HEATER ? Sensors::temp : Sensors::hum;
+      testEndMs_ = millis() + ms;
+      return CmdResult::Executing;
+    }
     case Actuator::ProfileName: {
       if (!core::validName(action) || strlen(action) < 2) return fail(detail, core::CD_INVALID_VALUE);
       strlcpy(Profiles::active.name, action, sizeof(Profiles::active.name));
@@ -208,6 +229,19 @@ CmdResult LocalIncubator::execute(Actuator actuator, const char* action, uint8_t
 
 CmdResult LocalIncubator::poll(uint8_t& detail) {
   detail = core::CD_NONE;
+  if (testKind_) {
+    if ((int32_t)(millis() - testEndMs_) < 0 && Control::testRunning() != Control::TEST_NONE) return CmdResult::Executing;
+    const uint8_t kind = testKind_;
+    testKind_ = 0;
+    Control::stopTest();
+    if (kind == Control::TEST_FAN) return CmdResult::Succeeded;
+    const bool sensorOk = Sensors::dhtOk && !isnan(Sensors::temp) && !isnan(Sensors::hum);
+    if (!sensorOk) return fail(detail, core::CD_UNAVAILABLE);
+    const float rise = (kind == Control::TEST_HEATER ? Sensors::temp : Sensors::hum) - testStart_;
+    const bool ok = kind == Control::TEST_HEATER ? rise >= 0.2f : rise >= 2.0f;
+    Serial.printf("Verification: %s, hausse %.2f\n", kind == Control::TEST_HEATER ? "chauffage" : "humidificateur", rise);
+    return ok ? CmdResult::Succeeded : fail(detail, core::CD_FAULT);
+  }
   if (!turnPending_) return CmdResult::None;
   if (Turner::state == Turner::T_RUN) turnStarted_ = true;
   if (Turner::fault || Turner::state == Turner::T_FAULT) {

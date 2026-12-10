@@ -48,6 +48,7 @@ struct SyncBodyResult {
 // MasterCore::uploadSucceeded apres reponse du serveur).
 SyncBodyResult buildSyncBody(MasterCore& master, const MacAddr& self, const CompactReading& ownLive,
                              const char* fwVersion, size_t maxRecords, MasterCore::UploadPlan& plan, char* buffer,
-                             size_t size);
+                             size_t size,
+                             int wifiRssi = 0);  // force du Wi-Fi du MASTER (dBm, 0 = inconnue)
 
 }  // namespace core

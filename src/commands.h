@@ -16,6 +16,10 @@ class LocalIncubator : public core::IExecutor, public core::IReadingSource {
 
  private:
   bool turnPending_ = false;
+  // Verification du materiel en cours (chauffage / humidificateur / ventilateur).
+  uint8_t testKind_ = 0;
+  uint32_t testEndMs_ = 0;
+  float testStart_ = NAN;
   bool turnStarted_ = false;
   uint32_t turnRequestedMs_ = 0;
   uint32_t turnEpochBefore_ = 0;

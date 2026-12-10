@@ -20,6 +20,17 @@ static uint32_t lastPid = 0, winStart = 0, pumpStart = 0, purgeUntil = 0;
 static bool lowArmed = false, fanLatch = false;
 static bool manualPumpOverride = false, manualPumpOn = false;
 static uint32_t manualPumpUntil = 0;
+static TestOut testOut = TEST_NONE;
+static uint32_t testUntil = 0;
+
+bool startTest(TestOut which, uint32_t ms) {
+  if (testOut != TEST_NONE || which == TEST_NONE) return false;
+  testOut = which;
+  testUntil = millis() + ms;
+  return true;
+}
+void stopTest() { testOut = TEST_NONE; }
+TestOut testRunning() { return testOut; }
 
 static inline void out(uint8_t pin, bool on) { digitalWrite(pin, on ? OUT_ON : OUT_OFF); }
 
@@ -114,8 +125,9 @@ void update() {
     pidStep(t, dt);
   }
 
+  if (testOut != TEST_NONE && (int32_t)(now - testUntil) >= 0) testOut = TEST_NONE;
   float duty = pidOut;
-  if (critLow) duty = 100.0f;
+  if (critLow || testOut == TEST_HEATER) duty = 100.0f;
   if (safety || critHigh) duty = 0.0f;
   if (now - winStart >= HEATER_WINDOW_MS) winStart = now;
   heaterOn = duty > 0 && (now - winStart) < (uint32_t)(duty * HEATER_WINDOW_MS / 100.0f);
@@ -130,7 +142,7 @@ void update() {
     }
     fanOn = fanLatch;
   }
-  if (critHigh) fanOn = true;
+  if (critHigh || testOut == TEST_FAN) fanOn = true;
   out(PIN_FAN, fanOn);
 
   if (Sensors::waterOk) water = WTR_OK;
@@ -158,6 +170,7 @@ void update() {
   if (safety || water == WTR_EMPTY) humOn = false;
   else if (h < effHum - S.humHyst) humOn = true;
   else if (h >= effHum) humOn = false;
+  if (testOut == TEST_HUMIDIFIER && !safety && water != WTR_EMPTY) humOn = true;
   out(PIN_HUMIDIFIER, humOn);
 }
 

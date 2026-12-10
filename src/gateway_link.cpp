@@ -92,7 +92,7 @@ static String syncUrl() {
 static SyncBodyResult buildBody(size_t maxRecords) {
   MeshLink::Guard guard;
   return buildSyncBody(MeshLink::master(), MeshLink::self(), MeshLink::ownLive(), FW_VERSION, maxRecords, plan,
-                       body, BODY_SIZE);
+                       body, BODY_SIZE, WiFi.status() == WL_CONNECTED ? (int)WiFi.RSSI() : 0);
 }
 
 // La reponse est lue dans le tampon de la requete (deja envoyee) : aucune

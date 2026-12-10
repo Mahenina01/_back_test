@@ -395,13 +395,13 @@ export function useLocalCommands(targetUid) {
   // désigné par son CLOUD_INCUBATOR_ID.
   const target = status && targetUid === moduleUid(status) ? '' : targetUid;
 
-  const send = useCallback(async (key, actuator, action, { label = 'Commande' } = {}) => {
+  const send = useCallback(async (key, actuator, action, { label = 'Commande', timeoutMs } = {}) => {
     if (!client) throw new Error('Aucun MASTER configuré.');
     clearTimeout(timers.current[key]);
     update(key, { status: 'pending', label });
     try {
       const { id } = await client.sendCommand(target, actuator, String(action));
-      await client.waitForCommand(id, { onProgress: (current) => update(key, { status: current.status, label, detail: current.detail }) });
+      await client.waitForCommand(id, { ...(timeoutMs ? { timeoutMs } : null), onProgress: (current) => update(key, { status: current.status, label, detail: current.detail }) });
       update(key, { status: 'acknowledged', label });
       notify.success(`${label} : exécutée`, 'Confirmée par la couveuse.');
       clearLater(key, 5000);

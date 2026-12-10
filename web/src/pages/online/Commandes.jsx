@@ -21,7 +21,7 @@ const ACTUATOR_LABELS = {
   turn_auto: 'Retournement automatique', turn_interval: 'Intervalle de retournement', phase_auto: 'Phases automatiques',
   set_time: 'Synchronisation de l’horloge', reboot: 'Redémarrage', factory_reset: 'Remise à l’état d’usine',
   set_name: 'Nom de la couveuse', cycle: 'Début de l’incubation',
-  profile: 'Profil d’incubation', profile_name: 'Nom du profil',
+  profile: 'Profil d’incubation', profile_name: 'Nom du profil', hw_test: 'Test du matériel',
 };
 const STATUS_TONES = { pending: 'idle', delivered: 'info', received: 'info', executing: 'info', acknowledged: 'ok', failed: 'crit', expired: 'warn' };
 const ACTION_LABELS = { on: 'Marche', off: 'Arrêt', auto: 'Automatique', trigger: 'Déclencher' };

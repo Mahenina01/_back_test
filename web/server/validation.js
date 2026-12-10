@@ -23,7 +23,7 @@ export const COMMAND_TTL_SECONDS = 300;         // action ponctuelle jamais exé
 export const COMMAND_RESULT_TIMEOUT_SECONDS = 600; // reçue par le SLAVE mais sans résultat
 // Actions ponctuelles : les exécuter longtemps après la demande serait dangereux.
 // Les réglages restent livrés au retour du module pour éviter une désynchronisation.
-export const EXPIRING_ACTUATORS = ['turning_motor', 'pump', 'reboot', 'factory_reset'];
+export const EXPIRING_ACTUATORS = ['turning_motor', 'pump', 'reboot', 'factory_reset', 'hw_test'];
 // Entretien à distance : l'action est un jeton fixé par le serveur à la
 // création (la couveuse ne l'exécute qu'une fois, même relivrée après son
 // redémarrage).
@@ -181,6 +181,7 @@ const COMMAND_RULES = {
   factory_reset: (action) => /^\d{10}$/.test(action),
   set_name: isValidModuleName,
   profile: validProfileAction,
+  hw_test: (action) => ['heater', 'fan', 'humidifier'].includes(action),
   profile_name: isValidModuleName,
   cycle: (action) => action === 'stop' || (/^\d{10}$/.test(action)
     && Number(action) >= 1577836800 && Number(action) <= 4102444800),

@@ -72,7 +72,7 @@ size_t readingFields(const CompactReading& r, char* out, size_t size, bool compa
 
 SyncBodyResult buildSyncBody(MasterCore& master, const MacAddr& self, const CompactReading& ownLive,
                              const char* fwVersion, size_t maxRecords, MasterCore::UploadPlan& plan, char* buffer,
-                             size_t size) {
+                             size_t size, int wifiRssi) {
   SyncBodyResult result;
   JsonOut out(buffer, size);
   char hex[13];
@@ -81,6 +81,10 @@ SyncBodyResult buildSyncBody(MasterCore& master, const MacAddr& self, const Comp
   self.toHex(hex);
   out.put("{\"fw_version\":\"%s\",\"nodes\":[", fwVersion);
   readingFields(ownLive, fields, sizeof(fields));
+  if (wifiRssi < 0 && wifiRssi >= -127) {
+    const size_t used = strlen(fields);
+    snprintf(fields + used, sizeof(fields) - used, ",\"wifi_rssi\":%d", wifiRssi);
+  }
   // "id" : CLOUD_INCUBATOR_ID de la couveuse (identifiant metier) ; "hw" reste
   // l'adresse interne d'acheminement. Noms valides par validName (sans " ni \\).
   bytesToUuid(master.identity().id, uuid);

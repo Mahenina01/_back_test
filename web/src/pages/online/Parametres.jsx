@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 
 import { RoleBadge } from '../../components/online/IncubatorCard';
+import HardwareCheck from '../../components/supervision/HardwareCheck';
 import {
   Alert, Badge, Button, Card, CommandStatus, ConfirmDialog, ConnectionBadge, DataList, EmptyState, Field, notify, PageHeader, Segmented, Spinner, Toggle,
 } from '../../components/ui';
@@ -255,6 +256,18 @@ export default function Parametres() {
             : 'Tous ses réglages sont effacés et elle quitte son MASTER : il faudra la réinstaller sur place avec l’assistant. Action définitive.')
           : 'La couveuse redémarre (environ 10 secondes) ; la régulation reprend avec ses réglages.'}
         onConfirm={() => runMaintenance(confirm)} />
+
+      <HardwareCheck
+        reading={reading ?? details?.data ?? null}
+        readingAt={(reading ?? details?.data)?.timestamp}
+        link={selectedIncubator.link}
+        role={selectedIncubator.device_role}
+        send={send}
+        commands={commands}
+        isBusy={isBusy}
+        canTest={selectedIncubator.link === 'online'}
+        onRefresh={() => apiClient.getLiveStatus(selectedIncubatorId).then(setDetails).catch(() => {})}
+      />
 
       <Card
         title="Journal d’événements"
