@@ -65,6 +65,7 @@ static uint16_t tx = 0, ty = 0;
 static uint16_t cal[5];
 static char wifiEditSsid[33];
 static char wifiEditPassword[64];
+static bool wifiEditAp = false;  // editeur : point d'acces de la couveuse (sinon Wi-Fi de la ferme)
 static bool wifiPasswordSelected = false;
 static uint8_t wifiKeyboardMode = 0;
 static const char* wifiSaveError = nullptr;
@@ -963,8 +964,10 @@ static void profEditDone() {
 }
 
 // ---------------------------------------------------------------- Wi-Fi
-static const Btn B_WIFI_CONFIG = {8, 140, 148, 58, "Reseau Wi-Fi", C_BLUE, C_WHITE};
-static const Btn B_WTOG        = {164, 140, 148, 58, "POINT D'ACCES", C_CARD, C_INK};
+//  Reseau, etat, IP, point d'acces ; [Reseau Wi-Fi] [Point d'acces] ; interrupteur AP
+static const Btn B_WIFI_CONFIG = {8, 114, 148, 38, "Reseau Wi-Fi", C_BLUE, C_WHITE};
+static const Btn B_AP_CONFIG   = {164, 114, 148, 38, "Point d'acces", C_BLUE, C_WHITE};
+static const Btn B_WTOG        = {8, 157, 304, 43, "POINT D'ACCES", C_CARD, C_INK};
 static const Btn B_WIFI_MODE   = {6, 198, 60, 36, "abc", C_CARD, C_INK};
 static const Btn B_WIFI_SPACE  = {70, 198, 70, 36, "Espace", C_CARD, C_INK};
 static const Btn B_WIFI_DELETE = {144, 198, 58, 36, "<-", C_CARD, C_INK};
@@ -973,31 +976,32 @@ static const Btn B_WIFI_CANCEL = {232, 5, 80, 26, "Annuler", C_YELLOW, C_BLUE};
 
 static void drawWifi() {
   title("Wi-Fi");
-  char b[64];  // nom et mot de passe choisis dans l'application (sinon ceux du firmware)
-  snprintf(b, sizeof b, "Point d'acces : %.32s", Net::apName().c_str());
-  put(b, 12, 86, fit(b, F_SMALL, 300), C_SOFT, C_BG);
-  snprintf(b, sizeof b, "Mot de passe : %.32s", Net::apKey().c_str());
-  put(b, 12, 104, F_SMALL, C_SOFT, C_BG);
+  char b[112];  // nom et mot de passe actuels (choisis ici, dans l'application, ou ceux du firmware)
+  snprintf(b, sizeof b, "Point d'acces : %.32s  /  %.32s", Net::apName().c_str(), Net::apKey().c_str());
+  clip(b, sizeof b, F_SMALL, 300);
+  put(b, 12, 95, F_SMALL, C_SOFT, C_BG);
   drawBtn(B_WIFI_CONFIG);
+  drawBtn(B_AP_CONFIG);
   drawBtn(B_BACK);
 }
 static void refreshWifi() {
   char b[56];
   const char* activeSsid = WifiConfig::configured() ? WifiConfig::ssid() : "non configure";
   snprintf(b, sizeof b, "Reseau : %.32s", activeSsid);
-  txt(11, b, 12, 42, F_BODY, C_INK, 300);
+  txt(11, b, 12, 37, F_BODY, C_INK, 300);
   const bool up = WiFi.status() == WL_CONNECTED;
   snprintf(b, sizeof b, "Etat : %s", up ? "connecte (en ligne)" : "deconnecte");
-  txt(12, b, 12, 63, F_BODY, up ? C_GREEN : C_AMBER, 300);
+  txt(12, b, 12, 57, F_BODY, up ? C_GREEN : C_AMBER, 300);
   snprintf(b, sizeof b, "IP %s  -  %d client(s)", Net::ip().c_str(), Net::clients());
-  txt(8, b, 12, 122, F_SMALL, C_SOFT, 300);
+  txt(8, b, 12, 78, F_SMALL, C_SOFT, 300);
   const char* ap = Net::apOn ? "1" : "0";
   if (changed(10, ap, 0)) drawApBtn(B_WTOG, Net::apOn);
 }
 
-static void initWifiEditor() {
-  strlcpy(wifiEditSsid, WifiConfig::ssid(), sizeof(wifiEditSsid));
-  strlcpy(wifiEditPassword, WifiConfig::password(), sizeof(wifiEditPassword));
+static void initWifiEditor(bool ap) {
+  wifiEditAp = ap;
+  strlcpy(wifiEditSsid, ap ? Net::apName().c_str() : WifiConfig::ssid(), sizeof(wifiEditSsid));
+  strlcpy(wifiEditPassword, ap ? Net::apKey().c_str() : WifiConfig::password(), sizeof(wifiEditPassword));
   wifiPasswordSelected = false;
   wifiKeyboardMode = 0;
   wifiSaveError = nullptr;
@@ -1026,11 +1030,12 @@ static const char* wifiKeys(uint8_t row) {
 }
 
 static void drawWifiEditor() {
-  title("Wi-Fi");
+  title(wifiEditAp ? "Point d'acces" : "Wi-Fi");
   drawBtn(B_WIFI_CANCEL);
-  drawWifiField(40, "Reseau", wifiEditSsid, !wifiPasswordSelected, false);
-  drawWifiField(65, "Mot de passe", wifiEditPassword, wifiPasswordSelected, true);
-  put(wifiSaveError ? wifiSaveError : "Touchez un champ puis saisissez.", 12, 88,
+  drawWifiField(40, wifiEditAp ? "Nom" : "Reseau", wifiEditSsid, !wifiPasswordSelected, false);
+  // Mot de passe du point d'acces en clair : c'est celui affiche sur l'ecran Wi-Fi.
+  drawWifiField(65, "Mot de passe", wifiEditPassword, wifiPasswordSelected, !wifiEditAp);
+  put(wifiSaveError ? wifiSaveError : wifiEditAp ? "Nom 1-32, mot de passe 8-63 caracteres." : "Touchez un champ puis saisissez.", 12, 88,
       F_SMALL, wifiSaveError ? C_RED : C_SOFT, C_BG);
 
   for (uint8_t row = 0; row < 4; ++row) {
@@ -1276,7 +1281,8 @@ static bool onTouch(int x, int y) {
       } else if (hit(B_BACK, x, y)) go(S_MENU);
       break;
     case S_WIFI:
-      if (hit(B_WIFI_CONFIG, x, y)) { initWifiEditor(); go(S_WIFI_SETUP); }
+      if (hit(B_WIFI_CONFIG, x, y)) { initWifiEditor(false); go(S_WIFI_SETUP); }
+      else if (hit(B_AP_CONFIG, x, y)) { initWifiEditor(true); go(S_WIFI_SETUP); }
       else if (hit(B_WTOG, x, y)) { Net::setAp(!Net::apOn); refreshWifi(); }
       else if (hit(B_BACK, x, y)) go(S_MENU);
       break;
@@ -1292,7 +1298,12 @@ static bool onTouch(int x, int y) {
         deleteWifiCharacter();
         return true;
       } else if (hit(B_WIFI_SAVE, x, y)) {
-        if (!WifiConfig::save(wifiEditSsid, wifiEditPassword)) {
+        if (wifiEditAp) {
+          // Point d'acces : relance avec le nouveau nom (clients a reconnecter).
+          wifiSaveError = Net::saveApCredentials(wifiEditSsid, wifiEditPassword);
+          if (wifiSaveError) drawWifiEditor();
+          else go(S_WIFI);
+        } else if (!WifiConfig::save(wifiEditSsid, wifiEditPassword)) {
           wifiSaveError = "Reseau : 1-32 car. ; mot de passe : vide ou 8-63.";
           drawWifiEditor();
         } else {

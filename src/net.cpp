@@ -525,6 +525,22 @@ static void handleMeshGet() {
 
 // Point d'acces : ouverture/fermeture (on=1/0), nom (ssid), mot de passe
 // (password) ou retour aux valeurs du firmware (reset=1). Portail et application.
+const char* saveApCredentials(const char* ssid, const char* password) {
+  String name = ssid ? ssid : "";
+  name.trim();
+  if (validApText(name, 1, 32)) return "Nom : 1 a 32 caracteres (sans accent).";
+  if (validApText(String(password ? password : ""), 8, 63)) return "Mot de passe : 8 a 63 caracteres.";
+  strlcpy(apCustomSsid, name.c_str(), sizeof(apCustomSsid));
+  strlcpy(apCustomPass, password, sizeof(apCustomPass));
+  Preferences p;
+  if (!p.begin(AP_NS, false)) return "Enregistrement impossible.";
+  p.putString("ssid", apCustomSsid);
+  p.putString("pass", apCustomPass);
+  p.end();
+  if (apOn) apRestartAt = millis() + 800;  // les clients se reconnectent au nouveau nom
+  return nullptr;
+}
+
 static void handleApSave() {
   if (!authorizedApp()) return;
   const bool reset = server.arg("reset") == "1";
