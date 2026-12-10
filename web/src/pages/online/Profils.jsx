@@ -26,6 +26,7 @@ const emptyForm = {
   humidite_phase2: '',
   jour_arret_retournement: '',
   jours_retournement: [],
+  intervalle_retournement_h: 1,
 };
 
 const genererJoursRetournementParDefaut = (jourArret) => {
@@ -176,7 +177,8 @@ export default function Profils() {
         temperature_min: parseFloat(form.temperature_min),
         temperature_max: parseFloat(form.temperature_max),
         jour_arret_retournement: parseInt(form.jour_arret_retournement),
-        jours_retournement: form.jours_retournement
+        jours_retournement: form.jours_retournement,
+        intervalle_retournement_h: parseInt(form.intervalle_retournement_h) || 1,
       };
       
       if (editProfile === 'new') {
@@ -320,6 +322,10 @@ export default function Profils() {
                   <span className="data-value">{profile.humidite_phase2}</span>
                 </div>
                 <div className="flex justify-between">
+                  <span className="text-[var(--color-ink-soft)]">Retournement auto</span>
+                  <span className="data-value">Toutes les {profile.intervalle_retournement_h ?? 1} h</span>
+                </div>
+                <div className="flex justify-between">
                   <span className="text-[var(--color-ink-soft)]">Arrêt retournement</span>
                   <span className="data-value">Jour {profile.jour_arret_retournement}</span>
                 </div>
@@ -377,6 +383,7 @@ export default function Profils() {
               ['Température', `${viewProfile.temperature_min} – ${viewProfile.temperature_max}°C`],
               ['Humidité phase 1', viewProfile.humidite_phase1],
               ['Humidité phase 2', viewProfile.humidite_phase2],
+              ['Retournement automatique', `Toutes les ${viewProfile.intervalle_retournement_h ?? 1} h`],
               ['Arrêt retournement', `Jour ${viewProfile.jour_arret_retournement}`],
               ['Jours de retournement', viewProfile.jours_retournement?.length > 0 
                 ? viewProfile.jours_retournement.join(', ') 
@@ -451,6 +458,19 @@ export default function Profils() {
                 max={parseInt(form.duree_jours) || 30}
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-sm text-[var(--color-ink-soft)] mb-1.5">Retournement automatique toutes les (heures)</label>
+            <input
+              type="number"
+              value={form.intervalle_retournement_h ?? 1}
+              onChange={(e) => setForm(f => ({ ...f, intervalle_retournement_h: e.target.value }))}
+              className="input-field w-full px-3 py-2 text-sm text-[var(--color-ink)]"
+              min="1"
+              max="24"
+            />
+            <p className="mt-1 text-xs text-[var(--color-ink-soft)]">Envoyé à la couveuse au démarrage du cycle. Conseillé : 1 h (au moins 3 à 5 fois par jour).</p>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

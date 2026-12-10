@@ -2,6 +2,7 @@
 // la RLS PostgreSQL limite chaque requête aux données du compte connecté, en
 // plus des vérifications explicites ci-dessous (défense en profondeur).
 import { randomUUID } from 'node:crypto';
+import { DEFAULT_TURN_INTERVAL_H } from './defaultProfiles.js';
 import { generateDeviceKey, hashDeviceKey } from './gateway.js';
 import { commandMessage } from '../src/lib/activity.js';
 import {
@@ -68,6 +69,7 @@ function profileFromBody(body) {
   const humidityPhase2Max = Number(body.humidity_phase2_max);
   const turningStopDay = Number(body.turning_stop_day ?? body.jour_arret_retournement);
   const turningDays = body.turning_days ?? body.jours_retournement ?? [];
+  const turnInterval = Number(body.turn_interval_h ?? body.intervalle_retournement_h ?? DEFAULT_TURN_INTERVAL_H);
   const numbers = [duration, tempMin, tempMax, humidityPhase1Min, humidityPhase1Max,
     humidityPhase2Min, humidityPhase2Max, turningStopDay];
 
@@ -87,6 +89,9 @@ function profileFromBody(body) {
     || turningDays.some((day) => !Number.isInteger(Number(day)) || Number(day) < 1 || Number(day) > turningStopDay)) {
     throw new ApiError(400, 'Humidité ou jours de retournement invalides.');
   }
+  if (!Number.isInteger(turnInterval) || turnInterval < 1 || turnInterval > 24) {
+    throw new ApiError(400, 'Intervalle de retournement invalide (1 à 24 heures).');
+  }
   return {
     name,
     duration_days: duration,
@@ -98,6 +103,7 @@ function profileFromBody(body) {
     humidity_phase2_max: humidityPhase2Max,
     turning_stop_day: turningStopDay,
     turning_days: [...new Set(turningDays.map(Number))].sort((a, b) => a - b),
+    turn_interval_h: turnInterval,
   };
 }
 
@@ -482,7 +488,18 @@ async function incubatorRoutes(ctx) {
       // Démarré aujourd'hui : maintenant ; sinon minuit (UTC) du jour choisi.
       const startEpoch = startDate === new Date().toISOString().slice(0, 10)
         ? Math.floor(Date.now() / 1000) : Math.floor(new Date(`${startDate}T00:00:00Z`).getTime() / 1000);
-      await createCommand(db, incubatorId, 'cycle', String(startEpoch), user.email, { requireDevice: false });
+      const queued = await createCommand(db, incubatorId, 'cycle', String(startEpoch), user.email, { requireDevice: false });
+      // Retournement du profil appliqué à la couveuse (et non son réglage précédent).
+      const frequency = Number.isInteger(profile.payload.turn_interval_h) ? profile.payload.turn_interval_h : DEFAULT_TURN_INTERVAL_H;
+      await db.query(
+        `INSERT INTO incubator_settings (incubator_id, settings) VALUES ($1, $2)
+         ON CONFLICT (incubator_id) DO UPDATE SET settings = EXCLUDED.settings, updated_at = NOW()`,
+        [incubatorId, { enabled: true, frequency_hours: frequency }],
+      );
+      if (queued) {
+        await createCommand(db, incubatorId, 'turn_interval', String(frequency), user.email);
+        await createCommand(db, incubatorId, 'turn_auto', 'on', user.email);
+      }
       return [201, {
         cycle: { id: cycleId, start_date: startDate, end_date: endDate },
         species_profile: profile.payload,

@@ -1,5 +1,5 @@
 // Schéma PostgreSQL et migrations versionnées.
-import { DEFAULT_PROFILES_MIGRATION } from './defaultProfiles.js';
+import { DEFAULT_PROFILES_MIGRATION, PROFILE_TURN_INTERVAL_MIGRATION } from './defaultProfiles.js';
 
 // BASE_SCHEMA est idempotent (bases créées avant le versionnement) ; chaque
 // migration n'est appliquée qu'une fois, sous verrou consultatif, ce qui évite
@@ -317,4 +317,6 @@ ALTER TABLE unclaimed_gateways ADD COLUMN IF NOT EXISTS node_hws TEXT[] NOT NULL
 ` },
   // Profils d'incubation par défaut (Poule, Canard...) pour les comptes existants.
   { version: 6, name: 'default-species-profiles', sql: DEFAULT_PROFILES_MIGRATION },
+  // Intervalle de retournement propre à chaque profil (1 h si absent).
+  { version: 7, name: 'profile-turn-interval', sql: PROFILE_TURN_INTERVAL_MIGRATION },
 ];

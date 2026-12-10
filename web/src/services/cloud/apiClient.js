@@ -64,6 +64,7 @@ function normalizeProfile(profile) {
       ?? formatHumidityRange(profile.humidity_phase2_min, profile.humidity_phase2_max),
     jour_arret_retournement: profile.turning_stop_day ?? profile.jour_arret_retournement,
     jours_retournement: profile.turning_days ?? profile.jours_retournement ?? [],
+    intervalle_retournement_h: profile.turn_interval_h ?? profile.intervalle_retournement_h ?? 1,
   };
 }
 
@@ -115,6 +116,7 @@ function profilePayload(payload) {
     humidity_phase2_max: phase2.max,
     turning_stop_day: payload.turning_stop_day ?? payload.jour_arret_retournement,
     turning_days: payload.turning_days ?? payload.jours_retournement ?? [],
+    turn_interval_h: Number(payload.turn_interval_h ?? payload.intervalle_retournement_h ?? 1),
   };
 }
 

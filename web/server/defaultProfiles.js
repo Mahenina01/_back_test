@@ -2,11 +2,20 @@
 // une fois aux comptes existants (migration 6). Ce sont des profils ordinaires :
 // le compte peut les modifier ou les supprimer, ils ne reviennent pas.
 // Valeurs de départ, à ajuster selon la couveuse et la race. Le retournement
-// a lieu chaque jour jusqu'au jour d'arrêt (fréquence réglée sur la couveuse) ;
-// la 2e plage d'humidité s'applique à l'éclosion (après l'arrêt du retournement).
+// a lieu chaque jour jusqu'au jour d'arrêt ; la 2e plage d'humidité s'applique
+// à l'éclosion (après l'arrêt du retournement).
+// Intervalle de retournement (turn_interval_h), envoyé à la couveuse au début
+// du cycle : 1 h pour toutes les espèces. Les guides de vulgarisation donnent
+// un minimum de 3 à 5 retournements par jour (nombre impair) ; 24 par jour est
+// la norme des couveuses professionnelles et donne la meilleure éclosion
+// (pertes mesurées à 12, 6 et 3 par jour). Aucune source ne justifie un
+// intervalle différent selon l'espèce : seul le jour d'arrêt change.
 import { randomUUID } from 'node:crypto';
 
-function profile(name, duration, [tempMin, tempMax], [phase1Min, phase1Max], [phase2Min, phase2Max], turningStopDay) {
+export const DEFAULT_TURN_INTERVAL_H = 1;
+
+function profile(name, duration, [tempMin, tempMax], [phase1Min, phase1Max], [phase2Min, phase2Max], turningStopDay,
+  turnIntervalH = DEFAULT_TURN_INTERVAL_H) {
   return {
     name,
     duration_days: duration,
@@ -18,6 +27,7 @@ function profile(name, duration, [tempMin, tempMax], [phase1Min, phase1Max], [ph
     humidity_phase2_max: phase2Max,
     turning_stop_day: turningStopDay,
     turning_days: Array.from({ length: turningStopDay }, (_, index) => index + 1),
+    turn_interval_h: turnIntervalH,
   };
 }
 
@@ -67,6 +77,23 @@ BEGIN
        SELECT 1 FROM species_profiles existing
         WHERE existing.owner_user_id = account.id
           AND lower(existing.payload->>'name') = lower(defaults.payload->>'name'));
+  END LOOP;
+  PERFORM set_config('app.user_id', '', true);
+END $migration$;
+`;
+
+// Migration : intervalle de retournement ajouté aux profils qui n'en ont pas
+// (auparavant la couveuse gardait son réglage, 3 h par défaut).
+export const PROFILE_TURN_INTERVAL_MIGRATION = `
+DO $migration$
+DECLARE
+  account RECORD;
+BEGIN
+  FOR account IN SELECT id FROM app_users LOOP
+    PERFORM set_config('app.user_id', account.id::text, true);
+    UPDATE species_profiles
+       SET payload = payload || jsonb_build_object('turn_interval_h', ${DEFAULT_TURN_INTERVAL_H})
+     WHERE owner_user_id = account.id AND NOT (payload ? 'turn_interval_h');
   END LOOP;
   PERFORM set_config('app.user_id', '', true);
 END $migration$;

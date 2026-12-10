@@ -121,6 +121,7 @@ const INCUBATORS = [
     consigne_humidite_max: 60,
     jours_retournement: [2, 4, 6, 8, 10, 12, 14, 16, 18],
     jour_arret_retournement: 18,
+    intervalle_retournement_h: 1,
     active: true,
     statut: "en_cours"
   },
@@ -145,6 +146,7 @@ const INCUBATORS = [
     consigne_humidite_max: 60,
     jours_retournement: [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 25],
     jour_arret_retournement: 25,
+    intervalle_retournement_h: 1,
     active: true,
     statut: "en_cours"
   },
@@ -169,6 +171,7 @@ const INCUBATORS = [
     consigne_humidite_max: 50,
     jours_retournement: [2, 4, 6, 8, 10, 12, 14, 15],
     jour_arret_retournement: 15,
+    intervalle_retournement_h: 1,
     active: false,
     statut: "inactif"
   },
@@ -193,6 +196,7 @@ const INCUBATORS = [
     consigne_humidite_max: 60,
     jours_retournement: [3, 6, 9, 12, 15, 18, 21, 24, 25],
     jour_arret_retournement: 25,
+    intervalle_retournement_h: 1,
     active: true,
     statut: "en_cours"
   },
@@ -213,6 +217,7 @@ const mockProfiles = [
     humidite_phase1: "55-60%", 
     humidite_phase2: "65-75%", 
     jour_arret_retournement: 18,
+    intervalle_retournement_h: 1,
     jours_retournement: [2, 4, 6, 8, 10, 12, 14, 16, 18]
   },
   { 
@@ -224,6 +229,7 @@ const mockProfiles = [
     humidite_phase1: "55-60%", 
     humidite_phase2: "70-80%", 
     jour_arret_retournement: 25,
+    intervalle_retournement_h: 1,
     jours_retournement: [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 25]
   },
   { 
@@ -235,6 +241,7 @@ const mockProfiles = [
     humidite_phase1: "55-65%", 
     humidite_phase2: "75-80%", 
     jour_arret_retournement: 27,
+    intervalle_retournement_h: 1,
     jours_retournement: [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 27]
   },
   { 
@@ -246,6 +253,7 @@ const mockProfiles = [
     humidite_phase1: "45-50%", 
     humidite_phase2: "65-70%", 
     jour_arret_retournement: 15,
+    intervalle_retournement_h: 1,
     jours_retournement: [2, 4, 6, 8, 10, 12, 14, 15]
   },
   { 
@@ -257,6 +265,7 @@ const mockProfiles = [
     humidite_phase1: "55-60%", 
     humidite_phase2: "65-75%", 
     jour_arret_retournement: 25,
+    intervalle_retournement_h: 1,
     jours_retournement: [3, 6, 9, 12, 15, 18, 21, 24, 25]
   },
 ];
