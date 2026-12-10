@@ -1,7 +1,7 @@
 import React from 'react';
 
 import {
-  Activity, ArrowLeftRight, Bell, Cpu, Egg, Globe, LayoutDashboard, LineChart, PlusCircle, Settings, Wifi, Wrench,
+  Activity, ArrowLeftRight, Bell, Cpu, Egg, Globe, LayoutDashboard, LineChart, MonitorSmartphone, PlusCircle, Settings, Wifi, Wrench,
 } from 'lucide-react';
 
 import { useNavigate } from 'react-router-dom';
@@ -20,6 +20,7 @@ function buildNav(activeAlerts) {
         { path: '/offline/dashboard', label: 'Tableau de bord', shortLabel: 'Accueil', icon: LayoutDashboard, mobile: true },
         { path: '/offline/couveuses', label: 'Mes couveuses', shortLabel: 'Couveuses', icon: Egg, mobile: true },
         { path: '/offline/supervision', label: 'Supervision et pilotage', shortLabel: 'Direct', icon: Activity, mobile: true },
+        { path: '/offline/ecran', label: 'Écran de la couveuse', shortLabel: 'Écran', icon: MonitorSmartphone },
         { path: '/offline/historique', label: 'Historique local', icon: LineChart },
         { path: '/offline/alertes', label: 'Alertes', icon: Bell, badge: activeAlerts || undefined, mobile: true },
       ],

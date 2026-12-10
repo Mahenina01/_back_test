@@ -33,6 +33,7 @@ const Parametres = lazy(() => import('./pages/online/Parametres'));
 const Profil = lazy(() => import('./pages/online/Profil'));
 const Profils = lazy(() => import('./pages/online/Profils'));
 const Supervision = lazy(() => import('./pages/online/Supervision'));
+const Ecran = lazy(() => import('./pages/online/Ecran'));
 
 export default function App() {
   return (
@@ -52,6 +53,7 @@ export default function App() {
                     <Route path="dashboard" element={<Dashboard />} />
                     <Route path="couveuses" element={<Couveuses />} />
                     <Route path="supervision" element={<Supervision />} />
+                    <Route path="ecran" element={<Ecran />} />
                     <Route path="historique" element={<Historique />} />
                     <Route path="alertes" element={<Alertes />} />
                     <Route path="commandes" element={<Commandes />} />

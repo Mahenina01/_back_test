@@ -1,7 +1,7 @@
 import React from 'react';
 
 import {
-  Activity, ArrowLeftRight, Bell, BookOpen, Egg, LayoutDashboard, LineChart, Router, Settings, SlidersHorizontal, UserRound,
+  Activity, ArrowLeftRight, Bell, BookOpen, Egg, LayoutDashboard, LineChart, MonitorSmartphone, Router, Settings, SlidersHorizontal, UserRound,
 } from 'lucide-react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 
@@ -20,7 +20,7 @@ import UserMenu from './UserMenu';
 const USE_MOCKS = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'true';
 
 // Pages dont le contenu dépend de la couveuse sélectionnée.
-const CONTEXT_PAGES = ['/supervision', '/historique', '/commandes', '/parametres'];
+const CONTEXT_PAGES = ['/supervision', '/ecran', '/historique', '/commandes', '/parametres'];
 
 function buildNav(activeAlerts) {
   return [
@@ -30,6 +30,7 @@ function buildNav(activeAlerts) {
         { path: '/dashboard', label: 'Tableau de bord', shortLabel: 'Accueil', icon: LayoutDashboard, mobile: true },
         { path: '/couveuses', label: 'Mes couveuses', shortLabel: 'Couveuses', icon: Egg, mobile: true },
         { path: '/supervision', label: 'Supervision en direct', shortLabel: 'Direct', icon: Activity, mobile: true },
+        { path: '/ecran', label: 'Écran de la couveuse', shortLabel: 'Écran', icon: MonitorSmartphone },
         { path: '/historique', label: 'Historique', icon: LineChart },
         { path: '/alertes', label: 'Alertes', icon: Bell, badge: activeAlerts || undefined, mobile: true },
       ],

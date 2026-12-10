@@ -13,6 +13,7 @@ import { LocalProvider } from './services/local/LocalContext';
 const OfflineDashboard = lazy(() => import('./pages/offline/OfflineDashboard'));
 const OfflineCouveuses = lazy(() => import('./pages/offline/OfflineCouveuses'));
 const OfflineSupervision = lazy(() => import('./pages/offline/OfflineSupervision'));
+const OfflineEcran = lazy(() => import('./pages/offline/OfflineEcran'));
 const OfflineHistorique = lazy(() => import('./pages/offline/OfflineHistorique'));
 const OfflineAlertes = lazy(() => import('./pages/offline/OfflineAlertes'));
 const OfflineConnexion = lazy(() => import('./pages/offline/OfflineConnexion'));
@@ -42,6 +43,7 @@ export default function AppPlatform() {
             <Route path="dashboard" element={<OfflineDashboard />} />
             <Route path="couveuses" element={<OfflineCouveuses />} />
             <Route path="supervision" element={<OfflineSupervision />} />
+            <Route path="ecran" element={<OfflineEcran />} />
             <Route path="historique" element={<OfflineHistorique />} />
             <Route path="alertes" element={<OfflineAlertes />} />
             <Route path="connexion" element={<OfflineConnexion />} />
