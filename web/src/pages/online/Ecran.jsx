@@ -22,6 +22,8 @@ export default function Ecran() {
   const [details, setDetails] = useState(null);
   const [alarms, setAlarms] = useState([]);
   const [cycle, setCycle] = useState(null);
+  const [profiles, setProfiles] = useState(null);
+  useEffect(() => { apiClient.getProfiles().then(setProfiles).catch(() => setProfiles(null)); }, []);
 
   useEffect(() => {
     if (!selectedIncubatorId) return undefined;
@@ -61,6 +63,7 @@ export default function Ecran() {
         send={send}
         alarms={list}
         cycle={cycle}
+        profiles={profiles}
         info={{
           fw: selectedIncubator.fw_version, role: selectedIncubator.device_role,
           number: displayNumber(selectedIncubator.hardware_id, selectedIncubator.id), name: selectedIncubator.nom,

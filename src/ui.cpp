@@ -16,6 +16,7 @@
 #include "net.h"
 #include "wifi_config.h"
 #include "identity.h"
+#include "profile.h"
 
 // ---------------------------------------------------------------- Theme (maquette)
 // Fond blanc encadre de bleu clair, cartes bleu ciel, valeurs en bleu,
@@ -52,12 +53,14 @@ namespace Ui {
 
 static TFT_eSPI tft;
 
-enum Scr : uint8_t { S_DASH, S_MENU, S_TEMP, S_HUM, S_TURN, S_WATER, S_RTC, S_WIFI, S_WIFI_SETUP, S_ALARM, S_INFO, S_SLEEP };
+enum Scr : uint8_t { S_DASH, S_MENU, S_TEMP, S_HUM, S_TURN, S_WATER, S_RTC, S_WIFI, S_WIFI_SETUP, S_ALARM, S_INFO, S_SLEEP,
+                     S_CYCLE, S_PROFILES, S_PROF_EDIT };
 static Scr scr = S_DASH;
 static Scr backTo = S_MENU;  // Temperature / Humidite / Reservoir ouverts depuis le Dashboard ou le menu
 
 static uint32_t lastActivity = 0, lastTick = 0, lastPoll = 0, pressMs = 0, repMs = 0, confirmUntil = 0;
 static bool wasT = false, repeatable = false, dirty = false;
+static bool profEdited = false;  // profil actif modifie (ecran Modifier le profil)
 static uint16_t tx = 0, ty = 0;
 static uint16_t cal[5];
 static char wifiEditSsid[33];
@@ -115,6 +118,22 @@ static void put(const char* s, int x, int y, uint8_t f, uint16_t fg, uint16_t bg
   tft.setTextColor(fg, bg);
   tft.drawString(s, x, y, n);
   tft.setTextPadding(0);
+}
+
+// Raccourcit s (point final) pour qu'il tienne dans maxW pixels.
+static void clip(char* s, size_t cap, uint8_t f, int maxW) {
+  if (tw(s, f) <= maxW) return;
+  char tmp[48] = "";
+  size_t n = strlen(s);
+  while (n > 1) {
+    size_t i = n - 1;
+    while (i > 0 && ((uint8_t)s[i] & 0xC0) == 0x80) i--;  // debut du dernier caractere UTF-8
+    s[i] = '\0';
+    n = i;
+    snprintf(tmp, sizeof tmp, "%s.", s);
+    if (tw(tmp, f) <= maxW) break;
+  }
+  strlcpy(s, tmp, cap);
 }
 
 #define NCACHE 32
@@ -256,6 +275,20 @@ static void icGear(int cx, int cy, int r, uint16_t c, uint16_t bg) {
   }
   tft.fillCircle(cx, cy, r - 3, c);
   tft.fillCircle(cx, cy, r / 3, bg);
+}
+// Fleche circulaire : arc ouvert en haut a droite, pointe dans le sens horaire
+// (drawArc : 0 deg en bas, sens horaire).
+static void icTurn(int cx, int cy, int r, uint16_t c, uint16_t bg) {
+  tft.drawArc(cx, cy, r, r - 3, 0, 200, c, bg, true);
+  tft.drawArc(cx, cy, r, r - 3, 250, 360, c, bg, true);
+  const int x = cx + (r * 34) / 100, y = cy - (r * 94) / 100 + 1;
+  tft.fillTriangle(x + 7, y, x - 1, y - 6, x - 1, y + 6, c);
+}
+static void icList(int cx, int cy, int r, uint16_t c, uint16_t) {
+  for (int i = -1; i <= 1; i++) {
+    tft.fillCircle(cx - r + 2, cy + i * 8, 2, c);
+    tft.fillRoundRect(cx - r + 8, cy + i * 8 - 1, 2 * r - 8, 3, 1, c);
+  }
 }
 static void icTank(int cx, int cy, int r, uint16_t c, uint16_t) {
   tft.drawRoundRect(cx - r + 2, cy - r, 2 * r - 4, 2 * r, 4, c);
@@ -405,7 +438,7 @@ static bool rowTouch(int x, int y) {
     const int dir = (x >= ROW_MINUS_X - 4 && x < ROW_PLUS_X - 3) ? -1 : (x >= ROW_PLUS_X - 3) ? 1 : 0;
     if (!dir) continue;
     hit(rowBtn(i, dir), x, y, 6);
-    if (rowAdjust(rows[i], dir)) { if (rowSave) dirty = true; refreshRows(); }
+    if (rowAdjust(rows[i], dir)) { if (rowSave) dirty = true; if (scr == S_PROF_EDIT) profEdited = true; refreshRows(); }
     return true;
   }
   return false;
@@ -500,7 +533,6 @@ static const Btn B_AP     = {264, 200, 48, 35, "AP", D_CYAN, D_BG};
 static const Btn B_MENU   = {260, 5, 52, 26, "Menu", D_YELLOW, D_BLUE};
 static const Btn B_BACK   = {8, 204, 304, 32, "Retour", C_YELLOW, C_BLUE};
 
-static constexpr int INCUBATION_DAYS = 21;  // programme automatique (poule) : control.cpp
 
 enum : uint8_t {
   K_DAYMODE, K_HEAT, K_FAN, K_TRAY, K_BOTTOM, K_AP, K_LINK, K_COUNT
@@ -608,6 +640,7 @@ static void refreshDash() {
 
   // En-tete : jours restants (programme automatique) ou jour d'incubation.
   const bool countdown = S.phaseAuto;
+  const Profile& prof = Profiles::active;
   if (dashKey[K_DAYMODE] != countdown) {
     dashKey[K_DAYMODE] = countdown;
     tft.fillRect(8, 6, 116, 24, D_BG);
@@ -616,9 +649,13 @@ static void refreshDash() {
   }
   const int labelW = tw(countdown ? "Jour restant : " : "Jour : ", F_SMALL);
   if (Control::day <= 0) snprintf(b, sizeof b, "--");
-  else snprintf(b, sizeof b, "%d", countdown ? max(0, INCUBATION_DAYS - Control::day) : Control::day);
+  else snprintf(b, sizeof b, "%d", countdown ? max(0, (int)prof.days - Control::day) : Control::day);
   txt(2, b, 10 + labelW, 18, F_BODY, D_BLUE, 116 - labelW, ML_DATUM, D_BG);
-  txt(3, S.phaseAuto ? "Poule" : "Perso", 141, 18, F_SMALL, D_BLUE, 44, ML_DATUM, D_BG);
+  if (S.phaseAuto) {
+    strlcpy(b, prof.name, sizeof b);
+    clip(b, sizeof b, F_SMALL, 44);
+  } else strlcpy(b, "Perso", sizeof b);
+  txt(3, b, 141, 18, F_SMALL, D_BLUE, 44, ML_DATUM, D_BG);
   snprintf(b, sizeof b, "%02d:%02d", h, mi);
   txt(0, b, 203, 11, F_SMALL, D_INK, 40, ML_DATUM, D_BG);
   snprintf(b, sizeof b, "%02d-%02d-%02d", d, mo, y % 100);
@@ -686,15 +723,17 @@ static void refreshDash() {
 
 // ---------------------------------------------------------------- Menu
 struct MItem { Btn b; Scr s; IconFn ic; uint16_t accent; };
-static const MItem MENU[8] = {
-  {{8,   42, 70, 76, "Temp.",   C_CARD, C_INK}, S_TEMP,  icTherm, C_BLUE},
-  {{86,  42, 70, 76, "Humid.",  C_CARD, C_INK}, S_HUM,   icDrop,  C_TEAL},
-  {{164, 42, 70, 76, "Retour.", C_CARD, C_INK}, S_TURN,  icEgg,   C_AMBER},
-  {{242, 42, 70, 76, "Reserv.", C_CARD, C_INK}, S_WATER, icTank,  C_BLUE},
-  {{8,  124, 70, 76, "Heure",   C_CARD, C_INK}, S_RTC,   icClock, C_INK},
-  {{86, 124, 70, 76, "Wi-Fi",   C_CARD, C_INK}, S_WIFI,  icWifi,  C_TEAL},
-  {{164,124, 70, 76, "Alarmes", C_CARD, C_INK}, S_ALARM, icBell,  C_RED},
-  {{242,124, 70, 76, "Systeme", C_CARD, C_INK}, S_INFO,  icGear,  C_SOFT},
+static const MItem MENU[10] = {
+  {{8,   42, 57, 76, "Temp.",   C_CARD, C_INK}, S_TEMP,     icTherm, C_BLUE},
+  {{69,  42, 57, 76, "Humid.",  C_CARD, C_INK}, S_HUM,      icDrop,  C_TEAL},
+  {{130, 42, 57, 76, "Retour.", C_CARD, C_INK}, S_TURN,     icTurn,  C_AMBER},
+  {{191, 42, 57, 76, "Incub.",  C_CARD, C_INK}, S_CYCLE,    icEgg,   C_ORANGE},
+  {{252, 42, 60, 76, "Profils", C_CARD, C_INK}, S_PROFILES, icList,  C_BLUE},
+  {{8,  124, 57, 76, "Reserv.", C_CARD, C_INK}, S_WATER,    icTank,  C_BLUE},
+  {{69, 124, 57, 76, "Heure",   C_CARD, C_INK}, S_RTC,      icClock, C_INK},
+  {{130,124, 57, 76, "Wi-Fi",   C_CARD, C_INK}, S_WIFI,     icWifi,  C_TEAL},
+  {{191,124, 57, 76, "Alarmes", C_CARD, C_INK}, S_ALARM,    icBell,  C_RED},
+  {{252,124, 60, 76, "Systeme", C_CARD, C_INK}, S_INFO,     icGear,  C_SOFT},
 };
 
 static void drawMenu() {
@@ -795,6 +834,132 @@ static void refreshRtc() {
   dynBtn(9, B_RPHASE, S.phaseAuto ? "Phase AUTO" : "Phase PERSO");
   const bool confirm = millis() < confirmUntil;
   dynBtn(10, confirm ? B_RSTART_CONFIRM : B_RSTART, confirm ? "Confirmer?" : (S.startEpoch ? "Redemarrer" : "Demarrer"));
+}
+
+// ---------------------------------------------------------------- Incubation
+//  Profil, jour, phase, consignes du profil ; Profils | Phase AUTO | Demarrer
+static const Btn B_CPROF  = {8, 152, 96, 44, "Profils", C_CARD, C_INK};
+static const Btn B_CPHASE = {108, 152, 100, 44, "Phase", C_CARD, C_INK};
+static const Btn B_CSTART = {212, 152, 100, 44, "Demarrer", C_GREEN, C_WHITE};
+static const Btn B_CSTOP  = {212, 152, 100, 44, "Arreter", C_CARD, C_RED};
+static const Btn B_CCONF  = {212, 152, 100, 44, "Confirmer?", C_ORANGE, C_WHITE};
+
+static void drawCycle() {
+  title("Incubation");
+  drawBtn(B_CPROF);
+  drawBtn(B_BACK);
+}
+static void refreshCycle() {
+  const Profile& p = Profiles::active;
+  char b[56], n[25];
+  strlcpy(n, p.name, sizeof n);
+  clip(n, sizeof n, F_BODY, 210);
+  snprintf(b, sizeof b, "Profil : %s%s", n, p.builtin == PROFILE_CUSTOM ? " *" : "");
+  txt(8, b, 12, 50, F_BODY, C_BLUE, 300, ML_DATUM);
+  const int day = Control::day;
+  if (day > 0) snprintf(b, sizeof b, "Jour %d / %u   (reste %d j)", day, p.days, max(0, (int)p.days - day));
+  else snprintf(b, sizeof b, "Incubation non demarree");
+  txt(9, b, 12, 72, F_BODY, day > 0 ? C_GREEN : C_AMBER, 300, ML_DATUM);
+  const char* ph = !S.phaseAuto ? "Perso (consignes manuelles)" : day <= 0 ? "Auto, en attente du demarrage"
+                 : Control::phase == 0 ? "Incubation (retournement)" : "Eclosion (sans retournement)";
+  snprintf(b, sizeof b, "Phase : %s", ph);
+  txt(10, b, 12, 94, F_SMALL, C_INK, 300, ML_DATUM);
+  snprintf(b, sizeof b, "Incub. %.1f C  %u %%    Eclos. %.1f C  %u %%", p.temp, p.hum1, p.tempHatch, p.hum2);
+  txt(11, b, 12, 114, F_SMALL, C_SOFT, 300, ML_DATUM);
+  snprintf(b, sizeof b, "Retournement toutes les %u h, arret jour %u", p.turnH, p.stopDay);
+  txt(12, b, 12, 134, F_SMALL, C_SOFT, 300, ML_DATUM);
+  dynBtn(13, B_CPHASE, S.phaseAuto ? "Phase AUTO" : "Phase PERSO");
+  const bool confirm = (int32_t)(confirmUntil - millis()) > 0;
+  const Btn& sb = confirm ? B_CCONF : S.startEpoch ? B_CSTOP : B_CSTART;
+  dynBtn(14, sb, sb.label);
+}
+// Demarrage : jour 1 maintenant, phases et retournement du profil actif.
+static void startCycle() {
+  S.startEpoch = Sensors::nowEpoch();
+  S.lastTurnEpoch = S.startEpoch;
+  S.phaseAuto = true;
+  S.turnAuto = true;
+  S.turnIntervalH = Profiles::active.turnH;
+  settingsSave();
+}
+
+// ---------------------------------------------------------------- Profils
+//  Liste (gauche) | details du profil touche (droite) ; Choisir, Modifier
+static constexpr int PROF_Y0 = 38, PROF_PITCH = 20;
+static const Btn B_PCHOOSE = {160, 160, 152, 36, "Choisir", C_GREEN, C_WHITE};
+static const Btn B_PEDIT   = {8, 204, 148, 32, "Modifier", C_CARD, C_INK};
+static const Btn B_PBACK   = {164, 204, 148, 32, "Retour", C_YELLOW, C_BLUE};
+static uint8_t profSel = 0;  // index integre, ou Profiles::count() = profil actif modifie
+
+static uint8_t profRows() { return Profiles::count() + (Profiles::active.builtin == PROFILE_CUSTOM ? 1 : 0); }
+static const Profile& profAt(uint8_t i) { return i < Profiles::count() ? Profiles::builtin(i) : Profiles::active; }
+
+static void drawProfileList() {
+  for (uint8_t i = 0; i < profRows(); i++) {
+    const int y = PROF_Y0 + i * PROF_PITCH;
+    const bool sel = i == profSel;
+    const bool act = i < Profiles::count() ? Profiles::active.builtin == i : true;
+    tft.fillSmoothRoundRect(8, y + 1, 146, PROF_PITCH - 2, 5, sel ? C_BLUE_LT : C_BG, C_BG);
+    if (sel) tft.drawRoundRect(8, y + 1, 146, PROF_PITCH - 2, 5, C_BLUE_BD);
+    char n[25];
+    strlcpy(n, profAt(i).name, sizeof n);
+    clip(n, sizeof n, F_SMALL, 122);
+    putT(n, 14, y + PROF_PITCH / 2, F_SMALL, act ? C_BLUE : C_INK, ML_DATUM);
+    if (act) tft.fillCircle(146, y + PROF_PITCH / 2, 3, C_GREEN);
+  }
+}
+static void drawProfiles() {
+  title("Profils");
+  if (Profiles::active.builtin != PROFILE_CUSTOM) profSel = Profiles::active.builtin;
+  else profSel = Profiles::count();
+  tft.drawFastVLine(156, 40, 156, C_LINE);
+  drawProfileList();
+  drawBtn(B_PCHOOSE);
+  drawBtn(B_PEDIT);
+  drawBtn(B_PBACK);
+}
+static void refreshProfiles() {
+  const Profile& p = profAt(profSel);
+  char b[40];
+  snprintf(b, sizeof b, "Duree : %u jours", p.days);
+  txt(8, b, 164, 48, F_SMALL, C_INK, 146, ML_DATUM);
+  snprintf(b, sizeof b, "Temp. : %.1f C", p.temp);
+  txt(9, b, 164, 66, F_SMALL, C_INK, 146, ML_DATUM);
+  snprintf(b, sizeof b, "Eclosion : %.1f C", p.tempHatch);
+  txt(10, b, 164, 84, F_SMALL, C_INK, 146, ML_DATUM);
+  snprintf(b, sizeof b, "Humidite : %u / %u %%", p.hum1, p.hum2);
+  txt(11, b, 164, 102, F_SMALL, C_INK, 146, ML_DATUM);
+  snprintf(b, sizeof b, "Arret retourn. : J%u", p.stopDay);
+  txt(12, b, 164, 120, F_SMALL, C_INK, 146, ML_DATUM);
+  snprintf(b, sizeof b, "Retourn. : %u h", p.turnH);
+  txt(13, b, 164, 138, F_SMALL, C_INK, 146, ML_DATUM);
+}
+
+// Modifier le profil actif : tous ses parametres (- valeur +).
+static const Row ROWS_PROF[] = {
+  {"Duree (jours)",     &Profiles::active.days,      R_U8, 1, 60, 1, 0},
+  {"Temperature (C)",   &Profiles::active.temp,      R_F, 30.0f, 40.0f, 0.1f, 1},
+  {"Eclosion (C)",      &Profiles::active.tempHatch, R_F, 30.0f, 40.0f, 0.1f, 1},
+  {"Humidite incub. %", &Profiles::active.hum1,      R_U8, 30, 90, 1, 0},
+  {"Humidite eclos. %", &Profiles::active.hum2,      R_U8, 30, 90, 1, 0},
+  {"Arret retourn. (j)",&Profiles::active.stopDay,   R_U8, 1, 60, 1, 0},
+  {"Retournement (h)",  &Profiles::active.turnH,     R_U8, 1, 24, 1, 0},
+};
+static void drawProfEdit() {
+  title("Modifier le profil");
+  setRows(ROWS_PROF, 7, 38, 23, false);
+  drawRows();
+  drawBtn(B_BACK);
+}
+// Fin de modification : profil personnel, enregistre ; cycle en cours :
+// nouvel intervalle de retournement applique.
+static void profEditDone() {
+  if (!profEdited) return;
+  profEdited = false;
+  Profiles::active.builtin = PROFILE_CUSTOM;
+  Profiles::sanitize(Profiles::active);
+  Profiles::save();
+  if (S.startEpoch) { S.turnIntervalH = Profiles::active.turnH; settingsSave(); }
 }
 
 // ---------------------------------------------------------------- Wi-Fi
@@ -950,11 +1115,14 @@ static void refreshAlarm() {
 }
 
 // ---------------------------------------------------------------- Systeme
-static const Btn B_RECAL   = {8, 152, 148, 44, "Recalibrer", C_CARD, C_INK};
+static const Btn B_RECAL   = {8, 152, 96, 44, "Calibrer", C_CARD, C_INK};
+static const Btn B_REBOOT  = {112, 152, 96, 44, "Redemarrer", C_CARD, C_INK};
+static const Btn B_REBOOT_CONFIRM = {112, 152, 96, 44, "Confirmer ?", C_ORANGE, C_WHITE};
+static uint32_t rebootConfirmUntil = 0;
 // Remise a l'etat d'usine : deux appuis (le second dans les 5 s, bouton rouge
 // « Confirmer ? ») pour eviter un effacement par erreur.
-static const Btn B_FACTORY = {164, 152, 148, 44, "Etat d'usine", C_CARD, C_RED};
-static const Btn B_FACTORY_CONFIRM = {164, 152, 148, 44, "Confirmer ?", C_RED, C_WHITE};
+static const Btn B_FACTORY = {216, 152, 96, 44, "Etat d'usine", C_CARD, C_RED};
+static const Btn B_FACTORY_CONFIRM = {216, 152, 96, 44, "Confirmer ?", C_RED, C_WHITE};
 static bool factoryStarted = false;
 
 static void drawInfo() {
@@ -967,6 +1135,8 @@ static void refreshInfo() {
   if (factoryStarted) return;  // ecran d'effacement affiche jusqu'au redemarrage
   const bool confirm = (int32_t)(confirmUntil - millis()) > 0;
   dynBtn(16, confirm ? B_FACTORY_CONFIRM : B_FACTORY, confirm ? "Confirmer ?" : "Etat d'usine");
+  const bool rconfirm = (int32_t)(rebootConfirmUntil - millis()) > 0;
+  dynBtn(17, rconfirm ? B_REBOOT_CONFIRM : B_REBOOT, rconfirm ? "Confirmer ?" : "Redemarrer");
   char b[40];
   snprintf(b, sizeof b, "Firmware v%s", FW_VERSION);
   txt(8, b, 12, 44, F_BODY, C_INK, 144);
@@ -1023,12 +1193,16 @@ static void refresh() {
     case S_ALARM: refreshAlarm(); break;
     case S_INFO:  refreshInfo(); break;
     case S_SLEEP: refreshSleep(); break;
+    case S_CYCLE: refreshCycle(); break;
+    case S_PROFILES: refreshProfiles(); break;
+    case S_PROF_EDIT: refreshRows(); break;
     default: break;
   }
 }
 
 static void go(Scr s) {
   if (dirty) { settingsSave(); dirty = false; }
+  profEditDone();
   scr = s;
   confirmUntil = 0;
   if (PIN_TFT_BL >= 0) digitalWrite(PIN_TFT_BL, s == S_SLEEP ? LOW : HIGH);
@@ -1045,6 +1219,9 @@ static void go(Scr s) {
     case S_ALARM: drawAlarm(); break;
     case S_INFO:  drawInfo(); break;
     case S_SLEEP: drawSleep(); break;
+    case S_CYCLE: drawCycle(); break;
+    case S_PROFILES: drawProfiles(); break;
+    case S_PROF_EDIT: drawProfEdit(); break;
   }
   refresh();
 }
@@ -1060,6 +1237,7 @@ static bool onTouch(int x, int y) {
       else if (hit(D_HUM, x, y) || hit(D_TILE[1], x, y)) openFrom(S_HUM, S_DASH);
       else if (hit(D_TILE[2], x, y) || hit(D_TILE[3], x, y)) openFrom(S_TURN, S_DASH);
       else if (hit(D_ALARM, x, y)) go(S_ALARM);
+      else if (y < 34 && x < 190) openFrom(S_CYCLE, S_DASH);  // jour restant / profil
       else if (hit(D_WATER, x, y)) openFrom(S_WATER, S_DASH);
       break;
     case S_MENU:
@@ -1091,9 +1269,7 @@ static bool onTouch(int x, int y) {
       } else if (hit(B_RPHASE, x, y)) { S.phaseAuto = !S.phaseAuto; settingsSave(); refreshRtc(); }
       else if (hit(B_RSTART, x, y)) {
         if ((int32_t)(confirmUntil - millis()) > 0) {
-          S.startEpoch = Sensors::nowEpoch();
-          S.lastTurnEpoch = S.startEpoch;
-          settingsSave();
+          startCycle();  // phases et retournement du profil actif
           confirmUntil = 0;
         } else confirmUntil = millis() + 5000;
         refreshRtc();
@@ -1128,6 +1304,37 @@ static bool onTouch(int x, int y) {
         return false;
       }
       break;
+    case S_CYCLE:
+      if (hit(B_CPROF, x, y)) openFrom(S_PROFILES, S_CYCLE);
+      else if (hit(B_CPHASE, x, y)) { S.phaseAuto = !S.phaseAuto; settingsSave(); refreshCycle(); }
+      else if (hit(B_CSTART, x, y)) {
+        if ((int32_t)(confirmUntil - millis()) > 0) {
+          confirmUntil = 0;
+          if (S.startEpoch) { S.startEpoch = 0; settingsSave(); }  // arret de l'incubation
+          else startCycle();
+        } else confirmUntil = millis() + 5000;
+        refreshCycle();
+      } else if (hit(B_BACK, x, y)) go(backTo == S_DASH ? S_DASH : S_MENU);
+      break;
+    case S_PROFILES:
+      if (x < 156 && y >= PROF_Y0 && y < PROF_Y0 + profRows() * PROF_PITCH) {
+        profSel = (uint8_t)((y - PROF_Y0) / PROF_PITCH);
+        drawProfileList();
+        refreshProfiles();
+      } else if (hit(B_PCHOOSE, x, y)) {
+        if (profSel < Profiles::count()) Profiles::select(profSel);
+        if (S.startEpoch) { S.turnIntervalH = Profiles::active.turnH; settingsSave(); }
+        drawProfileList();
+        refreshProfiles();
+      } else if (hit(B_PEDIT, x, y)) {
+        if (profSel < Profiles::count()) Profiles::select(profSel);  // modifier part du profil touche
+        go(S_PROF_EDIT);
+      } else if (hit(B_PBACK, x, y)) go(backTo == S_CYCLE ? S_CYCLE : S_MENU);
+      break;
+    case S_PROF_EDIT:
+      if (rowTouch(x, y)) return true;
+      if (hit(B_BACK, x, y)) go(S_PROFILES);
+      break;
     case S_ALARM:
       if (hit(B_ACK, x, y)) Alarms::ack();
       else if (hit(B_ABACK, x, y)) go(S_DASH);
@@ -1135,6 +1342,17 @@ static bool onTouch(int x, int y) {
     case S_INFO:
       if (factoryStarted) break;
       if (hit(B_RECAL, x, y)) { runCal(); go(S_INFO); }
+      else if (hit(B_REBOOT, x, y)) {
+        if ((int32_t)(rebootConfirmUntil - millis()) > 0) {
+          rebootConfirmUntil = 0;
+          resetScreen(C_BG);
+          putT("Redemarrage...", 160, 120, F_MED, C_INK, MC_DATUM);
+          Net::scheduleRestart(800);
+        } else {
+          rebootConfirmUntil = millis() + 5000;
+          refreshInfo();
+        }
+      }
       else if (hit(B_FACTORY, x, y)) {
         if ((int32_t)(confirmUntil - millis()) > 0) {
           confirmUntil = 0;

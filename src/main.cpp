@@ -2,6 +2,7 @@
 #include <esp_system.h>
 #include <WiFi.h>
 #include "config.h"
+#include "profile.h"
 #include "settings.h"
 #include "sensors.h"
 #include "control.h"
@@ -46,6 +47,7 @@ void setup() {
   Serial.begin(115200);
 
   settingsBegin();
+  Profiles::begin();
   Identity::begin();
   WifiConfig::begin();
   Sensors::begin();

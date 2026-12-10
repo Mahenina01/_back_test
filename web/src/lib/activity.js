@@ -34,6 +34,8 @@ export function commandMessage(actuator, action) {
     case 'reboot': return 'Redémarrage de la couveuse demandé';
     case 'factory_reset': return 'Remise à l’état d’usine de la couveuse demandée';
     case 'set_name': return `Nom de la couveuse changé en « ${action} »`;
+    case 'profile': return 'Profil d’incubation transmis à la couveuse';
+    case 'profile_name': return `Profil « ${action} » sur la couveuse`;
     case 'cycle': return action === 'stop' ? 'Incubation arrêtée sur la couveuse' : 'Début de l’incubation transmis à la couveuse';
     default: return 'Commande envoyée à la couveuse';
   }

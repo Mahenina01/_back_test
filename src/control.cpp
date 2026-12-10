@@ -1,5 +1,6 @@
 #include "control.h"
 #include "config.h"
+#include "profile.h"
 #include "settings.h"
 #include "sensors.h"
 
@@ -69,8 +70,11 @@ static void phaseUpdate() {
   uint32_t now = Sensors::nowEpoch();
   day = (S.startEpoch && now >= S.startEpoch) ? (int)((now - S.startEpoch) / 86400UL) + 1 : 0;
   if (S.phaseAuto && day > 0) {
-    if (day <= 18) { phase = 0; effTemp = 37.8f; effHum = 55.0f; effTurn = true; }
-    else           { phase = 1; effTemp = 37.2f; effHum = 65.0f; effTurn = false; }
+    // Phases du profil actif : incubation jusqu'au dernier jour de
+    // retournement, puis eclosion (retournement arrete).
+    const Profile& p = Profiles::active;
+    if (day <= p.stopDay) { phase = 0; effTemp = p.temp; effHum = p.hum1; effTurn = true; }
+    else                  { phase = 1; effTemp = p.tempHatch; effHum = p.hum2; effTurn = false; }
   } else {
     phase = 2; effTemp = S.tempSet; effHum = S.humSet; effTurn = true;
   }

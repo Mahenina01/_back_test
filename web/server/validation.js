@@ -1,3 +1,7 @@
+import { validProfileAction } from '../src/lib/profileCommand.js';
+
+export { profileCommandAction } from '../src/lib/profileCommand.js';
+
 // Contrat de données firmware ↔ API. Doit rester aligné sur :
 //  - src/gateway_link.cpp (JSON envoyé par le MASTER) ;
 //  - src/commands.cpp (commandes exécutées par chaque module).
@@ -176,6 +180,8 @@ const COMMAND_RULES = {
   reboot: (action) => /^\d{10}$/.test(action),
   factory_reset: (action) => /^\d{10}$/.test(action),
   set_name: isValidModuleName,
+  profile: validProfileAction,
+  profile_name: isValidModuleName,
   cycle: (action) => action === 'stop' || (/^\d{10}$/.test(action)
     && Number(action) >= 1577836800 && Number(action) <= 4102444800),
 };

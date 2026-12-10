@@ -21,6 +21,7 @@ const ACTUATOR_LABELS = {
   turn_auto: 'Retournement automatique', turn_interval: 'Intervalle de retournement', phase_auto: 'Phases automatiques',
   set_time: 'Synchronisation de l’horloge', reboot: 'Redémarrage', factory_reset: 'Remise à l’état d’usine',
   set_name: 'Nom de la couveuse', cycle: 'Début de l’incubation',
+  profile: 'Profil d’incubation', profile_name: 'Nom du profil',
 };
 const STATUS_TONES = { pending: 'idle', delivered: 'info', received: 'info', executing: 'info', acknowledged: 'ok', failed: 'crit', expired: 'warn' };
 const ACTION_LABELS = { on: 'Marche', off: 'Arrêt', auto: 'Automatique', trigger: 'Déclencher' };
@@ -41,7 +42,7 @@ function CommandHistory({ incubatorId, refreshKey }) {
         caption="Historique des commandes"
         columns={[
           { key: 'cmd', header: 'Commande', render: (row) => <span className="font-medium">{ACTUATOR_LABELS[row.actuator] ?? row.actuator}</span> },
-          { key: 'value', header: 'Valeur', render: (row) => <span className="num">{['set_time', 'reboot', 'factory_reset', 'cycle'].includes(row.actuator) ? '—' : ACTION_LABELS[row.action] ?? row.action}</span> },
+          { key: 'value', header: 'Valeur', render: (row) => <span className="num">{['set_time', 'reboot', 'factory_reset', 'cycle', 'profile'].includes(row.actuator) ? '—' : ACTION_LABELS[row.action] ?? row.action}</span> },
           { key: 'status', header: 'État', render: (row) => <Badge tone={STATUS_TONES[row.status] ?? 'idle'} dot title={row.status_detail || undefined}>{COMMAND_STATUS_LABELS[row.status] ?? row.status}</Badge> },
           { key: 'detail', header: 'Détail', render: (row) => <span className="text-ink-soft">{row.status_detail || '—'}</span> },
           { key: 'date', header: 'Envoyée', render: (row) => <span title={formatDateTime(row.created_at)}>{formatRelative(row.created_at)}</span> },

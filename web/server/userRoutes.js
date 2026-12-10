@@ -14,6 +14,7 @@ import {
   normalizeIncubatorId,
   requireUuid,
   SYSTEM_ACTUATORS,
+  profileCommandAction,
   validateCommand,
 } from './validation.js';
 
@@ -488,6 +489,15 @@ async function incubatorRoutes(ctx) {
       // Démarré aujourd'hui : maintenant ; sinon minuit (UTC) du jour choisi.
       const startEpoch = startDate === new Date().toISOString().slice(0, 10)
         ? Math.floor(Date.now() / 1000) : Math.floor(new Date(`${startDate}T00:00:00Z`).getTime() / 1000);
+      // Profil complet d'abord (phases, retournement, durée), puis le début.
+      const profileAction = profileCommandAction(profile.payload);
+      if (profileAction) {
+        await createCommand(db, incubatorId, 'profile', profileAction, user.email, { requireDevice: false });
+        const moduleName = String(profile.payload.name ?? '').trim().slice(0, 24).trim();
+        if (isValidModuleName(moduleName)) {
+          await createCommand(db, incubatorId, 'profile_name', moduleName, user.email, { requireDevice: false });
+        }
+      }
       const queued = await createCommand(db, incubatorId, 'cycle', String(startEpoch), user.email, { requireDevice: false });
       // Retournement du profil appliqué à la couveuse (et non son réglage précédent).
       const frequency = Number.isInteger(profile.payload.turn_interval_h) ? profile.payload.turn_interval_h : DEFAULT_TURN_INTERVAL_H;

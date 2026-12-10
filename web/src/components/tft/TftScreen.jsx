@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
+import { BUILTIN_PROFILES, profileCommandAction } from '../../lib/profileCommand';
+
 // Réplique de l'écran tactile de la couveuse (src/ui.cpp, 320 x 240) :
 // mêmes écrans, mêmes positions, mêmes couleurs. Les touches envoient les
 // mêmes ordres que les pages de pilotage (send(key, actuator, action)).
@@ -85,6 +87,13 @@ const Bell = ({ x, y, r, c }) => (
 const Tank = ({ x, y, r, c }) => (
   <g><rect x={x - r + 2.5} y={y - r + 0.5} width={2 * r - 5} height={2 * r - 1} rx={4} fill="none" stroke={c} strokeWidth={2} />
     <rect x={x - r + 6} y={y} width={2 * r - 12} height={r - 4} fill={c} /></g>
+);
+const Turn = ({ x, y, r, c }) => (
+  <g stroke={c} strokeWidth={3} fill="none"><path d={`M${x + r * 0.7} ${y - r * 0.7} A${r - 1.5} ${r - 1.5} 0 1 0 ${x + r - 1.5} ${y + 2}`} />
+    <path d={`M${x + r * 0.7 - 6} ${y - r * 0.7 - 3} L${x + r * 0.7 + 2} ${y - r * 0.7} L${x + r * 0.7 - 2} ${y - r * 0.7 + 7}`} strokeWidth={2.5} /></g>
+);
+const List = ({ x, y, r, c }) => (
+  <g fill={c}>{[-1, 0, 1].map((i) => <g key={i}><circle cx={x - r + 2} cy={y + i * 8} r={2} /><rect x={x - r + 8} y={y + i * 8 - 1.5} width={2 * r - 8} height={3} rx={1} /></g>)}</g>
 );
 const Warn = ({ x, y, c, bg }) => (
   <g><path d={`M${x} ${y - 9} L${x - 10} ${y + 8} L${x + 10} ${y + 8} Z`} fill={c} />
@@ -186,6 +195,7 @@ function Dashboard({ reading, now, secondsLeft, apOn, online, go, cycle }) {
       <T x={203} y={11}>{time}</T>
       <rect x={190} y={21} width={11} height={9} fill={C.ink} /><rect x={191} y={24} width={9} height={5} fill={C.bg} />
       <T x={203} y={26} font="tiny">{date}</T>
+      <rect x={4} y={4} width={182} height={28} fill="transparent" className="cursor-pointer" role="button" aria-label="Incubation" onClick={() => go('cycle')} />
       <Btn x={260} y={5} w={52} h={26} label="Menu" fill={C.yellow} color={C.blue} font="body" onPress={() => go('menu')} />
 
       {card(8, 'Température', Therm, tempValue, '°C', 'temp', isNum(r.target_temperature) ? `${comma(r.target_temperature)} °C` : '--', null)}
@@ -219,8 +229,9 @@ function Dashboard({ reading, now, secondsLeft, apOn, online, go, cycle }) {
 }
 
 const MENU = [
-  ['temp', 'Temp.', Therm, C.blue], ['hum', 'Humid.', Drop, C.teal], ['turn', 'Retour.', Egg, C.amber], ['water', 'Réserv.', Tank, C.blue],
-  ['clock', 'Heure', Clock, C.ink], ['wifi', 'Wi-Fi', Wifi, C.teal], ['alarms', 'Alarmes', Bell, C.red], ['system', 'Système', Gear, C.soft],
+  ['temp', 'Temp.', Therm, C.blue], ['hum', 'Humid.', Drop, C.teal], ['turn', 'Retour.', Turn, C.amber], ['cycle', 'Incub.', Egg, '#e6700a'],
+  ['profiles', 'Profils', List, C.blue], ['water', 'Réserv.', Tank, C.blue], ['clock', 'Heure', Clock, C.ink], ['wifi', 'Wi-Fi', Wifi, C.teal],
+  ['alarms', 'Alarmes', Bell, C.red], ['system', 'Système', Gear, C.soft],
 ];
 
 function Menu({ go, clock }) {
@@ -228,12 +239,14 @@ function Menu({ go, clock }) {
     <>
       <Title text="Menu" clock={clock} />
       {MENU.map(([target, label, Icon, accent], index) => {
-        const x = 8 + (index % 4) * 78;
-        const y = index < 4 ? 42 : 124;
+        const col = index % 5;
+        const x = 8 + col * 61;
+        const w = col === 4 ? 60 : 57;
+        const y = index < 5 ? 42 : 124;
         return (
-          <Box key={target} x={x} y={y} w={70} h={76} r={12} fill={C.blueLt} stroke={C.blueBd} onPress={() => go(target)} label={label}>
-            <Icon x={x + 35} y={y + (Icon === Wifi ? 38 : 30)} r={Icon === Wifi ? 15 : 13} c={accent} bg={C.blueLt} />
-            <T x={x + 35} y={y + 60} font={label.length > 6 ? 'small' : 'body'} anchor="middle">{label}</T>
+          <Box key={target} x={x} y={y} w={w} h={76} r={12} fill={C.blueLt} stroke={C.blueBd} onPress={() => go(target)} label={label}>
+            <Icon x={x + w / 2} y={y + (Icon === Wifi ? 38 : 30)} r={Icon === Wifi ? 15 : 13} c={accent} bg={C.blueLt} />
+            <T x={x + w / 2} y={y + 60} font={label.length > 6 ? 'small' : 'body'} anchor="middle">{label}</T>
           </Box>
         );
       })}
@@ -248,7 +261,7 @@ function Row({ index, y0 = 40, pitch = 32, label, value, onMinus, onPlus, disabl
   return (
     <g opacity={disabled ? 0.45 : 1}>
       {index > 0 && <line x1={10} x2={190} y1={y + 0.5} y2={y + 0.5} stroke={C.line} />}
-      <T x={12} y={y + pitch / 2} font={label.length > 12 ? 'small' : 'body'}>{label}</T>
+      <T x={12} y={y + pitch / 2} font={pitch < 30 || label.length > 12 ? 'small' : 'body'}>{label}</T>
       <T x={190} y={y + pitch / 2} font="med" color={C.blue} anchor="end">{value}</T>
       <Btn x={198} y={y + 2} w={54} h={pitch - 4} label="-" color={C.blue} onPress={disabled ? undefined : onMinus} font="large" />
       <Btn x={258} y={y + 2} w={54} h={pitch - 4} label="+" fill={C.blueLt} color={C.blue} onPress={disabled ? undefined : onPlus} font="large" />
@@ -428,27 +441,149 @@ function AlarmScreen({ alarms, back, clock }) {
   );
 }
 
-function SystemScreen({ info, send, back, clock }) {
-  const [confirmUntil, setConfirmUntil] = useState(0);
-  const confirming = Date.now() < confirmUntil;
+function useConfirm() {
+  const [until, setUntil] = useState(0);
+  const confirming = Date.now() < until;
   useEffect(() => {
     if (!confirming) return undefined;
-    const timer = setTimeout(() => setConfirmUntil(0), confirmUntil - Date.now());
+    const timer = setTimeout(() => setUntil(0), until - Date.now());
     return () => clearTimeout(timer);
-  }, [confirming, confirmUntil]);
+  }, [confirming, until]);
+  // Premier appui : « Confirmer ? » pendant 5 s ; second appui : action.
+  return [confirming, (action) => { if (!confirming) { setUntil(Date.now() + 5000); return; } setUntil(0); action(); }];
+}
+
+const PHASES = ['Incubation (retournement)', 'Éclosion (sans retournement)', 'Perso (consignes manuelles)'];
+
+function CycleScreen({ reading, send, back, clock, go, cycle, profile }) {
+  const r = reading ?? {};
+  const [confirming, confirm] = useConfirm();
+  const day = isNum(r.incubation_day) ? r.incubation_day : 0;
+  const total = cycle?.total || profile?.duration_days;
+  const name = cycle?.species || profile?.name || '—';
+  const phase = r.phase_auto === false ? PHASES[2] : day <= 0 ? 'Auto, en attente du démarrage' : PHASES[r.phase] ?? '—';
+  return (
+    <>
+      <Title text="Incubation" clock={clock} />
+      <T x={12} y={50} font="body" color={C.blue}>{`Profil : ${name}`}</T>
+      <T x={12} y={72} font="body" color={day > 0 ? C.green : C.amber}>
+        {day > 0 ? `Jour ${day}${total ? ` / ${total}   (reste ${Math.max(0, total - day)} j)` : ''}` : 'Incubation non démarrée'}
+      </T>
+      <T x={12} y={94}>{`Phase : ${phase}`}</T>
+      <T x={12} y={114} color={C.soft}>{`Consignes : ${isNum(r.target_temperature) ? `${comma(r.target_temperature)} °C` : '--'}  ${isNum(r.target_humidity) ? `${Math.round(r.target_humidity)} %` : '--'}`}</T>
+      <T x={12} y={134} color={C.soft}>{`Retournement : ${r.turn_auto === false ? 'arrêté' : isNum(r.turn_interval_h) ? `toutes les ${r.turn_interval_h} h` : '--'}`}</T>
+      <Btn x={8} y={152} w={96} h={44} label="Profils" font="body" onPress={() => go('profiles')} />
+      <Btn x={108} y={152} w={100} h={44} label={r.phase_auto === false ? 'Phase PERSO' : 'Phase AUTO'} font="body"
+        onPress={() => send('phase', 'phase_auto', r.phase_auto === false ? 'on' : 'off', 'Phases automatiques')} />
+      <Btn x={212} y={152} w={100} h={44} label={confirming ? 'Confirmer ?' : day > 0 ? 'Arrêter' : 'Démarrer'} font="body"
+        fill={confirming ? '#e6700a' : day > 0 ? C.card : C.green} color={confirming || day <= 0 ? C.white : C.red}
+        onPress={() => confirm(() => send('cycle', 'cycle', day > 0 ? 'stop' : String(Math.floor(Date.now() / 1000)),
+          day > 0 ? 'Arrêt de l’incubation' : 'Début de l’incubation'))} />
+      <Back onPress={back} />
+    </>
+  );
+}
+
+const hatchTemp = (p) => Number(p.temp_min);
+const incubTemp = (p) => Math.round(((Number(p.temp_min) + Number(p.temp_max)) / 2) * 10) / 10;
+const midHum = (a, b) => Math.round((Number(a) + Number(b)) / 2);
+
+function ProfilesScreen({ send, back, clock, profiles, profile, onChoose, go }) {
+  const list = (profiles?.length ? profiles : BUILTIN_PROFILES).slice(0, 8);
+  const [sel, setSel] = useState(() => Math.max(0, list.findIndex((p) => p.name === profile?.name)));
+  const p = list[sel] ?? list[0];
+  const choose = () => {
+    const action = profileCommandAction(p);
+    if (!action) return;
+    send('profile', 'profile', action, 'Profil d’incubation');
+    const name = String(p.name).trim().slice(0, 24).trim();
+    if (name.length >= 2 && !/["\\]/.test(name)) send('profileName', 'profile_name', name, 'Nom du profil');
+    onChoose?.(p);
+  };
+  return (
+    <>
+      <Title text="Profils" clock={clock} />
+      {list.map((item, index) => {
+        const y = 38 + index * 20;
+        const active = item.name === profile?.name;
+        return (
+          <g key={item.id ?? item.name} onClick={() => setSel(index)} className="tft-press cursor-pointer" role="button" aria-label={item.name}>
+            <rect x={8} y={y + 1} width={146} height={18} rx={5} fill={index === sel ? C.blueLt : C.bg} stroke={index === sel ? C.blueBd : 'none'} />
+            <T x={14} y={y + 10} color={active ? C.blue : C.ink}>{item.name.length > 18 ? `${item.name.slice(0, 17)}.` : item.name}</T>
+            {active && <circle cx={146} cy={y + 10} r={3} fill={C.green} />}
+          </g>
+        );
+      })}
+      <line x1={156.5} x2={156.5} y1={40} y2={196} stroke={C.line} />
+      {p && (
+        <>
+          <T x={164} y={48}>{`Durée : ${p.duration_days} jours`}</T>
+          <T x={164} y={66}>{`Temp. : ${comma(incubTemp(p))} °C`}</T>
+          <T x={164} y={84}>{`Éclosion : ${comma(hatchTemp(p))} °C`}</T>
+          <T x={164} y={102}>{`Humidité : ${midHum(p.humidity_phase1_min, p.humidity_phase1_max)} / ${midHum(p.humidity_phase2_min, p.humidity_phase2_max)} %`}</T>
+          <T x={164} y={120}>{`Arrêt retourn. : J${p.turning_stop_day}`}</T>
+          <T x={164} y={138}>{`Retourn. : ${p.turn_interval_h ?? 1} h`}</T>
+        </>
+      )}
+      <Btn x={160} y={160} w={152} h={36} label="Choisir" fill={C.green} color={C.white} onPress={choose} />
+      <Btn x={8} y={204} w={148} h={32} label="Modifier" onPress={() => go('profEdit', p)} />
+      <Btn x={164} y={204} w={148} h={32} label="Retour" fill={C.yellow} color={C.blue} onPress={back} />
+    </>
+  );
+}
+
+// Modifier un profil (tous ses paramètres) puis l'envoyer à la couveuse.
+function ProfileEditScreen({ send, back, clock, base }) {
+  const start = base ?? BUILTIN_PROFILES[0];
+  const [d, setD] = useState(() => ({
+    days: Number(start.duration_days), temp: incubTemp(start), hatch: hatchTemp(start),
+    hum1: midHum(start.humidity_phase1_min, start.humidity_phase1_max), hum2: midHum(start.humidity_phase2_min, start.humidity_phase2_max),
+    stop: Number(start.turning_stop_day), turn: Number(start.turn_interval_h ?? 1),
+  }));
+  const step = (key, delta, min, max, decimals = 0) => setD((cur) => {
+    const value = Math.round(clamp(cur[key] + delta, min, max) * 10 ** decimals) / 10 ** decimals;
+    const next = { ...cur, [key]: value };
+    if (next.stop > next.days) next.stop = next.days;
+    return next;
+  });
+  const rows = [
+    ['Durée (jours)', 'days', 1, 1, 60, 0], ['Température (C)', 'temp', 0.1, 30, 40, 1], ['Éclosion (C)', 'hatch', 0.1, 30, 40, 1],
+    ['Humidité incub. %', 'hum1', 1, 30, 90, 0], ['Humidité éclos. %', 'hum2', 1, 30, 90, 0],
+    ['Arrêt retourn. (j)', 'stop', 1, 1, 60, 0], ['Retournement (h)', 'turn', 1, 1, 24, 0],
+  ];
+  const apply = () => {
+    const action = [d.days, Math.round(d.temp * 10), Math.round(d.hatch * 10), d.hum1, d.hum2, Math.min(d.stop, d.days), d.turn].join(',');
+    send('profile', 'profile', action, 'Profil d’incubation modifié');
+  };
+  return (
+    <>
+      <Title text="Modifier le profil" clock={clock} />
+      {rows.map(([label, key, delta, min, max, decimals], index) => (
+        <Row key={key} index={index} y0={38} pitch={23} label={label} value={decimals ? d[key].toFixed(1) : String(d[key])}
+          onMinus={() => step(key, -delta, min, max, decimals)} onPlus={() => step(key, delta, min, max, decimals)} />
+      ))}
+      <Btn x={8} y={204} w={148} h={32} label="Envoyer" fill={C.green} color={C.white} onPress={() => { apply(); back(); }} />
+      <Btn x={164} y={204} w={148} h={32} label="Retour" fill={C.yellow} color={C.blue} onPress={back} />
+    </>
+  );
+}
+
+function SystemScreen({ info, send, back, clock }) {
+  const [rebooting, confirmReboot] = useConfirm();
+  const [wiping, confirmWipe] = useConfirm();
+  const token = () => String(Math.floor(Date.now() / 1000));
   return (
     <>
       <Title text="Système" clock={clock} />
       <T x={12} y={50} font="body">{`Logiciel v${info?.fw ?? '?'}`}</T>
       <T x={12} y={74} font="body" color={info?.role === 'master' ? C.green : C.ink}>{`${info?.role === 'master' ? 'MASTER' : info?.role === 'slave' ? 'SLAVE' : 'Couveuse'} ${info?.number ?? ''}`}</T>
       <T x={12} y={98} font="body" color={C.soft}>{info?.name ?? ''}</T>
-      <Btn x={8} y={152} w={304} h={44} label={confirming ? 'Confirmer le redémarrage ?' : 'Redémarrer'}
-        fill={confirming ? C.red : C.card} color={confirming ? C.white : C.ink}
-        onPress={() => {
-          if (!confirming) { setConfirmUntil(Date.now() + 5000); return; }
-          setConfirmUntil(0);
-          send('reboot', 'reboot', String(Math.floor(Date.now() / 1000)), 'Redémarrage');
-        }} />
+      <Btn x={8} y={152} w={150} h={44} label={rebooting ? 'Confirmer ?' : 'Redémarrer'} font="body"
+        fill={rebooting ? '#e6700a' : C.card} color={rebooting ? C.white : C.ink}
+        onPress={() => confirmReboot(() => send('reboot', 'reboot', token(), 'Redémarrage'))} />
+      <Btn x={162} y={152} w={150} h={44} label={wiping ? 'Confirmer ?' : 'État d’usine'} font="body"
+        fill={wiping ? C.red : C.card} color={wiping ? C.white : C.red}
+        onPress={() => confirmWipe(() => send('factory', 'factory_reset', token(), 'Remise à l’état d’usine'))} />
       <Back onPress={back} />
     </>
   );
@@ -458,19 +593,26 @@ function SystemScreen({ info, send, back, clock }) {
 // reading : dernière mesure (champs de l'API). readingAt : date de cette mesure.
 // send(key, actuator, action, label) : envoi d'un ordre. alarms : [{ label, when, active }].
 export default function TftScreen({
-  reading, readingAt, send, alarms, info, apOn, online, onOpenNetwork, readOnly, initialScreen = 'dash', aspect, cycle,
+  reading, readingAt, send, alarms, info, apOn, online, onOpenNetwork, readOnly, initialScreen = 'dash', aspect, cycle, profiles,
 }) {
   const [screen, setScreen] = useState(initialScreen);
   const [backTo, setBackTo] = useState('menu');
+  const [editBase, setEditBase] = useState(null);
+  const [chosen, setChosen] = useState(null);  // profil choisi depuis cet écran (la couveuse ne le renvoie pas)
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(timer); }, []);
 
-  const go = (target) => {
+  const go = (target, data) => {
     if (target === 'dash' || target === 'menu') { setScreen(target); return; }
-    setBackTo(screen === 'dash' ? 'dash' : 'menu');
+    if (target === 'profEdit') { setEditBase(data ?? null); setBackTo('profiles'); setScreen(target); return; }
+    setBackTo(screen === 'dash' ? 'dash' : screen === 'cycle' && target === 'profiles' ? 'cycle' : 'menu');
     setScreen(target);
   };
-  const back = () => setScreen(backTo);
+  const back = () => {
+    if (screen === 'profEdit') { setBackTo('menu'); setScreen('profiles'); return; }
+    setScreen(backTo);
+  };
+  const profile = chosen ?? (cycle?.species ? (profiles ?? BUILTIN_PROFILES).find((p) => p.name === cycle.species) ?? { name: cycle.species } : null);
   const deviceNow = useMemo(() => {
     if (!isNum(reading?.device_time) || !readingAt) return now;
     const offset = reading.device_time * 1000 - new Date(readingAt).getTime();
@@ -502,6 +644,9 @@ export default function TftScreen({
         {screen === 'wifi' && <WifiScreen apOn={apOn} online={online} back={back} clock={clock} onOpenNetwork={onOpenNetwork} />}
         {screen === 'alarms' && <AlarmScreen alarms={alarms} back={back} clock={clock} />}
         {screen === 'system' && <SystemScreen info={info} send={act} back={back} clock={clock} />}
+        {screen === 'cycle' && <CycleScreen {...common} go={go} cycle={cycle} profile={profile} />}
+        {screen === 'profiles' && <ProfilesScreen {...common} go={go} profiles={profiles} profile={profile} onChoose={setChosen} />}
+        {screen === 'profEdit' && <ProfileEditScreen {...common} base={editBase} />}
       </Frame>
     </svg>
   );

@@ -8,6 +8,7 @@
 #include "config.h"
 #include "control.h"
 #include "identity.h"
+#include "profile.h"
 #include "net.h"
 #include "sensors.h"
 #include "settings.h"
@@ -175,7 +176,24 @@ CmdResult LocalIncubator::execute(Actuator actuator, const char* action, uint8_t
       if (epoch < 1577836800UL || epoch > 4102444800UL) return fail(detail, core::CD_INVALID_VALUE);
       S.startEpoch = (uint32_t)epoch;
       S.lastTurnEpoch = Sensors::nowEpoch();  // premier retournement un intervalle plus tard
+      S.phaseAuto = true;                     // phases du profil actif
+      S.turnAuto = true;
+      S.turnIntervalH = Profiles::active.turnH;
       settingsSave();
+      return CmdResult::Succeeded;
+    }
+    case Actuator::Profile: {
+      Profile p = Profiles::active;
+      if (!Profiles::parse(action, p)) return fail(detail, core::CD_INVALID_VALUE);
+      Profiles::active = p;
+      Profiles::save();
+      if (S.startEpoch) { S.turnIntervalH = p.turnH; settingsSave(); }  // cycle en cours : intervalle du profil
+      return CmdResult::Succeeded;
+    }
+    case Actuator::ProfileName: {
+      if (!core::validName(action) || strlen(action) < 2) return fail(detail, core::CD_INVALID_VALUE);
+      strlcpy(Profiles::active.name, action, sizeof(Profiles::active.name));
+      Profiles::save();
       return CmdResult::Succeeded;
     }
     case Actuator::SetName: {

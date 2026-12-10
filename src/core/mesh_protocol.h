@@ -119,6 +119,7 @@ enum class Actuator : uint8_t {
   // Entretien a distance (memes actions que la page Systeme locale).
   Reboot = 11, FactoryReset = 12, SetName = 13,
   Cycle = 14,  // debut de l'incubation (heure) ou "stop"
+  Profile = 15, ProfileName = 16,  // profil d'incubation recu de l'application
 };
 Actuator actuatorFromName(const char* name);
 const char* actuatorName(Actuator a);

@@ -160,7 +160,7 @@ bool acceptFrame(ReplayState& s, const FrameHeader& h, uint32_t myBoot, bool req
 static const char* const ACTUATOR_NAMES[] = {
   "", "pump", "turning_motor", "mixing_fan", "debug_led", "turn_auto",
   "phase_auto", "turn_interval", "temp_setpoint", "hum_setpoint", "set_time",
-  "reboot", "factory_reset", "set_name", "cycle",
+  "reboot", "factory_reset", "set_name", "cycle", "profile", "profile_name",
 };
 Actuator actuatorFromName(const char* name) {
   if (!name) return Actuator::Unknown;
