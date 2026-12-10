@@ -135,11 +135,15 @@ function Title({ text, clock }) {
 
 const Back = ({ onPress, x = 8, w = 304 }) => <Btn x={x} y={204} w={w} h={32} label="Retour" fill={C.yellow} color={C.blue} onPress={onPress} />;
 
-function Dashboard({ reading, now, secondsLeft, apOn, online, go }) {
+function Dashboard({ reading, now, secondsLeft, apOn, online, go, cycle }) {
   const r = reading ?? {};
-  const day = isNum(r.incubation_day) ? r.incubation_day : 0;
-  const countdown = r.phase_auto !== false;
-  const dayValue = day <= 0 ? '--' : String(countdown ? Math.max(0, INCUBATION_DAYS - day) : day);
+  // Jour compté par la couveuse ; à défaut, celui du cycle enregistré en ligne.
+  const boardDay = isNum(r.incubation_day) ? r.incubation_day : 0;
+  const day = boardDay > 0 ? boardDay : (cycle?.day ?? 0);
+  const total = cycle?.total || INCUBATION_DAYS;
+  const countdown = r.phase_auto !== false || (boardDay <= 0 && day > 0);
+  const dayValue = day <= 0 ? '--' : String(countdown ? Math.max(0, total - day) : day);
+  const species = cycle?.species || (countdown ? 'Poule' : 'Perso');
   const sensorOk = !r.sensor_fault && isNum(r.temperature);
   const alarm = topAlarm(reading);
   const hot = r.temp_high_alarm || r.temp_low_alarm;
@@ -177,7 +181,7 @@ function Dashboard({ reading, now, secondsLeft, apOn, online, go }) {
     <>
       <T x={10} y={18} color={C.ink}>{countdown ? 'Jour restant : ' : 'Jour : '}<tspan style={F.body} fill={C.blue}>{dayValue}</tspan></T>
       <Egg x={132} y={18} r={6} c={C.egg} />
-      <T x={141} y={18} color={C.blue}>{countdown ? 'Poule' : 'Perso'}</T>
+      <T x={141} y={18} color={C.blue}>{species.length > 9 ? `${species.slice(0, 8)}.` : species}</T>
       <Clock x={195} y={11} r={6} c={C.ink} />
       <T x={203} y={11}>{time}</T>
       <rect x={190} y={21} width={11} height={9} fill={C.ink} /><rect x={191} y={24} width={9} height={5} fill={C.bg} />
@@ -360,6 +364,14 @@ function WaterScreen({ reading, send, back, clock }) {
 
 function ClockScreen({ reading, now, send, back, clock }) {
   const r = reading ?? {};
+  const [confirmUntil, setConfirmUntil] = useState(0);
+  const confirming = Date.now() < confirmUntil;
+  useEffect(() => {
+    if (!confirming) return undefined;
+    const timer = setTimeout(() => setConfirmUntil(0), confirmUntil - Date.now());
+    return () => clearTimeout(timer);
+  }, [confirming, confirmUntil]);
+  const started = isNum(r.incubation_day) && r.incubation_day > 0;
   const device = isNum(r.device_time) ? new Date(r.device_time * 1000) : null;
   const fmt = (d) => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}  ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   return (
@@ -367,10 +379,20 @@ function ClockScreen({ reading, now, send, back, clock }) {
       <Title text="Horloge" clock={clock} />
       <T x={12} y={56} font="body" color={C.soft}>Couveuse</T>
       <T x={12} y={78} font="med" color={C.blue}>{device ? fmt(device) : 'inconnue'}</T>
-      <T x={12} y={108} font="body" color={C.soft}>Ce téléphone</T>
-      <T x={12} y={130} font="med">{fmt(now)}</T>
-      <Btn x={8} y={160} w={304} h={34} label="Mettre à l’heure" fill={C.green} color={C.white}
+      <T x={12} y={102} font="body" color={C.soft}>Ce téléphone</T>
+      <T x={12} y={122} font="med">{fmt(now)}</T>
+      <T x={12} y={146} color={started ? C.green : C.amber}>{started ? `Incubation : jour ${r.incubation_day}` : 'Incubation non démarrée'}</T>
+      <Btn x={8} y={160} w={96} h={34} label="Mettre à l’heure" fill={C.green} color={C.white} font="small"
         onPress={() => send('clock', 'set_time', String(Math.floor(Date.now() / 1000)), 'Mise à l’heure')} />
+      <Btn x={108} y={160} w={100} h={34} label={r.phase_auto === false ? 'Phase PERSO' : 'Phase AUTO'} font="small"
+        onPress={() => send('phase', 'phase_auto', r.phase_auto === false ? 'on' : 'off', 'Phases automatiques')} />
+      <Btn x={212} y={160} w={100} h={34} label={confirming ? 'Confirmer ?' : started ? 'Redémarrer' : 'Démarrer'} font="small"
+        fill={confirming ? '#e6700a' : C.card} color={confirming ? C.white : C.ink}
+        onPress={() => {
+          if (!confirming) { setConfirmUntil(Date.now() + 5000); return; }
+          setConfirmUntil(0);
+          send('cycle', 'cycle', String(Math.floor(Date.now() / 1000)), 'Début de l’incubation');
+        }} />
       <Back onPress={back} />
     </>
   );
@@ -436,7 +458,7 @@ function SystemScreen({ info, send, back, clock }) {
 // reading : dernière mesure (champs de l'API). readingAt : date de cette mesure.
 // send(key, actuator, action, label) : envoi d'un ordre. alarms : [{ label, when, active }].
 export default function TftScreen({
-  reading, readingAt, send, alarms, info, apOn, online, onOpenNetwork, readOnly, initialScreen = 'dash', aspect,
+  reading, readingAt, send, alarms, info, apOn, online, onOpenNetwork, readOnly, initialScreen = 'dash', aspect, cycle,
 }) {
   const [screen, setScreen] = useState(initialScreen);
   const [backTo, setBackTo] = useState('menu');
@@ -470,7 +492,7 @@ export default function TftScreen({
     <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} className="block h-full w-full select-none" role="img" aria-label="Écran de la couveuse">
       <style>{'.tft-press:active{opacity:.6}'}</style>
       <Frame vb={vb}>
-        {screen === 'dash' && <Dashboard reading={reading} now={deviceNow} secondsLeft={secondsLeft} apOn={apOn} online={online} go={go} />}
+        {screen === 'dash' && <Dashboard reading={reading} now={deviceNow} secondsLeft={secondsLeft} apOn={apOn} online={online} go={go} cycle={cycle} />}
         {screen === 'menu' && <Menu go={go} clock={clock} />}
         {screen === 'temp' && <TempScreen {...common} />}
         {screen === 'hum' && <HumScreen {...common} />}

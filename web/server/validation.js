@@ -176,6 +176,8 @@ const COMMAND_RULES = {
   reboot: (action) => /^\d{10}$/.test(action),
   factory_reset: (action) => /^\d{10}$/.test(action),
   set_name: isValidModuleName,
+  cycle: (action) => action === 'stop' || (/^\d{10}$/.test(action)
+    && Number(action) >= 1577836800 && Number(action) <= 4102444800),
 };
 
 export function validateCommand(actuator, action) {

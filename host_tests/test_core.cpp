@@ -304,6 +304,7 @@ static void testProtocol() {
   CHECK(std::string(actuatorName(Actuator::SetTime)) == "set_time");
   CHECK(actuatorFromName("reboot") == Actuator::Reboot);
   CHECK(actuatorFromName("factory_reset") == Actuator::FactoryReset);
+  CHECK(actuatorFromName("cycle") == Actuator::Cycle);
   CHECK(std::string(actuatorName(Actuator::SetName)) == "set_name");
 
   // Nom de couveuse (24 octets, UTF-8) transmis au SLAVE sans perte.

@@ -478,6 +478,11 @@ async function incubatorRoutes(ctx) {
         [cycleId, incubatorId, profile.id, startDate, endDate],
       );
       await logEvent(db, incubatorId, 'cycle', `Cycle démarré : ${profile.payload.name}`, user.email);
+      // La couveuse compte ses jours elle-même (écran, phases) : début transmis.
+      // Démarré aujourd'hui : maintenant ; sinon minuit (UTC) du jour choisi.
+      const startEpoch = startDate === new Date().toISOString().slice(0, 10)
+        ? Math.floor(Date.now() / 1000) : Math.floor(new Date(`${startDate}T00:00:00Z`).getTime() / 1000);
+      await createCommand(db, incubatorId, 'cycle', String(startEpoch), user.email, { requireDevice: false });
       return [201, {
         cycle: { id: cycleId, start_date: startDate, end_date: endDate },
         species_profile: profile.payload,
@@ -494,6 +499,7 @@ async function incubatorRoutes(ctx) {
       );
       if (!updated.rowCount) throw new ApiError(404, 'Aucun cycle actif.');
       await logEvent(db, incubatorId, 'cycle', `Cycle ${action === 'stop' ? 'arrêté' : 'annulé'}`, user.email);
+      await createCommand(db, incubatorId, 'cycle', 'stop', user.email, { requireDevice: false });
       return [200, { status }];
     }
   }

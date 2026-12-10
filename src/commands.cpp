@@ -163,6 +163,21 @@ CmdResult LocalIncubator::execute(Actuator actuator, const char* action, uint8_t
       return systemRestart(action, false, detail);
     case Actuator::FactoryReset:
       return systemRestart(action, true, detail);
+    case Actuator::Cycle: {
+      // Debut de l'incubation (jour 1 a cette heure) ou arret ("stop").
+      if (strcmp(action, "stop") == 0) {
+        S.startEpoch = 0;
+        settingsSave();
+        return CmdResult::Succeeded;
+      }
+      if (!allDigits(action, 10, 10)) return fail(detail, core::CD_INVALID_VALUE);
+      const unsigned long epoch = strtoul(action, nullptr, 10);
+      if (epoch < 1577836800UL || epoch > 4102444800UL) return fail(detail, core::CD_INVALID_VALUE);
+      S.startEpoch = (uint32_t)epoch;
+      S.lastTurnEpoch = Sensors::nowEpoch();  // premier retournement un intervalle plus tard
+      settingsSave();
+      return CmdResult::Succeeded;
+    }
     case Actuator::SetName: {
       const char* error = Identity::setName(action);
       if (!error) return CmdResult::Succeeded;

@@ -21,6 +21,7 @@ export default function Ecran() {
   const { commands, send } = useCommands(selectedIncubatorId);
   const [details, setDetails] = useState(null);
   const [alarms, setAlarms] = useState([]);
+  const [cycle, setCycle] = useState(null);
 
   useEffect(() => {
     if (!selectedIncubatorId) return undefined;
@@ -28,10 +29,14 @@ export default function Ecran() {
     const load = () => Promise.all([
       apiClient.getIncubator(selectedIncubatorId).catch(() => null),
       apiClient.getIncubatorAlarms(selectedIncubatorId).catch(() => []),
-    ]).then(([incubator, list]) => {
+      apiClient.getCycle(selectedIncubatorId).catch(() => null),
+    ]).then(([incubator, list, current]) => {
       if (!alive) return;
       setDetails(incubator);
       setAlarms(list);
+      setCycle(current?.cycle ? {
+        day: current.current_day, total: current.total_days, species: current.species_profile?.name ?? current.species_profile?.nom,
+      } : null);
     });
     load();
     const timer = setInterval(load, 60000);
@@ -55,6 +60,7 @@ export default function Ecran() {
         commands={commands}
         send={send}
         alarms={list}
+        cycle={cycle}
         info={{
           fw: selectedIncubator.fw_version, role: selectedIncubator.device_role,
           number: displayNumber(selectedIncubator.hardware_id, selectedIncubator.id), name: selectedIncubator.nom,
