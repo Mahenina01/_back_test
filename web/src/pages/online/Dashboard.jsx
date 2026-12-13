@@ -13,7 +13,7 @@ import {
 import { useIncubator } from '../../context/IncubatorContext';
 import { useAuth } from '../../hooks/useAuth';
 import {
-  filterGroups, groupByMaster, matchesFilter, STATUS_FILTERS,
+  filterGroups, groupByMaster, matchesFilter, ROLE_FILTERS, STATUS_FILTERS,
 } from '../../lib/fleet';
 import { couveuseNumber, displayNumber, formatRelative } from '../../lib/format';
 import { severityInfo } from '../../lib/severity';
@@ -51,7 +51,7 @@ const plural = (count, word) => `${count} ${word}${count > 1 ? 'S' : ''}`;
 // Un réseau : le MASTER en tête, ses SLAVES reliées en dessous par un trait.
 // Filtre actif : masterShown = false n'affiche que l'en-tête du MASTER, pour situer ses SLAVES.
 function Network({
-  master, slaves, trends, onOpen, masterShown = true, totalSlaves = slaves.length,
+  master, slaves, trends, onOpen, masterShown = true, totalSlaves = slaves.length, slavesHidden = false,
 }) {
   const number = master.number ?? displayNumber(master.hardware_id, master.id);
   return (
@@ -64,14 +64,14 @@ function Network({
         <span className="num text-caption text-ink-soft">N° {number}</span>
         <Badge tone={totalSlaves ? 'brand' : 'outline'} size="sm" className="ml-auto">
           {!totalSlaves ? 'Aucune SLAVE reliée'
-            : slaves.length < totalSlaves ? `${slaves.length} sur ${plural(totalSlaves, 'SLAVE')}`
+            : !slavesHidden && slaves.length < totalSlaves ? `${slaves.length} sur ${plural(totalSlaves, 'SLAVE')}`
               : `${plural(totalSlaves, 'SLAVE')} reliée${totalSlaves > 1 ? 's' : ''}`}
         </Badge>
       </header>
 
       {masterShown
         ? <IncubatorCard incubator={master} trend={trends[master.id]} onOpen={() => onOpen(master)} />
-        : <p className="text-caption italic text-ink-soft">Le MASTER ne correspond pas au filtre ; seules ses SLAVES trouvées sont affichées.</p>}
+        : <p className="text-caption italic text-ink-soft">Seules les SLAVES de ce MASTER qui correspondent au filtre sont affichées.</p>}
 
       {slaves.length > 0 && (
         <div className="ml-3 border-l-2 border-brand/40 pl-3 pt-3 sm:ml-6 sm:pl-5">
@@ -94,7 +94,7 @@ function Network({
 
 // Barre de filtre : recherche, état, MASTER. Les choix restent dans l'adresse de la page.
 function FilterBar({
-  filter, setFilter, counts, masters, active, onReset,
+  filter, setFilter, counts, roleCounts, masters, active, onReset,
 }) {
   return (
     <div className="mb-4 flex flex-col gap-2 rounded-card border border-line bg-surface p-3 shadow-card lg:flex-row lg:flex-wrap lg:items-center">
@@ -109,6 +109,13 @@ function FilterBar({
           className="input-field pl-9"
         />
       </label>
+      <Segmented
+        size="sm"
+        label="Type de couveuse"
+        value={filter.role}
+        onChange={(role) => setFilter({ role })}
+        options={Object.entries(ROLE_FILTERS).map(([value, { label }]) => ({ value, label, count: roleCounts[value] }))}
+      />
       <Segmented
         size="sm"
         label="État des couveuses"
@@ -193,19 +200,24 @@ export default function Dashboard() {
   const filter = {
     query: params.get('q') || '',
     status: STATUS_FILTERS[params.get('etat')] ? params.get('etat') : 'all',
+    role: ROLE_FILTERS[params.get('type')] ? params.get('type') : 'all',
     master: groups.networks.some((network) => String(network.master.id) === params.get('master')) ? params.get('master') : '',
   };
-  const filterActive = Boolean(filter.query.trim() || filter.status !== 'all' || filter.master);
+  const filterActive = Boolean(filter.query.trim() || filter.status !== 'all' || filter.role !== 'all' || filter.master);
   const setFilter = (change) => {
     const next = { ...filter, ...change };
     const query = {};
     if (next.query) query.q = next.query;
     if (next.status !== 'all') query.etat = next.status;
+    if (next.role !== 'all') query.type = next.role;
     if (next.master) query.master = next.master;
     setParams(query, { replace: true });
   };
   const counts = Object.fromEntries(Object.keys(STATUS_FILTERS).map((status) => [
-    status, incubators.filter((item) => matchesFilter(item, { query: filter.query, status })).length,
+    status, incubators.filter((item) => matchesFilter(item, { query: filter.query, role: filter.role, status })).length,
+  ]));
+  const roleCounts = Object.fromEntries(Object.keys(ROLE_FILTERS).map((role) => [
+    role, incubators.filter((item) => matchesFilter(item, { query: filter.query, status: filter.status, role })).length,
   ]));
   const { networks, orphans, unlinked } = filterGroups(groups, filter);
   const shownCount = networks.reduce((sum, network) => sum + (network.masterShown ? 1 : 0) + network.slaves.length, 0) + orphans.length + unlinked.length;
@@ -260,20 +272,23 @@ export default function Dashboard() {
                 filter={filter}
                 setFilter={setFilter}
                 counts={counts}
+                roleCounts={roleCounts}
                 masters={groups.networks.map((network) => network.master)}
                 active={filterActive}
                 onReset={() => setParams({}, { replace: true })}
               />
               {shownCount === 0 && (
                 <Card>
-                  <EmptyState icon={Search} title="Aucune couveuse ne correspond au filtre" description="Changez la recherche ou l'état choisi."
+                  <EmptyState icon={Search} title="Aucune couveuse ne correspond au filtre" description="Changez la recherche, le type ou l'état choisi."
                     action={<Button icon={X} onClick={() => setParams({}, { replace: true })}>Effacer le filtre</Button>} />
                 </Card>
               )}
               {/* Un bloc par MASTER : ses SLAVES sont rangées dessous, reliées par un trait. */}
               <div className="space-y-5">
-                {networks.map(({ master, slaves, masterShown, totalSlaves }) => (
-                  <Network key={master.id} master={master} slaves={slaves} masterShown={masterShown} totalSlaves={totalSlaves} trends={trends} onOpen={open} />
+                {networks.map(({
+                  master, slaves, masterShown, totalSlaves, slavesHidden,
+                }) => (
+                  <Network key={master.id} master={master} slaves={slaves} masterShown={masterShown} totalSlaves={totalSlaves} slavesHidden={slavesHidden} trends={trends} onOpen={open} />
                 ))}
                 <OtherGroup
                   icon={Link2Off}

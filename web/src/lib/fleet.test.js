@@ -67,6 +67,17 @@ describe('filtres du tableau de bord', () => {
     expect(result.unlinked).toEqual([]);
   });
 
+  it('filtre par type MASTER ou SLAVE', () => {
+    const masters = filterGroups(groups, { role: 'master' });
+    expect(masters.networks.map((n) => [n.master.id, n.masterShown, n.slaves.length, n.slavesHidden])).toEqual([[1, true, 0, true], [4, true, 0, true]]);
+    expect(masters.unlinked).toEqual([]);
+    const slaves = filterGroups(groups, { role: 'slave' });
+    expect(slaves.networks.map((n) => [n.master.id, n.masterShown, n.slaves.map((x) => x.id)])).toEqual([[1, false, [2, 3]]]);
+    expect(slaves.unlinked).toEqual([]);
+    expect(matchesFilter(canard, { role: 'slave', status: 'alerts' })).toBe(true);
+    expect(matchesFilter(canard, { role: 'master' })).toBe(false);
+  });
+
   it('sans filtre, tout reste visible', () => {
     const result = filterGroups(groups, {});
     expect(result.networks.map((n) => [n.master.id, n.masterShown, n.slaves.length])).toEqual([[1, true, 2], [4, true, 0]]);

@@ -26,11 +26,18 @@ export const STATUS_FILTERS = {
   running: { label: 'Incubation en cours', test: (item) => Boolean(item.cycle) },
 };
 
+export const ROLE_FILTERS = {
+  all: { label: 'Tous', test: () => true },
+  master: { label: 'MASTER', test: (item) => item.device_role === 'master' },
+  slave: { label: 'SLAVE', test: (item) => item.device_role === 'slave' },
+};
+
 const normalize = (text) => String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 // Recherche par nom ou numéro (INCUB-XXXXXX), sans tenir compte des accents ni de la casse.
-export function matchesFilter(item, { query = '', status = 'all' } = {}) {
+export function matchesFilter(item, { query = '', status = 'all', role = 'all' } = {}) {
   if (!(STATUS_FILTERS[status] || STATUS_FILTERS.all).test(item)) return false;
+  if (!(ROLE_FILTERS[role] || ROLE_FILTERS.all).test(item)) return false;
   const words = normalize(query).trim().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const hw = String(item.hardware_id ?? '').replace(/[^0-9a-f]/gi, '');
@@ -42,6 +49,7 @@ export function matchesFilter(item, { query = '', status = 'all' } = {}) {
 // de ses SLAVES correspond ; masterShown dit si la carte du MASTER elle-même
 // correspond (sinon seul son en-tête est affiché, pour situer les SLAVES).
 // `master` : identifiant d'un MASTER pour n'afficher que son réseau ('' = tous).
+// slavesHidden : les SLAVES sont masquées par le type choisi (MASTER seuls).
 export function filterGroups({ networks, orphans, unlinked }, filter = {}) {
   const keep = (item) => matchesFilter(item, filter);
   const chosen = filter.master ? String(filter.master) : '';
@@ -53,6 +61,7 @@ export function filterGroups({ networks, orphans, unlinked }, filter = {}) {
         masterShown: keep(network.master),
         slaves: network.slaves.filter(keep),
         totalSlaves: network.slaves.length,
+        slavesHidden: filter.role === 'master',
       }))
       .filter((network) => network.masterShown || network.slaves.length),
     orphans: chosen ? [] : orphans.filter(keep),
