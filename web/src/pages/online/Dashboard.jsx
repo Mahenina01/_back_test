@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
 import {
-  Activity, AlertTriangle, Bell, CheckCircle2, Egg, History, Plus, Router, WifiOff,
+  Activity, AlertTriangle, Bell, CheckCircle2, Egg, History, Link2Off, Plus, Router, WifiOff,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
@@ -12,7 +12,8 @@ import {
 } from '../../components/ui';
 import { useIncubator } from '../../context/IncubatorContext';
 import { useAuth } from '../../hooks/useAuth';
-import { formatRelative } from '../../lib/format';
+import { groupByMaster } from '../../lib/fleet';
+import { couveuseNumber, displayNumber, formatRelative } from '../../lib/format';
 import { severityInfo } from '../../lib/severity';
 import { apiClient } from '../../services/cloud/apiClient';
 import { eventMessage, eventTypeLabel } from '../../lib/activity';
@@ -39,6 +40,65 @@ function Onboarding() {
         ))}
       </ol>
     </Card>
+  );
+}
+
+const cardsGrid = 'grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,34rem),1fr))]';
+const plural = (count, word) => `${count} ${word}${count > 1 ? 'S' : ''}`;
+
+// Un réseau : le MASTER en tête, ses SLAVES reliées en dessous par un trait.
+function Network({ master, slaves, trends, onOpen }) {
+  const number = master.number ?? displayNumber(master.hardware_id, master.id);
+  return (
+    <section aria-label={`MASTER ${master.nom} et ses SLAVES`} className="rounded-card border-2 border-brand/30 bg-surface-muted/60 p-3 sm:p-4">
+      <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand-ink"><Router className="h-4 w-4" aria-hidden="true" /></span>
+        <h3 className="min-w-0 truncate text-lead font-semibold text-ink">
+          MASTER <span className="uppercase">{master.nom}</span>
+        </h3>
+        <span className="num text-caption text-ink-soft">N° {number}</span>
+        <Badge tone={slaves.length ? 'brand' : 'outline'} size="sm" className="ml-auto">
+          {slaves.length ? `${plural(slaves.length, 'SLAVE')} reliée${slaves.length > 1 ? 's' : ''}` : 'Aucune SLAVE reliée'}
+        </Badge>
+      </header>
+
+      <IncubatorCard incubator={master} trend={trends[master.id]} onOpen={() => onOpen(master)} />
+
+      {slaves.length > 0 && (
+        <div className="ml-3 border-l-2 border-brand/40 pl-3 pt-3 sm:ml-6 sm:pl-5">
+          <p className="mb-2 text-caption font-semibold uppercase tracking-wide text-brand-ink">
+            SLAVES de {master.nom}
+          </p>
+          <div className={cardsGrid}>
+            {slaves.map((slave) => (
+              <div key={slave.id} className="relative">
+                <span className="absolute -left-3 top-8 w-3 border-t-2 border-brand/40 sm:-left-5 sm:w-5" aria-hidden="true" />
+                <IncubatorCard incubator={slave} masterName={master.nom} trend={trends[slave.id]} onOpen={() => onOpen(slave)} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// Groupe à part (SLAVES sans MASTER dans le compte, couveuses sans carte).
+function OtherGroup({ icon: Icon, title, hint, items, trends, onOpen }) {
+  if (!items.length) return null;
+  return (
+    <section aria-label={title} className="rounded-card border border-dashed border-line-strong p-3 sm:p-4">
+      <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-surface-sunken text-ink-soft"><Icon className="h-4 w-4" aria-hidden="true" /></span>
+        <h3 className="text-lead font-semibold text-ink">{title}</h3>
+        <span className="text-caption text-ink-soft">{hint}</span>
+      </header>
+      <div className={cardsGrid}>
+        {items.map((item) => (
+          <IncubatorCard key={item.id} incubator={item} trend={trends[item.id]} onOpen={() => onOpen(item)} />
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -81,6 +141,8 @@ export default function Dashboard() {
   const withoutModule = incubators.filter((incubator) => incubator.link === 'no_device').length;
   const running = incubators.filter((incubator) => incubator.cycle).length;
   const firstName = user?.name?.split(' ')[0];
+  const { networks, orphans, unlinked } = groupByMaster(incubators);
+  const orphanMasters = [...new Set(orphans.map((slave) => couveuseNumber(slave.gateway_hardware_id)).filter(Boolean))];
 
   const open = (incubator) => { selectIncubator(incubator.id); navigate('/supervision'); };
 
@@ -113,17 +175,40 @@ export default function Dashboard() {
             </div>
           )}
 
-          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
-            <section aria-labelledby="fleet-title">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+            <section aria-labelledby="fleet-title" className="min-w-0">
               <div className="mb-3 flex items-center justify-between">
-                <h2 id="fleet-title" className="text-title text-ink">Mes couveuses</h2>
+                <div>
+                  <h2 id="fleet-title" className="text-title text-ink">Mes couveuses</h2>
+                  {networks.length > 0 && (
+                    <p className="text-caption text-ink-soft">
+                      {plural(networks.length, 'MASTER')} · {plural(total - networks.length - unlinked.length, 'SLAVE')}
+                    </p>
+                  )}
+                </div>
                 <Link to="/couveuses" className="text-body font-medium text-ink-soft hover:text-ink">Tout gérer</Link>
               </div>
-              {/* Une seule couveuse : pleine largeur ; plusieurs : côte à côte si la place le permet. */}
-              <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,34rem),1fr))]">
-                {incubators.map((incubator) => (
-                  <IncubatorCard key={incubator.id} incubator={incubator} trend={trends[incubator.id]} onOpen={() => open(incubator)} />
+              {/* Un bloc par MASTER : ses SLAVES sont rangées dessous, reliées par un trait. */}
+              <div className="space-y-5">
+                {networks.map(({ master, slaves }) => (
+                  <Network key={master.id} master={master} slaves={slaves} trends={trends} onOpen={open} />
                 ))}
+                <OtherGroup
+                  icon={Link2Off}
+                  title="SLAVES dont le MASTER n'est pas dans votre compte"
+                  hint={orphanMasters.length ? `MASTER N° ${orphanMasters.join(', ')}` : ''}
+                  items={orphans}
+                  trends={trends}
+                  onOpen={open}
+                />
+                <OtherGroup
+                  icon={Egg}
+                  title="Sans couveuse reliée"
+                  hint="À relier depuis Équipements"
+                  items={unlinked}
+                  trends={trends}
+                  onOpen={open}
+                />
               </div>
             </section>
 

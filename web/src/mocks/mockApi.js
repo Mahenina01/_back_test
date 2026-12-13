@@ -405,6 +405,7 @@ export async function getMockResponse(path, options = {}) {
         link: "online",
         hardware_id: `ESP32-24DCC3${(0xC1B2A8 + index * 0x111).toString(16).toUpperCase()}`,
         device_role: index === 0 ? "master" : "slave",
+        gateway_hardware_id: index === 0 ? null : `ESP32-24DCC3${(0xC1B2A8).toString(16).toUpperCase()}`,
         latest: {
           recorded_at: new Date(Date.now() - 5000).toISOString(),
           temperature: status.temperature,

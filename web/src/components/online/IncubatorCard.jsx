@@ -1,11 +1,11 @@
 import React from 'react';
 
 import {
-  AlertTriangle, ChevronRight, Clock, Droplets, Thermometer, TrendingDown, TrendingUp,
+  AlertTriangle, ChevronRight, Clock, CornerDownRight, Droplets, Thermometer, TrendingDown, TrendingUp,
 } from 'lucide-react';
 
 import {
-  cx, displayNumber, formatNumber, formatRelative, isNum,
+  couveuseNumber, cx, displayNumber, formatNumber, formatRelative, isNum,
 } from '../../lib/format';
 import Sparkline, { Ring } from '../charts/Sparkline';
 import Badge from '../ui/Badge';
@@ -70,7 +70,10 @@ export function RoleBadge({ role, size = 'sm' }) {
 
 // Carte de synthèse d'une couveuse : uniquement des données réellement reçues.
 // `trend` : points moyennés des dernières heures ({ temperature, humidity }).
-export default function IncubatorCard({ incubator, onOpen, trend = [] }) {
+// `masterName` : nom du MASTER qui pilote cette SLAVE (s'il est dans le compte).
+export default function IncubatorCard({
+  incubator, onOpen, trend = [], masterName,
+}) {
   const { latest, cycle } = incubator;
   const stale = !['online', 'local_ok'].includes(incubator.link);
   const alarms = incubator.active_alarms || 0;
@@ -87,6 +90,17 @@ export default function IncubatorCard({ incubator, onOpen, trend = [] }) {
               <RoleBadge role={incubator.device_role} />
               <span className="num">{incubator.device_role ? `N° ${incubator.number ?? displayNumber(incubator.hardware_id, incubator.id)}` : 'Aucune couveuse reliée'}</span>
             </p>
+            {incubator.device_role === 'slave' && (
+              <p className="mt-1 flex min-w-0 items-start gap-1 text-caption text-ink-soft">
+                <CornerDownRight className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-brand" aria-hidden="true" />
+                <span className="min-w-0 break-words">
+                  Pilotée par le MASTER{' '}
+                  <span className="font-semibold uppercase text-ink">
+                    {masterName || (couveuseNumber(incubator.gateway_hardware_id) ? `N° ${couveuseNumber(incubator.gateway_hardware_id)}` : 'inconnu')}
+                  </span>
+                </span>
+              </p>
+            )}
           </div>
           <ConnectionBadge link={incubator.link} size="sm" />
         </div>
