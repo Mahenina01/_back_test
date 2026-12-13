@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fanDisplay, fanModeOf } from './useFanMode';
+import { fanDisplay, fanModeOf, lastFanCommand } from './useFanMode';
 
 describe('fanModeOf', () => {
   it('traduit le mode envoyé par la couveuse', () => {
@@ -29,5 +29,18 @@ describe('fanDisplay', () => {
   it('abandonne la demande si la commande échoue ou si la couveuse change ailleurs', () => {
     expect(fanDisplay('auto', wanted, 'failed')).toEqual({ value: 'auto', keep: false });
     expect(fanDisplay('off', wanted, 'acknowledged')).toEqual({ value: 'off', keep: false });
+  });
+});
+
+describe('lastFanCommand', () => {
+  it('prend la dernière commande du ventilateur confirmée', () => {
+    expect(lastFanCommand([
+      { actuator: 'pump', action: 'on', status: 'acknowledged' },
+      { actuator: 'mixing_fan', action: 'off', status: 'failed' },
+      { actuator: 'mixing_fan', action: 'on', status: 'acknowledged' },
+      { actuator: 'mixing_fan', action: 'auto', status: 'acknowledged' },
+    ])).toBe('on');
+    expect(lastFanCommand([])).toBeNull();
+    expect(lastFanCommand(null)).toBeNull();
   });
 });

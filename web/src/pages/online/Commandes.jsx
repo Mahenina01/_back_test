@@ -12,7 +12,7 @@ import { useLiveData } from '../../context/LiveDataContext';
 import { useMqtt } from '../../context/MqttContext';
 import Setpoint from '../../components/supervision/Setpoint';
 import { useCommands } from '../../hooks/useCommands';
-import { useFanMode } from '../../hooks/useFanMode';
+import { lastFanCommand, useFanMode } from '../../hooks/useFanMode';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { apiClient, COMMAND_STATUS_LABELS } from '../../services/cloud/apiClient';
 
@@ -74,7 +74,20 @@ export default function Commandes() {
   const reading = derniereMesure?.data;
   const link = selectedIncubator?.link;
   const disabled = !selectedIncubatorId || directEsp32 || link === 'no_device';
-  const fan = useFanMode(reading, commands.fan);
+  // Mode du ventilateur : signalé par la couveuse, sinon dernier mode confirmé (historique du serveur).
+  const [fanHistory, setFanHistory] = useState(null);
+  const fanStatus = commands.fan?.status;
+  useEffect(() => {
+    setFanHistory(null);
+    if (USE_MOCKS || !selectedIncubatorId) return undefined;
+    let alive = true;
+    apiClient.getCommands(selectedIncubatorId).then((rows) => alive && setFanHistory(lastFanCommand(rows))).catch(() => {});
+    return () => { alive = false; };
+  }, [selectedIncubatorId, fanStatus === 'acknowledged']);
+  const fan = useFanMode(reading, commands.fan, {
+    storageKey: selectedIncubatorId ? `fan_mode_${selectedIncubatorId}` : null,
+    fallback: fanHistory,
+  });
 
   useEffect(() => {
     let alive = true;

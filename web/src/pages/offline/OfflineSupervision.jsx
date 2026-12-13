@@ -46,7 +46,7 @@ export default function OfflineSupervision() {
   const [points, setPoints] = useState(null);
   const [interval, setIntervalValue] = useState('');
   // Avant le retour anticipé : un hook doit toujours être appelé.
-  const fan = useFanMode(module?.latest, commands.fan);
+  const fan = useFanMode(module?.latest, commands.fan, { storageKey: module?.uid ? `fan_mode_local_${module.uid}` : null });
 
   useEffect(() => {
     if (!module?.uid) return undefined;
