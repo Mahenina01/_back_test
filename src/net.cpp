@@ -38,9 +38,11 @@
 #define LOCAL_AP_PASSWORD AP_PASS
 #endif
 // Mot de passe des actions de maintenance du portail (Wi-Fi, reseau, OTA,
-// redemarrage). A defaut : OTA_PASSWORD, puis le mot de passe du point d'acces.
+// redemarrage), utilisateur "admin". Non defini dans secrets.h : admin123, ce
+// qui active la mise a jour par le portail. Defini vide : OTA_PASSWORD, puis le
+// mot de passe du point d'acces (mise a jour par le portail alors refusee).
 #ifndef MAINTENANCE_PASSWORD
-#define MAINTENANCE_PASSWORD ""
+#define MAINTENANCE_PASSWORD "admin123"
 #endif
 
 namespace Net {

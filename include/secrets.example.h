@@ -20,9 +20,10 @@
 
 // Mot de passe du portail de secours (http://192.168.4.1, utilisateur "admin") pour
 // le Wi-Fi, le reseau MASTER/SLAVE, la mise a jour et le redemarrage.
-// Vide = OTA_PASSWORD, sinon LOCAL_AP_PASSWORD. Avec un mot de passe par defaut,
-// la mise a jour par le portail reste desactivee.
-#define MAINTENANCE_PASSWORD ""
+// Ligne absente = admin123 (mot de passe par defaut du firmware). Vide =
+// OTA_PASSWORD, sinon LOCAL_AP_PASSWORD ; avec un mot de passe du point d'acces
+// par defaut, la mise a jour par le portail reste alors desactivee.
+// #define MAINTENANCE_PASSWORD "admin123"
 
 #define MQTT_HOST "yd5017f1.ala.eu-central-1.emqxsl.com"
 #define MQTT_PORT 8883
