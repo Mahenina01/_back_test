@@ -16,3 +16,46 @@ export function groupByMaster(incubators = []) {
   const unlinked = incubators.filter((item) => item.device_role !== 'master' && item.device_role !== 'slave');
   return { networks, orphans, unlinked };
 }
+
+// Filtres du tableau de bord.
+export const STATUS_FILTERS = {
+  all: { label: 'Toutes', test: () => true },
+  online: { label: 'En ligne', test: (item) => item.link === 'online' },
+  offline: { label: 'Hors ligne', test: (item) => item.link === 'gateway_offline' || item.link === 'module_offline' },
+  alerts: { label: 'Alertes', test: (item) => (item.active_alarms || 0) > 0 },
+  running: { label: 'Incubation en cours', test: (item) => Boolean(item.cycle) },
+};
+
+const normalize = (text) => String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+// Recherche par nom ou numéro (INCUB-XXXXXX), sans tenir compte des accents ni de la casse.
+export function matchesFilter(item, { query = '', status = 'all' } = {}) {
+  if (!(STATUS_FILTERS[status] || STATUS_FILTERS.all).test(item)) return false;
+  const words = normalize(query).trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hw = String(item.hardware_id ?? '').replace(/[^0-9a-f]/gi, '');
+  const haystack = normalize(`${item.nom ?? item.name ?? ''} ${item.number ?? ''} ${hw.length >= 6 ? `incub-${hw.slice(-6)}` : ''}`);
+  return words.every((word) => haystack.includes(word));
+}
+
+// Applique le filtre aux groupes. Un réseau reste visible si son MASTER ou une
+// de ses SLAVES correspond ; masterShown dit si la carte du MASTER elle-même
+// correspond (sinon seul son en-tête est affiché, pour situer les SLAVES).
+// `master` : identifiant d'un MASTER pour n'afficher que son réseau ('' = tous).
+export function filterGroups({ networks, orphans, unlinked }, filter = {}) {
+  const keep = (item) => matchesFilter(item, filter);
+  const chosen = filter.master ? String(filter.master) : '';
+  return {
+    networks: networks
+      .filter((network) => !chosen || String(network.master.id) === chosen)
+      .map((network) => ({
+        master: network.master,
+        masterShown: keep(network.master),
+        slaves: network.slaves.filter(keep),
+        totalSlaves: network.slaves.length,
+      }))
+      .filter((network) => network.masterShown || network.slaves.length),
+    orphans: chosen ? [] : orphans.filter(keep),
+    unlinked: chosen ? [] : unlinked.filter(keep),
+  };
+}
