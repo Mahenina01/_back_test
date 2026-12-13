@@ -12,6 +12,7 @@ import { useLiveData } from '../../context/LiveDataContext';
 import { useMqtt } from '../../context/MqttContext';
 import Setpoint from '../../components/supervision/Setpoint';
 import { useCommands } from '../../hooks/useCommands';
+import { useFanMode } from '../../hooks/useFanMode';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { apiClient, COMMAND_STATUS_LABELS } from '../../services/cloud/apiClient';
 
@@ -73,6 +74,7 @@ export default function Commandes() {
   const reading = derniereMesure?.data;
   const link = selectedIncubator?.link;
   const disabled = !selectedIncubatorId || directEsp32 || link === 'no_device';
+  const fan = useFanMode(reading, commands.fan);
 
   useEffect(() => {
     let alive = true;
@@ -162,7 +164,8 @@ export default function Commandes() {
               <p className="text-caption text-ink-soft">Actuellement : {reading?.mixing_fan_on === undefined ? 'inconnu' : reading.mixing_fan_on ? 'en marche' : 'arrêté'}</p>
               <CommandStatus command={commands.fan} className="mt-2" compact />
             </div>
-            <Segmented label="Mode du ventilateur" size="sm" value={null} onChange={(value) => run('fan', 'mixing_fan', value, 'Ventilateur de brassage')}
+            <Segmented label="Mode du ventilateur" size="sm" tone="strong" value={fan.value}
+              onChange={(value) => { if (value === fan.value || disabled) return; fan.choose(value); run('fan', 'mixing_fan', value, 'Ventilateur de brassage'); }}
               options={[{ value: 'auto', label: 'Automatique' }, { value: 'on', label: 'Marche' }, { value: 'off', label: 'Arrêt' }]} />
           </li>
           <li className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">

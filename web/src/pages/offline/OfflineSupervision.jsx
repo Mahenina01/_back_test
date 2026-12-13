@@ -17,6 +17,7 @@ import {
 import {
   formatDuration, formatNumber, formatRelative, isNum, shortId,
 } from '../../lib/format';
+import { useFanMode } from '../../hooks/useFanMode';
 import { useLocal, useLocalCommands } from '../../services/local/LocalContext';
 import { localDb } from '../../services/storage/localDb';
 import ModulePicker from './ModulePicker';
@@ -44,6 +45,8 @@ export default function OfflineSupervision() {
   const [confirmTurn, setConfirmTurn] = useState(false);
   const [points, setPoints] = useState(null);
   const [interval, setIntervalValue] = useState('');
+  // Avant le retour anticipé : un hook doit toujours être appelé.
+  const fan = useFanMode(module?.latest, commands.fan);
 
   useEffect(() => {
     if (!module?.uid) return undefined;
@@ -142,7 +145,8 @@ export default function OfflineSupervision() {
         <div className="divide-y divide-line">
           <ControlRow icon={Fan} label="Ventilateur de brassage" hint={`Actuellement : ${reading?.mixing_fan_on === undefined ? 'inconnu' : reading.mixing_fan_on ? 'en marche' : 'arrêté'}`} command={commands.fan}>
             <fieldset disabled={disabled || isBusy('fan')} className="disabled:opacity-60">
-              <Segmented size="sm" label="Ventilateur" value={null} onChange={(value) => run('fan', 'mixing_fan', value, 'Ventilateur')}
+              <Segmented size="sm" tone="strong" label="Ventilateur" value={fan.value}
+                onChange={(value) => { if (value === fan.value) return; fan.choose(value); run('fan', 'mixing_fan', value, 'Ventilateur'); }}
                 options={[{ value: 'auto', label: 'Auto' }, { value: 'on', label: 'Marche' }, { value: 'off', label: 'Arrêt' }]} />
             </fieldset>
           </ControlRow>

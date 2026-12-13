@@ -1148,6 +1148,18 @@ static void testSyncJson() {
   }
 }
 
+static void testFanModeJson() {
+  std::printf("Mode du ventilateur dans les mesures\n");
+  char out[720];  // même taille que les tampons du firmware
+  CompactReading r = {1765000000, 3750, 550, 3750, 55, 40, RF_TIME_VALID, 3, 1, 12, -1};
+  CHECK(readingFields(r, out, sizeof(out)) && std::strstr(out, "\"fan_mode\":0") != nullptr);
+  CHECK(readingFields(r, out, sizeof(out), true) && std::strstr(out, "fan_mode") == nullptr);  // compact : auto omis
+  r.flags |= RF_FAN_FORCE_ON;
+  CHECK(readingFields(r, out, sizeof(out), true) && std::strstr(out, "\"fan_mode\":1") != nullptr);
+  r.flags = (r.flags & ~RF_FAN_FORCE_ON) | RF_FAN_FORCE_OFF;
+  CHECK(readingFields(r, out, sizeof(out)) && std::strstr(out, "\"fan_mode\":2") != nullptr);
+}
+
 static void testIndependentMasters() {
   std::printf("Deux MASTER independants (cles differentes) a portee l'un de l'autre\n");
   // Chaque installation a sa propre cle reseau : les SLAVES ne s'attachent qu'a
@@ -1475,6 +1487,7 @@ int main() {
   testSimulation();
   testSlavePollOnly();
   testSyncJson();
+  testFanModeJson();
   testIndependentMasters();
   testOrganisation();
   testRequestedMaster();

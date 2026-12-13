@@ -56,6 +56,8 @@ enum ReadingFlag : uint32_t {
   RF_MOTOR_FAULT = 1u << 8, RF_SENSOR_FAULT = 1u << 9, RF_TEMP_HIGH = 1u << 10, RF_TEMP_LOW = 1u << 11,
   RF_TIME_VALID = 1u << 12, RF_TURN_AUTO = 1u << 13, RF_PHASE_AUTO = 1u << 14,
   RF_ENDSTOP_LEFT = 1u << 15, RF_ENDSTOP_RIGHT = 1u << 16,
+  // Mode du ventilateur choisi : aucun des deux bits = automatique.
+  RF_FAN_FORCE_ON = 1u << 17, RF_FAN_FORCE_OFF = 1u << 18,
 };
 
 constexpr int16_t kInvalidTemp = INT16_MIN;

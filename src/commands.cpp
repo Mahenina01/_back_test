@@ -287,6 +287,8 @@ core::CompactReading LocalIncubator::reading() {
   if (S.phaseAuto) f |= core::RF_PHASE_AUTO;
   if (Sensors::limL) f |= core::RF_ENDSTOP_LEFT;
   if (Sensors::limR) f |= core::RF_ENDSTOP_RIGHT;
+  if (S.fanMode == 1) f |= core::RF_FAN_FORCE_ON;
+  else if (S.fanMode == 2) f |= core::RF_FAN_FORCE_OFF;
   r.flags = f;
   r.turnIntervalH = S.turnIntervalH;
   r.phase = Control::phase;

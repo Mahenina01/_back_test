@@ -51,6 +51,7 @@ const DEVICE_NUMBER_FIELDS = {
   device_time: [0, 4102444800],
   uptime_s: [0, 4294967295],
   wifi_rssi: [-127, 0],
+  fan_mode: [0, 2], // 0 automatique, 1 marche forcée, 2 arrêt forcé
 };
 
 export function isUuid(value) {

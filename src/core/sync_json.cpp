@@ -64,6 +64,9 @@ size_t readingFields(const CompactReading& r, char* out, size_t size, bool compa
   }
   json.put(",\"turn_interval_h\":%u,\"phase\":%u,\"incubation_day\":%u", (unsigned)r.turnIntervalH,
            (unsigned)r.phase, (unsigned)r.day);
+  // Mode du ventilateur : 0 automatique, 1 marche forcée, 2 arrêt forcé.
+  const unsigned fanMode = (f & RF_FAN_FORCE_ON) ? 1u : (f & RF_FAN_FORCE_OFF) ? 2u : 0u;
+  if (!compact || fanMode) json.put(",\"fan_mode\":%u", fanMode);
   if (r.nextTurnS >= 0) json.put(",\"next_turn_s\":%ld", (long)r.nextTurnS);
   else if (!compact) json.put(",\"next_turn_s\":null");
   if (!compact) json.put(",\"device_time\":%lu", (unsigned long)r.epoch);
