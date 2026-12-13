@@ -32,7 +32,7 @@ export default function CommandStatus({ command, className, compact = false }) {
       {!compact && !failed && (
         <div className="mt-1.5 flex gap-1" aria-hidden="true">
           {STEPS.map((step, index) => (
-            <span key={step} className={cx('h-1 flex-1 rounded-full', index <= stepIndex ? (done ? 'bg-ok' : 'bg-brand-strong') : 'bg-surface-sunken')} />
+            <span key={step} className={cx('h-1 flex-1 rounded-full', index <= stepIndex ? (done ? 'bg-ok' : 'bg-info') : 'bg-surface-sunken')} />
           ))}
         </div>
       )}

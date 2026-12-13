@@ -21,7 +21,7 @@ export default function Segmented({
             className={cx(
               'whitespace-nowrap rounded-[6px] font-medium transition-colors',
               size === 'sm' ? 'px-2.5 py-1 text-caption' : 'px-3 py-1.5 text-body',
-              selected && tone === 'strong' && 'bg-primary text-ink-inverse shadow-card ring-1 ring-inset ring-brand/70',
+              selected && tone === 'strong' && 'bg-primary text-ink-inverse shadow-card',
               selected && tone !== 'strong' && 'bg-surface text-ink shadow-card',
               !selected && 'text-ink-soft hover:bg-surface hover:text-ink',
             )}

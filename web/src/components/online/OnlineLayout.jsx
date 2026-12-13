@@ -70,10 +70,13 @@ function Shell() {
         <>
           {incubators.length > 0 && (
             <span
-              className={`mr-2 hidden items-center gap-1.5 text-caption font-medium md:inline-flex ${online === incubators.length ? 'text-ok' : online ? 'text-warn' : 'text-crit'}`}
+              className={`mr-2 hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-caption font-medium md:inline-flex ${online === incubators.length ? 'bg-ok-soft text-ok' : online ? 'bg-warn-soft text-warn' : 'bg-crit-soft text-crit'}`}
               title="Couveuses dont les données arrivent en temps réel"
             >
-              <span className={`status-dot ${online === incubators.length ? 'bg-ok' : online ? 'bg-warn' : 'bg-crit'}`} />
+              <span className="relative flex h-2 w-2" aria-hidden="true">
+                <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 ${online === incubators.length ? 'bg-ok' : online ? 'bg-warn' : 'bg-crit'}`} />
+                <span className={`relative inline-flex h-2 w-2 rounded-full ${online === incubators.length ? 'bg-ok' : online ? 'bg-warn' : 'bg-crit'}`} />
+              </span>
               <span className="num">{online}/{incubators.length}</span> en ligne
             </span>
           )}

@@ -61,3 +61,33 @@ export function eventMessage(event) {
 export function eventTypeLabel(type) {
   return EVENT_TYPES[type] ?? 'Activité';
 }
+
+// Regroupe les entrées identiques qui se suivent (même phrase, même couveuse) :
+// « Ventilateur arrêté » ×3 au lieu de trois lignes. Ordre conservé ; chaque
+// groupe garde ses entrées (la plus récente en premier) pour le détail.
+export function groupEvents(events = []) {
+  const groups = [];
+  for (const event of events) {
+    const message = eventMessage(event);
+    const last = groups[groups.length - 1];
+    if (last && last.message === message && last.incubator_name === event.incubator_name) {
+      last.items.push(event);
+    } else {
+      groups.push({ key: event.id, message, type: event.type, incubator_name: event.incubator_name, items: [event] });
+    }
+  }
+  return groups.map((group) => ({ ...group, count: group.items.length, timestamp: group.items[0].timestamp }));
+}
+
+// Famille d'une entrée, pour son icône et sa couleur.
+export function eventKind(type, message = '') {
+  if (type === 'securite') return 'security';
+  if (/ventilateur/i.test(message)) return 'fan';
+  if (/pompe/i.test(message)) return 'water';
+  if (/retournement/i.test(message)) return 'turn';
+  if (/redémarrage|remise à l’état|remise à l'état/i.test(message)) return 'power';
+  if (/température|humidité/i.test(message) || type === 'consigne') return 'setpoint';
+  if (/incubation|profil/i.test(message) || type === 'cycle') return 'cycle';
+  if (type === 'module' || /connect|liaison/i.test(message)) return 'link';
+  return 'other';
+}

@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { Maximize2, RotateCw, X } from 'lucide-react';
 
 import { platform } from '../../platform';
-import { Alert, Button, Card, CommandStatus } from '../ui';
+import { Alert, Button, CommandStatus } from '../ui';
 import TftScreen from './TftScreen';
 
 function useViewport() {
@@ -135,19 +135,26 @@ export default function TftPanel({
   }
 
   const screen = <TftScreen {...screenProps} send={sendAndTrack} readOnly={readOnly} />;
+  const name = screenProps.info?.name;
   return (
     <div className="space-y-4">
       {readOnly && <Alert tone="warn" title="Lecture seule">{readOnlyReason}</Alert>}
-      <Card padding="none" className="overflow-hidden">
-        <div className="mx-auto w-full max-w-3xl p-2 sm:p-4">
-          <div className="aspect-[4/3] w-full">{screen}</div>
-        </div>
-      </Card>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Cadre sombre : on voit tout de suite que c'est l'écran de la couveuse, à distance. */}
+      <figure className="mx-auto w-full max-w-3xl rounded-[20px] bg-device p-2.5 shadow-pop sm:p-4">
+        <figcaption className="mb-2 flex items-center justify-between gap-3 px-1 text-label uppercase text-ink-inverse/60 sm:mb-3">
+          <span className="flex items-center gap-1.5">
+            <span className={`h-1.5 w-1.5 rounded-full ${readOnly ? 'bg-warn' : 'animate-soft-pulse bg-ok'}`} aria-hidden="true" />
+            {readOnly ? 'Lecture seule' : 'Miroir en direct'}
+          </span>
+          {name && <span className="truncate normal-case tracking-normal">{name}</span>}
+        </figcaption>
+        <div className="aspect-[4/3] w-full overflow-hidden rounded-[10px] ring-1 ring-ink-inverse/10">{screen}</div>
+      </figure>
+      <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3">
         <CommandStatus command={status} />
-        <Button variant="primary" icon={Maximize2} onClick={open}>Plein écran (paysage)</Button>
+        <Button variant="secondary" icon={Maximize2} onClick={open}>Plein écran</Button>
       </div>
-      <p className="text-caption text-ink-soft">
+      <p className="mx-auto w-full max-w-3xl text-caption text-ink-soft">
         Touchez l’écran comme celui de la couveuse : Menu, cartes, cases et boutons envoient les mêmes ordres.
         Tournez le téléphone ou touchez « Plein écran » pour l’afficher en grand.
       </p>

@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
 import {
-  Activity, AlertTriangle, Bell, CheckCircle2, Egg, History, Link2Off, Plus, Router, Search, WifiOff, X,
+  Activity, Bell, CheckCircle2, Egg, Link2Off, Plus, Router, Search, WifiOff, X,
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useAlerts } from '../../components/online/AlertsContext';
+import ActiveAlertsCard from '../../components/online/ActiveAlertsCard';
+import ActivityFeed from '../../components/online/ActivityFeed';
 import IncubatorCard from '../../components/online/IncubatorCard';
 import {
   Badge, Button, Card, EmptyState, PageHeader, Segmented, Select, Skeleton, StatCard,
@@ -16,9 +18,7 @@ import {
   filterGroups, groupByMaster, matchesFilter, ROLE_FILTERS, STATUS_FILTERS,
 } from '../../lib/fleet';
 import { couveuseNumber, displayNumber, formatRelative } from '../../lib/format';
-import { severityInfo } from '../../lib/severity';
 import { apiClient } from '../../services/cloud/apiClient';
-import { eventMessage, eventTypeLabel } from '../../lib/activity';
 
 function Onboarding() {
   const steps = [
@@ -45,6 +45,21 @@ function Onboarding() {
   );
 }
 
+// « Actualisé il y a 2 min · automatique » : relu toutes les 30 s.
+function RefreshedAt({ at }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((value) => value + 1), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <p className="mt-1 flex items-center gap-1.5 text-caption text-ink-soft">
+      <span className="h-1.5 w-1.5 animate-soft-pulse rounded-full bg-ok" aria-hidden="true" />
+      Actualisé {formatRelative(new Date(at).toISOString())} · automatique
+    </p>
+  );
+}
+
 const cardsGrid = 'grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,34rem),1fr))]';
 const plural = (count, word) => `${count} ${word}${count > 1 ? 'S' : ''}`;
 
@@ -55,50 +70,61 @@ function Network({
 }) {
   const number = master.number ?? displayNumber(master.hardware_id, master.id);
   return (
-    <section aria-label={`MASTER ${master.nom} et ses SLAVES`} className="rounded-card border-2 border-brand/30 bg-surface-muted/60 p-3 sm:p-4">
-      <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand-ink"><Router className="h-4 w-4" aria-hidden="true" /></span>
-        <h3 className="min-w-0 truncate text-lead font-semibold text-ink">
-          MASTER <span className="uppercase">{master.nom}</span>
-        </h3>
-        <span className="num text-caption text-ink-soft">N° {number}</span>
-        <Badge tone={totalSlaves ? 'brand' : 'outline'} size="sm" className="ml-auto">
+    <section aria-label={`MASTER ${master.nom} et ses SLAVES`} className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-accent-soft/40 px-4 py-3 sm:px-5">
+        <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-control bg-surface text-brand-strong ring-1 ring-line">
+          <Router className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <div className="min-w-[11rem] flex-1">
+          <h3 className="break-words text-lead font-semibold uppercase tracking-wide text-ink">{master.nom}</h3>
+          <p className="text-caption text-ink-soft">
+            <span className="font-semibold text-brand-ink">MASTER</span>
+            <span aria-hidden="true"> · </span>
+            <span className="num">N° {number}</span>
+          </p>
+        </div>
+        <Badge tone="outline" size="sm">
           {!totalSlaves ? 'Aucune SLAVE reliée'
             : !slavesHidden && slaves.length < totalSlaves ? `${slaves.length} sur ${plural(totalSlaves, 'SLAVE')}`
               : `${plural(totalSlaves, 'SLAVE')} reliée${totalSlaves > 1 ? 's' : ''}`}
         </Badge>
       </header>
 
-      {masterShown
-        ? <IncubatorCard incubator={master} trend={trends[master.id]} onOpen={() => onOpen(master)} />
-        : <p className="text-caption italic text-ink-soft">Seules les SLAVES de ce MASTER qui correspondent au filtre sont affichées.</p>}
+      <div className="p-3 sm:p-4">
+        {masterShown
+          ? <IncubatorCard incubator={master} trend={trends[master.id]} onOpen={() => onOpen(master)} />
+          : <p className="text-caption italic text-ink-soft">Seules les SLAVES de ce MASTER qui correspondent au filtre sont affichées.</p>}
 
-      {slaves.length > 0 && (
-        <div className="ml-3 border-l-2 border-brand/40 pl-3 pt-3 sm:ml-6 sm:pl-5">
-          <p className="mb-2 text-caption font-semibold uppercase tracking-wide text-brand-ink">
-            SLAVES de {master.nom}
-          </p>
-          <div className={cardsGrid}>
-            {slaves.map((slave) => (
-              <div key={slave.id} className="relative">
-                <span className="absolute -left-3 top-8 w-3 border-t-2 border-brand/40 sm:-left-5 sm:w-5" aria-hidden="true" />
-                <IncubatorCard incubator={slave} masterName={master.nom} trend={trends[slave.id]} onOpen={() => onOpen(slave)} />
-              </div>
-            ))}
+        {slaves.length > 0 && (
+          <div className="ml-3 border-l border-line-strong pl-3 pt-3 sm:ml-6 sm:pl-5">
+            <p className="mb-2 text-label uppercase text-ink-soft">SLAVES de {master.nom}</p>
+            <div className={cardsGrid}>
+              {slaves.map((slave) => (
+                <div key={slave.id} className="relative">
+                  <span className="absolute -left-3 top-8 w-3 border-t border-line-strong sm:-left-5 sm:w-5" aria-hidden="true" />
+                  <IncubatorCard incubator={slave} masterName={master.nom} trend={trends[slave.id]} onOpen={() => onOpen(slave)} />
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </section>
   );
 }
 
-// Barre de filtre : recherche, état, MASTER. Les choix restent dans l'adresse de la page.
+// Barre de filtre sur une ligne : recherche, état, type, MASTER. Les choix
+// restent dans l'adresse de la page. Compteurs affichés à partir de 10 couveuses.
+const STATUS_SHOWN = ['all', 'alerts', 'offline'];
+
 function FilterBar({
-  filter, setFilter, counts, roleCounts, masters, active, onReset,
+  filter, setFilter, counts, masters, active, onReset, showCounts,
 }) {
+  const statusOptions = [...STATUS_SHOWN, ...(STATUS_SHOWN.includes(filter.status) ? [] : [filter.status])]
+    .map((value) => ({ value, label: STATUS_FILTERS[value].label, count: showCounts ? counts[value] : undefined }));
   return (
-    <div className="mb-4 flex flex-col gap-2 rounded-card border border-line bg-surface p-3 shadow-card lg:flex-row lg:flex-wrap lg:items-center">
-      <label className="relative block min-w-0 lg:w-64">
+    <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+      <label className="relative block min-w-0 sm:w-56">
         <span className="sr-only">Rechercher une couveuse</span>
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" aria-hidden="true" />
         <input
@@ -109,30 +135,24 @@ function FilterBar({
           className="input-field pl-9"
         />
       </label>
-      <Segmented
-        size="sm"
-        label="Type de couveuse"
+      <Segmented label="État des couveuses" value={filter.status} onChange={(status) => setFilter({ status })} options={statusOptions} />
+      <Select
+        aria-label="Type de couveuse"
+        className="sm:w-40"
         value={filter.role}
         onChange={(role) => setFilter({ role })}
-        options={Object.entries(ROLE_FILTERS).map(([value, { label }]) => ({ value, label, count: roleCounts[value] }))}
-      />
-      <Segmented
-        size="sm"
-        label="État des couveuses"
-        value={filter.status}
-        onChange={(status) => setFilter({ status })}
-        options={Object.entries(STATUS_FILTERS).map(([value, { label }]) => ({ value, label, count: counts[value] }))}
+        options={Object.entries(ROLE_FILTERS).map(([value, { label }]) => ({ value, label: value === 'all' ? 'Tous les types' : label }))}
       />
       {masters.length > 1 && (
         <Select
           aria-label="MASTER"
-          className="lg:w-56"
+          className="sm:w-52"
           value={filter.master}
           onChange={(master) => setFilter({ master })}
           options={[{ value: '', label: 'Tous les MASTER' }, ...masters.map((master) => ({ value: String(master.id), label: `MASTER ${master.nom}` }))]}
         />
       )}
-      {active && <Button variant="ghost" size="sm" icon={X} onClick={onReset} className="lg:ml-auto">Effacer le filtre</Button>}
+      {active && <Button variant="ghost" size="sm" icon={X} onClick={onReset} className="sm:ml-auto">Effacer</Button>}
     </div>
   );
 }
@@ -163,6 +183,8 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const [events, setEvents] = useState(null);
   const [trends, setTrends] = useState({});
+  const [refreshedAt, setRefreshedAt] = useState(() => Date.now());
+  useEffect(() => { setRefreshedAt(Date.now()); }, [incubators]);
   const ids = incubators.map((incubator) => incubator.id).join(',');
 
   useEffect(() => {
@@ -216,22 +238,23 @@ export default function Dashboard() {
   const counts = Object.fromEntries(Object.keys(STATUS_FILTERS).map((status) => [
     status, incubators.filter((item) => matchesFilter(item, { query: filter.query, role: filter.role, status })).length,
   ]));
-  const roleCounts = Object.fromEntries(Object.keys(ROLE_FILTERS).map((role) => [
-    role, incubators.filter((item) => matchesFilter(item, { query: filter.query, status: filter.status, role })).length,
-  ]));
   const { networks, orphans, unlinked } = filterGroups(groups, filter);
   const shownCount = networks.reduce((sum, network) => sum + (network.masterShown ? 1 : 0) + network.slaves.length, 0) + orphans.length + unlinked.length;
   const orphanMasters = [...new Set(orphans.map((slave) => couveuseNumber(slave.gateway_hardware_id)).filter(Boolean))];
 
   const open = (incubator) => { selectIncubator(incubator.id); navigate('/supervision'); };
+  const openById = (id) => { selectIncubator(id); navigate('/supervision'); };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={firstName ? `Bonjour ${firstName}` : 'Tableau de bord'}
-        description={total ? `Vue d'ensemble de vos ${total} couveuse${total > 1 ? 's' : ''}, actualisée automatiquement.` : 'Vue d’ensemble de votre élevage.'}
+        description={total ? `Vue d'ensemble de vos ${total} couveuse${total > 1 ? 's' : ''}.` : 'Vue d’ensemble de votre élevage.'}
         actions={<Button as={Link} to="/couveuses?ajout=1" variant="primary" icon={Plus}>Ajouter une couveuse</Button>}
-      />
+      >
+        {total ? <RefreshedAt at={refreshedAt} /> : null}
+      </PageHeader>
+
 
       {loading && !total ? (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((key) => <Skeleton key={key} className="h-[7.5rem]" />)}</div>
@@ -241,7 +264,7 @@ export default function Dashboard() {
             <StatCard label="Couveuses" value={total} icon={Egg} tone="brand" hint={running ? `${running} incubation${running > 1 ? 's' : ''} en cours` : 'Aucune incubation en cours'} to="/couveuses" />
             <StatCard label="En ligne" value={online} icon={CheckCircle2} tone={online === total ? 'ok' : online ? 'warn' : 'crit'} hint={online === total ? 'Toutes les données arrivent' : `${total - online} sans données temps réel`} />
             <StatCard label="Hors ligne" value={disconnected.length} icon={WifiOff} tone={disconnected.length ? 'crit' : 'idle'} hint={disconnected.length ? disconnected.map((incubator) => incubator.nom).join(', ') : withoutModule ? `${withoutModule} sans module associé` : 'Aucune coupure'} to={disconnected.length ? '/equipements' : undefined} />
-            <StatCard label="Alertes actives" value={alarmsLoaded ? activeAlarms.length : '…'} icon={Bell} tone={activeAlarms.length ? 'crit' : 'idle'} hint={activeAlarms.length ? 'À traiter' : 'Tout est normal'} to="/alertes" />
+            <StatCard label="Alertes" value={alarmsLoaded ? activeAlarms.length : '…'} icon={Bell} tone={activeAlarms.length ? 'crit' : 'idle'} hint={activeAlarms.length ? 'À traiter' : 'Tout est normal'} to="/alertes" />
           </section>
 
           {disconnected.length > 0 && (
@@ -272,7 +295,7 @@ export default function Dashboard() {
                 filter={filter}
                 setFilter={setFilter}
                 counts={counts}
-                roleCounts={roleCounts}
+                showCounts={total >= 10}
                 masters={groups.networks.map((network) => network.master)}
                 active={filterActive}
                 onReset={() => setParams({}, { replace: true })}
@@ -310,47 +333,8 @@ export default function Dashboard() {
             </section>
 
             <aside className="space-y-6">
-              <Card title="Alertes actives" icon={AlertTriangle} padding="none" actions={<Link to="/alertes" className="text-caption font-medium text-ink-soft hover:text-ink">Tout voir</Link>}>
-                {activeAlarms.length === 0 ? (
-                  <div className="px-4 pb-4 pt-3 sm:px-5 sm:pb-5">
-                    <p className="text-body text-ink-soft">Aucune alerte active.</p>
-                    <Badge tone="ok" className="mt-2">Tout fonctionne normalement</Badge>
-                  </div>
-                ) : (
-                  <ul className="divide-y divide-line">
-                    {activeAlarms.slice(0, 5).map((alarm) => (
-                      <li key={alarm.id} className="px-4 py-3 sm:px-5">
-                        <p className="text-body font-medium text-ink">{alarm.message}</p>
-                        <p className="mt-0.5 flex items-center gap-2 text-caption text-ink-soft">
-                          <Badge tone={severityInfo(alarm.severity).tone} size="sm">{severityInfo(alarm.severity).label}</Badge>
-                          {alarm.incubator_name} · {formatRelative(alarm.triggered_at)}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Card>
-
-              <Card title="Activité récente" icon={History} padding="none">
-                {events === null ? (
-                  <div className="space-y-2 p-5"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-1/2" /></div>
-                ) : events.length === 0 ? (
-                  <p className="px-4 py-4 text-body text-ink-soft sm:px-5">Aucune activité enregistrée.</p>
-                ) : (
-                  <ol className="px-4 pb-4 pt-3 sm:px-5 sm:pb-5">
-                    {events.slice(0, 8).map((event, index, list) => (
-                      <li key={event.id} className="relative pb-4 pl-5 last:pb-0">
-                        {index < list.length - 1 && <span className="absolute bottom-0 left-[4px] top-3 w-px bg-line" aria-hidden="true" />}
-                        <span className="absolute left-0 top-[7px] h-[9px] w-[9px] rounded-full border-2 border-surface bg-line-strong ring-1 ring-line-strong" aria-hidden="true" />
-                        <p className="text-body font-medium text-ink">{eventMessage(event)}</p>
-                        <p className="mt-0.5 text-caption text-ink-soft">
-                          {eventTypeLabel(event.type)} • {event.incubator_name} • {formatRelative(event.timestamp)}
-                        </p>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </Card>
+              <ActiveAlertsCard onOpenIncubator={openById} />
+              <ActivityFeed events={events} />
             </aside>
           </div>
         </>

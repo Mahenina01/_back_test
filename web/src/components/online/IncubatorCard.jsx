@@ -7,6 +7,7 @@ import {
 import {
   couveuseNumber, cx, displayNumber, formatNumber, formatRelative, isNum,
 } from '../../lib/format';
+import { formatGap, GAP_THRESHOLDS, setpointGap } from '../../lib/setpoint';
 import Sparkline, { Ring } from '../charts/Sparkline';
 import Badge from '../ui/Badge';
 import ConnectionBadge from '../ui/ConnectionBadge';
@@ -23,10 +24,13 @@ function trendOf(series, value, target, threshold) {
   return { up: delta > 0, good: towardTarget };
 }
 
+const GAP_TONES = { ok: 'bg-ok-soft text-ok', warn: 'bg-warn-soft text-warn', crit: 'bg-crit-soft text-crit' };
+
 function MetricPanel({
-  icon: Icon, label, value, unit, target, stale, series, color, digits, threshold,
+  icon: Icon, label, value, unit, target, stale, series, color, digits, threshold, gapLimits,
 }) {
   const shown = isNum(value) && !stale;
+  const gap = shown ? setpointGap(value, target, gapLimits) : null;
   const trend = shown ? trendOf(series, value, target, threshold) : null;
   const TrendIcon = trend?.up ? TrendingUp : TrendingDown;
   const ratio = shown && isNum(target) && target > 0 ? value / target : null;
@@ -38,7 +42,7 @@ function MetricPanel({
             <Icon className="h-4 w-4 flex-shrink-0" strokeWidth={1.8} aria-hidden="true" />
             <span className="truncate">{label}</span>
           </p>
-          <p className={cx('num mt-1.5 flex items-baseline gap-1 whitespace-nowrap text-[1.5rem] font-semibold leading-8 tracking-tight sm:text-[1.75rem]', shown ? 'text-ink' : 'text-ink-faint')}>
+          <p className={cx('num mt-1.5 flex items-baseline gap-1 whitespace-nowrap font-mono text-[1.5rem] font-medium leading-8 tracking-[-0.04em] sm:text-[1.75rem]', shown ? (gap?.tone === 'crit' ? 'text-crit' : 'text-ink') : 'text-ink-faint')}>
             {isNum(value) ? formatNumber(value, digits) : '—'}
             {isNum(value) && <span className="text-lead font-normal text-ink-soft">{unit}</span>}
             {trend && (
@@ -49,15 +53,23 @@ function MetricPanel({
               />
             )}
           </p>
-          <p className="mt-0.5 truncate text-caption text-ink-soft">
-            {isNum(target) ? `Consigne ${formatNumber(target, digits)} ${unit}` : 'Aucune consigne reçue'}
+          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-caption text-ink-soft">
+            <span className="truncate">{isNum(target) ? <>Consigne <span className="num font-medium text-ink">{formatNumber(target, digits)} {unit}</span></> : 'Aucune consigne reçue'}</span>
+            {gap && gap.tone !== 'ok' && (
+              <span className={cx('num rounded-full px-1.5 font-mono text-[11px] font-semibold leading-5', GAP_TONES[gap.tone])} title="Écart à la consigne">
+                {formatGap(gap.delta, digits, unit)}
+              </span>
+            )}
           </p>
         </div>
         {ratio !== null && (
-          <span className="hidden flex-shrink-0 sm:block"><Ring ratio={ratio} color={color} size={44} stroke={5} label={`${Math.round(ratio * 100)} % de la consigne`} /></span>
+          <span className="relative hidden flex-shrink-0 sm:block">
+            <Ring ratio={ratio} color={color} size={52} stroke={5} label={`${Math.round(ratio * 100)} % de la consigne`} />
+            <span className="num absolute inset-0 flex items-center justify-center font-mono text-[11px] font-medium text-ink" aria-hidden="true">{Math.round(ratio * 100)}%</span>
+          </span>
         )}
       </div>
-      {series.filter(isNum).length > 1 && <Sparkline values={series} color={color} height={40} className="mt-3 w-full" />}
+      {series.filter(isNum).length > 1 && <Sparkline values={series} target={target} color={color} height={40} className="mt-3 w-full" />}
     </div>
   );
 }
@@ -117,6 +129,7 @@ export default function IncubatorCard({
             color="chart-temp"
             digits={1}
             threshold={0.1}
+            gapLimits={GAP_THRESHOLDS.temperature}
           />
           <MetricPanel
             icon={Droplets}
@@ -129,6 +142,7 @@ export default function IncubatorCard({
             color="chart-hum"
             digits={0}
             threshold={1}
+            gapLimits={GAP_THRESHOLDS.humidity}
           />
         </div>
 
@@ -143,7 +157,7 @@ export default function IncubatorCard({
               {progress !== null && (
                 <span className="flex flex-shrink-0 items-center gap-2 text-caption text-ink-soft">
                   <span className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-sunken" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100} aria-label="Progression de l'incubation">
-                    <span className="block h-full rounded-full bg-brand-strong" style={{ width: `${progress}%` }} />
+                    <span className="block h-full rounded-full bg-accent" style={{ width: `${progress}%` }} />
                   </span>
                   <span className="num">{Math.round(progress)} %</span>
                 </span>

@@ -33,7 +33,7 @@ function NavItem({ item, collapsed, onNavigate }) {
       {({ isActive }) => (
         <>
           {isActive && <span className="absolute inset-y-1 left-0 w-[3px] rounded-full bg-brand-strong" aria-hidden="true" />}
-          <item.icon className={cx('h-[18px] w-[18px] flex-shrink-0', isActive ? 'text-brand-strong' : '')} strokeWidth={1.8} aria-hidden="true" />
+          <item.icon className={cx('h-[18px] w-[18px] flex-shrink-0', isActive ? 'text-brand-strong' : '')} strokeWidth={1.75} aria-hidden="true" />
           {!collapsed && <span className="truncate">{item.label}</span>}
           {!collapsed && item.badge ? (
             <span className="num ml-auto rounded-full bg-crit px-1.5 text-[11px] font-medium leading-5 text-ink-inverse">{item.badge}</span>
@@ -142,12 +142,12 @@ export default function AppShell({
                 <nav aria-label="Fil d'Ariane" className="hidden text-body text-ink-soft sm:block">
                   <ol className="flex min-w-0 items-center gap-2">
                     <li className="flex items-center gap-1.5">
-                      <Home className="h-4 w-4 flex-shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                      <Home className="h-4 w-4 flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />
                       {current.group.label}
                     </li>
                     <li aria-hidden="true" className="text-ink-faint">/</li>
                     <li aria-current="page" className="flex min-w-0 items-center gap-1.5 font-medium text-ink">
-                      <current.item.icon className="h-4 w-4 flex-shrink-0 text-ink-soft" strokeWidth={1.8} aria-hidden="true" />
+                      <current.item.icon className="h-4 w-4 flex-shrink-0 text-ink-soft" strokeWidth={1.75} aria-hidden="true" />
                       <span className="truncate">{current.item.label}</span>
                     </li>
                   </ol>
@@ -181,7 +181,7 @@ export default function AppShell({
                   {({ isActive }) => (
                     <>
                       <span className={cx('flex h-7 w-12 items-center justify-center rounded-full', isActive && 'bg-brand-soft')}>
-                        <item.icon className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
+                        <item.icon className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
                       </span>
                       <span className="max-w-full truncate px-1">{item.shortLabel ?? item.label}</span>
                       {item.badge ? <span className="num absolute right-[22%] top-1.5 rounded-full bg-crit px-1 text-[10px] leading-4 text-ink-inverse">{item.badge}</span> : null}
@@ -192,7 +192,7 @@ export default function AppShell({
             ))}
             <li>
               <button type="button" onClick={() => setDrawerOpen(true)} className="flex min-h-[3.5rem] w-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-ink-soft">
-                <span className="flex h-7 w-12 items-center justify-center"><Menu className="h-5 w-5" strokeWidth={1.8} /></span>
+                <span className="flex h-7 w-12 items-center justify-center"><Menu className="h-5 w-5" strokeWidth={1.75} /></span>
                 Menu
               </button>
             </li>

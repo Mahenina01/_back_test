@@ -21,9 +21,10 @@
   --color-line-strong: rgb(var(--line-strong));
   --color-accent: rgb(var(--primary));
   --color-accent-soft: rgb(var(--brand-soft));
-  --color-chick-yellow: rgb(var(--brand));
-  --color-chick-gold: rgb(var(--brand-strong));
-  --color-chick-brown: rgb(var(--brand-ink));
+  /* Poussin du logo et des illustrations : ses propres couleurs, hors charte. */
+  --color-chick-yellow: rgb(255 214 10);
+  --color-chick-gold: rgb(255 159 28);
+  --color-chick-brown: rgb(104 79 0);
   --color-ok: rgb(var(--ok));
   --color-ok-soft: rgb(var(--ok-soft));
   --color-warn: rgb(var(--warn));

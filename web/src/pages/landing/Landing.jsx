@@ -158,7 +158,7 @@ function TelemetryCard() {
         <div className="rounded-control border border-line p-2">
           <p className="text-[10px] text-ink-soft">Retournement</p>
           <p className="whitespace-nowrap text-[13px] font-semibold leading-[22px] text-ink">Toutes les 3 h</p>
-          <div className="mt-1.5 h-1 rounded-full bg-surface-sunken"><div className="h-full w-2/3 rounded-full bg-brand-strong" /></div>
+          <div className="mt-1.5 h-1 rounded-full bg-surface-sunken"><div className="h-full w-2/3 rounded-full bg-accent" /></div>
         </div>
         <div className="rounded-control border border-line p-2">
           <p className="text-[10px] text-ink-soft">Chauffage</p>
@@ -240,7 +240,7 @@ function HeroSlider() {
             hidden={i !== index}
             className="max-w-2xl animate-fade-in"
           >
-            <p className="inline-flex items-center gap-2 rounded-full bg-brand px-3 py-1 text-caption font-semibold uppercase tracking-wide text-brand-ink">
+            <p className="inline-flex items-center gap-2 rounded-full bg-brand-soft px-3 py-1 text-caption font-semibold uppercase tracking-wide text-brand-ink">
               <Egg className="h-3.5 w-3.5" aria-hidden="true" /> {slide.eyebrow}
             </p>
             <h1 className="mt-5 text-[2.5rem] font-bold leading-[1.05] tracking-tight text-ink-inverse sm:text-[3.75rem]">{slide.title}</h1>
@@ -248,7 +248,7 @@ function HeroSlider() {
           </div>
         ))}
         <div className="mt-9 flex flex-wrap gap-3">
-          <Link to="/login?inscription=1" className="inline-flex h-12 items-center gap-2 rounded-control bg-brand px-6 text-lead font-semibold text-brand-ink shadow-pop transition-transform hover:-translate-y-0.5 hover:bg-brand-light">
+          <Link to="/login?inscription=1" className="inline-flex h-12 items-center gap-2 rounded-control bg-primary px-6 text-lead font-semibold text-ink-inverse shadow-pop transition-transform hover:-translate-y-0.5 hover:bg-primary-hover">
             Créer mon compte <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
           <a href="#en-direct" className="inline-flex h-12 items-center gap-2 rounded-control border border-ink-inverse/40 bg-ink-inverse/10 px-6 text-lead font-semibold text-ink-inverse backdrop-blur transition-colors hover:bg-ink-inverse/20">
@@ -269,7 +269,7 @@ function HeroSlider() {
                 onClick={() => go(i)}
                 aria-label={`Afficher la photo ${i + 1}`}
                 aria-current={i === index}
-                className={cx('h-2 rounded-full transition-all', i === index ? 'w-8 bg-brand' : 'w-2 bg-ink-inverse/50 hover:bg-ink-inverse/80')}
+                className={cx('h-2 rounded-full transition-all', i === index ? 'w-8 bg-accent' : 'w-2 bg-ink-inverse/50 hover:bg-ink-inverse/80')}
               />
             ))}
           </div>
@@ -321,7 +321,7 @@ function Showcase() {
               </li>
             ))}
           </ul>
-          <Link to="/login?inscription=1" className="mt-8 inline-flex h-11 items-center gap-2 rounded-control bg-primary px-5 text-lead font-medium text-ink-inverse shadow-card ring-1 ring-inset ring-brand/70 transition-colors hover:bg-primary-hover">
+          <Link to="/login?inscription=1" className="mt-8 inline-flex h-11 items-center gap-2 rounded-control bg-primary px-5 text-lead font-medium text-ink-inverse shadow-card transition-colors hover:bg-primary-hover">
             Commencer <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
@@ -458,7 +458,7 @@ function CallToAction() {
           <p className="mt-1 text-body text-ink-inverse/75">Créez votre compte, puis ajoutez une couveuse avec son numéro.</p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <Link to="/login?inscription=1" className="inline-flex h-11 items-center gap-2 rounded-control bg-brand px-5 text-lead font-medium text-brand-ink transition-colors hover:bg-brand-light">
+          <Link to="/login?inscription=1" className="inline-flex h-11 items-center gap-2 rounded-control bg-surface px-5 text-lead font-medium text-primary transition-colors hover:bg-brand-soft">
             Créer un compte <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
           <Link to="/login" className="inline-flex h-11 items-center rounded-control border border-ink-inverse/30 px-5 text-lead font-medium text-ink-inverse transition-colors hover:bg-ink-inverse/10">
@@ -499,7 +499,7 @@ export default function Landing() {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-2 lg:ml-0">
-            <Link to="/login?inscription=1" className="hidden h-9 items-center rounded-control bg-brand px-4 text-body font-semibold text-brand-ink transition-colors hover:bg-brand-light sm:inline-flex">
+            <Link to="/login?inscription=1" className="hidden h-9 items-center rounded-control bg-primary px-4 text-body font-semibold text-ink-inverse transition-colors hover:bg-primary-hover sm:inline-flex">
               Créer un compte
             </Link>
             <Link to="/login" className={cx('inline-flex h-9 items-center rounded-control px-3 text-body font-medium transition-colors', scrolled ? 'text-ink hover:bg-surface-muted' : 'text-ink-inverse hover:bg-ink-inverse/10')}>

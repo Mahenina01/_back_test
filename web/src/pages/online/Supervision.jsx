@@ -221,7 +221,7 @@ export default function Supervision() {
               <p className="num text-body text-ink">Jour {day} / {totalDays}</p>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-surface-sunken" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100} aria-label="Progression de l'incubation">
-              <div className="h-full rounded-full bg-brand-strong" style={{ width: `${progress}%` }} />
+              <div className="h-full rounded-full bg-accent" style={{ width: `${progress}%` }} />
             </div>
             {finished && <Badge tone="ok" dot>Terme atteint : éclosion attendue</Badge>}
           </div>

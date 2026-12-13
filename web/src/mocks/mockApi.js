@@ -652,7 +652,15 @@ export async function getMockResponse(path, options = {}) {
   }
 
   if (path === "/alarms") {
-    return mockAlarms[currentIncubatorId] || [];
+    // Démonstration : une alerte active pour chaque couveuse loin de sa consigne.
+    const derived = INCUBATORS.map((inc) => ({ inc, status: getUpdatedStatusForIncubator(inc.id) || inc }))
+      .filter(({ inc, status }) => Math.abs((status.temperature ?? 0) - (inc.consigne_temperature ?? 37.5)) >= 1.5)
+      .map(({ inc, status }) => ({
+        id: `demo-temp-${inc.id}`, incubator_id: inc.id, incubator_name: inc.nom, code: "temp_low",
+        message: `Température trop basse (${String(status.temperature).replace(".", ",")} °C)`,
+        severity: "critique", status: "active", triggered_at: new Date(Date.now() - 12 * 60000).toISOString(), resolved_at: null,
+      }));
+    return [...derived, ...(mockAlarms[currentIncubatorId] || [])];
   }
 
   if (path === "/mesures" || path.startsWith("/mesures?")) {

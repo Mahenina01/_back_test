@@ -5,12 +5,12 @@ import { Loader2 } from 'lucide-react';
 import { cx } from '../../lib/format';
 
 const VARIANTS = {
-  primary: 'bg-primary text-ink-inverse hover:bg-primary-hover shadow-card ring-1 ring-inset ring-brand/70',
+  primary: 'bg-primary text-ink-inverse hover:bg-primary-hover shadow-card',
   secondary: 'border border-line-strong bg-surface text-ink hover:bg-surface-muted',
   ghost: 'text-ink-soft hover:bg-surface-muted hover:text-ink',
   danger: 'bg-crit text-ink-inverse hover:brightness-95',
   'danger-ghost': 'text-crit hover:bg-crit-soft',
-  brand: 'bg-brand text-brand-ink hover:bg-brand-light',
+  brand: 'bg-brand-soft text-brand-ink hover:bg-brand-light',
 };
 
 const SIZES = {

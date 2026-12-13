@@ -17,11 +17,7 @@ export default function NotificationsMenu() {
       trigger={({ toggle, props }) => (
         <button type="button" onClick={toggle} {...props} className="relative rounded-control p-2 text-ink-soft hover:bg-surface-muted hover:text-ink">
           <Bell className="h-5 w-5" strokeWidth={1.8} />
-          {active.length > 0 && (
-            <span className="num absolute right-0.5 top-0.5 min-w-[1.125rem] rounded-full bg-crit px-1 text-center text-[10px] font-medium leading-[1.125rem] text-ink-inverse">
-              {active.length > 99 ? '99+' : active.length}
-            </span>
-          )}
+          {active.length > 0 && <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-crit ring-2 ring-surface" aria-hidden="true" />}
           <span className="sr-only">{active.length} alerte(s) active(s)</span>
         </button>
       )}

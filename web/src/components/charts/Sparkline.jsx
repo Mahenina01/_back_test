@@ -19,15 +19,17 @@ function smoothPath(points) {
 }
 
 // Petite courbe de tendance décorative (la valeur exacte est affichée à côté).
-export default function Sparkline({ values, color = 'chart-temp', height = 40, className }) {
+// `target` : consigne, tracée en pointillés pour voir l'écart.
+export default function Sparkline({ values, target, color = 'chart-temp', height = 40, className }) {
   const gradientId = useId();
   const data = (values || []).filter((value) => Number.isFinite(value));
   if (data.length < 2) return <div className={className} style={{ height }} aria-hidden="true" />;
 
   const width = 300;
   const pad = 4;
-  const min = Math.min(...data);
-  const max = Math.max(...data);
+  const withTarget = Number.isFinite(target) ? [...data, target] : data;
+  const min = Math.min(...withTarget);
+  const max = Math.max(...withTarget);
   const span = max - min || 1;
   const points = data.map((value, index) => [
     (index / (data.length - 1)) * (width - pad * 2) + pad,
@@ -36,6 +38,7 @@ export default function Sparkline({ values, color = 'chart-temp', height = 40, c
   const line = smoothPath(points);
   const last = points[points.length - 1];
   const stroke = tokenColor(color);
+  const targetY = Number.isFinite(target) ? height - pad - ((target - min) / span) * (height - pad * 2) : null;
 
   return (
     <div className={`relative ${className ?? ''}`} style={{ height }} aria-hidden="true">
@@ -47,6 +50,9 @@ export default function Sparkline({ values, color = 'chart-temp', height = 40, c
           </linearGradient>
         </defs>
         <path d={`${line} L${last[0]},${height} L${points[0][0]},${height} Z`} fill={`url(#${gradientId})`} />
+        {targetY !== null && (
+          <line x1={0} x2={width} y1={targetY} y2={targetY} stroke={tokenColor('chart-target')} strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+        )}
         <path d={line} fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
       </svg>
       {/* Point final en HTML : reste rond quelle que soit la largeur. */}
