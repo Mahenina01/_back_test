@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { notify } from '../../components/ui/toast';
 import Card from '../../components/Card';
 import Modal from '../../components/Modal';
 import ConfirmDialog from '../../components/ConfirmDialog';
@@ -102,22 +103,22 @@ export default function Profils() {
     const duree = parseInt(form.duree_jours);
 
     if (!day || isNaN(day)) {
-      alert('Veuillez entrer un jour valide');
+      notify.warning('Veuillez entrer un jour valide');
       return;
     }
 
     if (day < 1) {
-      alert('Le jour doit être supérieur ou égal à 1');
+      notify.warning('Le jour doit être supérieur ou égal à 1');
       return;
     }
 
     if (day > jourArret) {
-      alert(`Le jour ${day} est supérieur au jour d'arrêt des retournements (${jourArret})`);
+      notify.warning(`Le jour ${day} est supérieur au jour d'arrêt des retournements (${jourArret})`);
       return;
     }
 
     if (form.jours_retournement.includes(day)) {
-      alert(`Le jour ${day} est déjà dans la liste`);
+      notify.warning(`Le jour ${day} est déjà dans la liste`);
       return;
     }
 
@@ -138,7 +139,7 @@ export default function Profils() {
   const generateAutoRetournements = () => {
     const jourArret = parseInt(form.jour_arret_retournement);
     if (!jourArret || jourArret < 2) {
-      alert('Veuillez d\'abord définir le jour d\'arrêt des retournements');
+      notify.warning('Veuillez d\'abord définir le jour d\'arrêt des retournements');
       return;
     }
     const jours = genererJoursRetournementParDefaut(jourArret);
@@ -153,13 +154,13 @@ export default function Profils() {
     const jours = form.jours_retournement;
     
     if (jours.length === 0) {
-      alert('Veuillez définir au moins un jour de retournement');
+      notify.warning('Veuillez définir au moins un jour de retournement');
       return false;
     }
 
     for (const day of jours) {
       if (day > jourArret) {
-        alert(`Le jour ${day} est supérieur au jour d'arrêt des retournements (${jourArret})`);
+        notify.warning(`Le jour ${day} est supérieur au jour d'arrêt des retournements (${jourArret})`);
         return false;
       }
     }

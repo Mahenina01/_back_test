@@ -50,6 +50,23 @@ ul.nets li{padding:10px;border-bottom:1px solid var(--line);cursor:pointer;displ
 ul.nets li:hover{background:#fdf6e0}
 progress{width:100%;height:12px;margin-top:10px}
 code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.dlg{position:fixed;inset:0;z-index:20;background:rgba(40,33,24,.45);display:grid;place-items:center;padding:16px}
+.dlg[hidden]{display:none}
+.dlg .box{background:var(--card);border-radius:14px;max-width:420px;width:100%;padding:20px;box-shadow:0 18px 40px rgba(0,0,0,.25);animation:pop .15s ease-out}
+.dlg h3{margin:0 0 6px;font-size:17px}.dlg p{margin:0;color:var(--soft)}
+.dlg .row{justify-content:flex-end;margin-top:18px}
+@keyframes pop{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
+.toasts{position:fixed;right:12px;bottom:12px;left:12px;z-index:30;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+.toast{pointer-events:auto;max-width:380px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--soft);border-radius:10px;padding:10px 14px;box-shadow:0 8px 24px rgba(0,0,0,.15);animation:pop .15s ease-out}
+.toast.ok{border-left-color:var(--ok)}.toast.warn{border-left-color:var(--warn)}.toast.crit{border-left-color:var(--crit)}
+.dd{position:relative}
+.ddb{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;font-weight:400;min-height:42px}
+.ddb:after{content:'';width:8px;height:8px;border-right:2px solid var(--soft);border-bottom:2px solid var(--soft);transform:rotate(45deg);margin:-4px 2px 0 12px;flex:none}
+.ddl{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:10;list-style:none;margin:0;padding:4px;background:var(--card);border:1px solid #d6ccbd;border-radius:8px;box-shadow:0 12px 28px rgba(0,0,0,.15);max-height:280px;overflow:auto}
+.ddl[hidden]{display:none}
+.ddl li{padding:9px 10px;border-radius:6px;cursor:pointer}
+.ddl li.a{background:#fdf6e0}.ddl li[aria-selected=true]{font-weight:600}
+.ddl li[aria-selected=true]:after{content:' ✓';color:var(--ok)}
 </style>
 </head>
 <body>
@@ -182,6 +199,14 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
   </div>
 </section>
 </main>
+<div class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT" hidden>
+  <div class="box">
+    <h3 id="dlgT"></h3><p id="dlgM"></p>
+    <input id="dlgIn" type="password" autocomplete="current-password" hidden style="margin-top:12px">
+    <div class="row"><button id="dlgNo">Annuler</button><button class="p" id="dlgOk">Confirmer</button></div>
+  </div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 <script>
 var $=function(id){return document.getElementById(id)},S=null,I=null;
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -191,7 +216,39 @@ function sid(u){return u?String(u).slice(0,8):'—'}
 function nm(n){return esc(n.name||('Couveuse '+sid(n.id).slice(0,4)))}
 function dur(s){if(s==null)return'—';var h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?h+' h '+(m<10?'0':'')+m+' min':m+' min '+(s%60)+' s'}
 function badge(t,c){return'<span class="b '+c+'">'+esc(t)+'</span>'}
-function msg(id,t,c){var e=$(id);e.className='msg on '+(c||'idle');e.textContent=t}
+// Notification en bas de l'écran (remplace alert).
+function toast(t,c){var e=document.createElement('div');e.className='toast '+(c||'idle');e.setAttribute('role',c=='crit'?'alert':'status');e.textContent=t;$('toasts').appendChild(e);
+setTimeout(function(){e.remove()},c=='crit'?8000:4500)}
+function msg(id,t,c){var e=$(id);e.className='msg on '+(c||'idle');e.textContent=t;if(c=='ok'||c=='crit')toast(t,c)}
+// Fenêtre de confirmation (remplace confirm et prompt) : renvoie une promesse,
+// true / false, ou le texte saisi (null si annulé) avec o.input.
+var dlgDone=null;
+function ask(o){return new Promise(function(res){var d=$('dlg'),inp=$('dlgIn'),ok=$('dlgOk'),back=document.activeElement;
+$('dlgT').textContent=o.title||'Confirmer';$('dlgM').textContent=o.text||'';ok.textContent=o.ok||'Confirmer';ok.className=o.danger?'d':'p';
+inp.hidden=!o.input;inp.value='';d.hidden=false;(o.input?inp:ok).focus();
+dlgDone=function(v){d.hidden=true;dlgDone=null;if(back&&back.focus)back.focus();res(o.input?(v?inp.value:null):v)}})}
+$('dlgOk').onclick=function(){if(dlgDone)dlgDone(true)};$('dlgNo').onclick=function(){if(dlgDone)dlgDone(false)};
+$('dlg').onclick=function(e){if(e.target==this&&dlgDone)dlgDone(false)};
+addEventListener('keydown',function(e){if(!dlgDone)return;if(e.key=='Escape'){e.preventDefault();dlgDone(false)}else if(e.key=='Enter'&&document.activeElement!=$('dlgNo')){e.preventDefault();dlgDone(true)}});
+// Confirmation puis action.
+function sure(o,fn){ask(o).then(function(v){if(v)fn()})}
+// Liste déroulante (remplace select) : le select reste la source des valeurs.
+function dd(id){var s=$(id),w=document.createElement('div'),b=document.createElement('button'),l=document.createElement('ul'),act=-1;
+w.className='dd';s.parentNode.insertBefore(w,s);w.appendChild(s);s.hidden=true;b.type='button';b.className='ddb';b.id=id+'B';b.setAttribute('aria-haspopup','listbox');
+l.className='ddl';l.setAttribute('role','listbox');l.hidden=true;w.appendChild(b);w.appendChild(l);
+var lab=document.querySelector('label[for="'+id+'"]');if(lab)lab.setAttribute('for',b.id);
+function mark(){[].forEach.call(l.children,function(li,i){li.className=i==act?'a':''});if(l.children[act])l.children[act].scrollIntoView({block:'nearest'})}
+function pick(i){if(i<0||i>=s.options.length)return;s.selectedIndex=i;close();sync();if(s.onchange)s.onchange()}
+function open(){act=s.selectedIndex;l.hidden=false;b.setAttribute('aria-expanded','true');mark()}
+function close(){l.hidden=true;b.setAttribute('aria-expanded','false')}
+function sync(){var o=s.options[s.selectedIndex];b.textContent=o?o.text:'—';
+l.innerHTML=[].map.call(s.options,function(x,i){return'<li role="option" data-i="'+i+'" aria-selected="'+(i==s.selectedIndex)+'">'+esc(x.text)+'</li>'}).join('');if(!l.hidden)mark()}
+b.onclick=function(){l.hidden?open():close()};
+l.onclick=function(e){var li=e.target.closest('li');if(li)pick(+li.dataset.i)};
+b.onkeydown=function(e){var n=s.options.length;if(e.key=='ArrowDown'||e.key=='ArrowUp'){e.preventDefault();if(l.hidden)open();act=(act+(e.key=='ArrowDown'?1:n-1))%n;mark()}
+else if((e.key=='Enter'||e.key==' ')&&!l.hidden){e.preventDefault();pick(act)}else if(e.key=='Escape'&&!l.hidden){e.preventDefault();close()}};
+document.addEventListener('click',function(e){if(!w.contains(e.target))close()});
+s.ddSync=sync;sync()}
 function rows(id,list){$(id).innerHTML=list.map(function(r){return'<dt>'+esc(r[0])+'</dt><dd>'+r[1]+'</dd>'}).join('')}
 // Navigation par onglets
 function tab(){var h=location.hash.slice(1)||'etat';[].forEach.call(document.querySelectorAll('section'),function(s){s.className=s.id==h?'on':''});
@@ -200,13 +257,16 @@ addEventListener('hashchange',tab);tab();
 // Authentification de maintenance (en-tete explicite, jamais de dialogue navigateur).
 // Par le point d'acces de la couveuse : aucun mot de passe. Il n'est demande que
 // si la couveuse le refuse (acces par le Wi-Fi de la ferme).
-function pw(force){var p=sessionStorage.getItem('pw');if(!p&&force){p=prompt('Mot de passe de maintenance (utilisateur admin) :');if(p)sessionStorage.setItem('pw',p)}return p}
+function pw(){return sessionStorage.getItem('pw')}
+function askPw(){return ask({title:'Mot de passe de maintenance',text:'Utilisateur admin. Il reste enregistré dans cet onglet uniquement.',ok:'Valider',input:true}).then(function(p){if(p)sessionStorage.setItem('pw',p);return p})}
 function api(path,body,retry){var h={};if(body){var p=pw();if(p)h.Authorization='Basic '+btoa('admin:'+p)}
 return fetch(path,{method:body?'POST':'GET',headers:h,body:body?new URLSearchParams(body):undefined}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){
-if(r.status==401&&body&&!retry){sessionStorage.removeItem('pw');if(pw(true))return api(path,body,true)}
+if(r.status==401&&body&&!retry){sessionStorage.removeItem('pw');return askPw().then(function(p){if(p)return api(path,body,true);throw new Error('Mot de passe de maintenance requis.')})}
 if(!r.ok)throw new Error(j.error||('Erreur '+r.status));return j})})}
-$('factory').onclick=function(){if(!confirm('Remettre la couveuse à l’état d’usine ? Tous ses réglages seront effacés.'))return;if(!confirm('Confirmer l’effacement définitif ?'))return;api('/api/factory-reset',{confirm:'1'}).then(function(){msg('factoryMsg','Effacement… la couveuse redémarre en couveuse neuve.','ok')}).catch(function(e){msg('factoryMsg',e.message,'crit')})};
-$('forget').onclick=function(){sessionStorage.removeItem('pw');alert('Mot de passe oublié.')};
+$('factory').onclick=function(){sure({title:'Remettre à l’état d’usine ?',text:'Tous les réglages de la couveuse seront effacés.',ok:'Continuer',danger:true},function(){
+sure({title:'Effacement définitif',text:'Cette action ne peut pas être annulée. Confirmer l’effacement ?',ok:'Tout effacer',danger:true},function(){
+api('/api/factory-reset',{confirm:'1'}).then(function(){msg('factoryMsg','Effacement… la couveuse redémarre en couveuse neuve.','ok')}).catch(function(e){msg('factoryMsg',e.message,'crit')})})})};
+$('forget').onclick=function(){sessionStorage.removeItem('pw');toast('Mot de passe oublié.','ok')};
 // Etat
 function liveCards(l){if(!l)return'<p class="note">Pas encore de mesure.</p>';
 var t=l.sensor_fault?badge('Sonde en défaut','crit'):(l.temp_high_alarm?badge('Trop chaud','crit'):(l.temp_low_alarm?badge('Trop froid','warn'):badge('Normal','ok')));
@@ -227,7 +287,7 @@ var tg=$('tg'),sel=tg.value,o='<option value="">Cette couveuse</option>';
 if(j.nodes&&j.nodes.length){$('nodesCard').style.display='';$('nodes').innerHTML=j.nodes.map(function(n){o+='<option value="'+esc(n.id)+'">SLAVE '+nm(n)+'</option>';
 return'<div class="node'+(n.online?'':' off')+'"><b>SLAVE '+nm(n)+'</b> <code>'+sid(n.id)+'</code> '+(n.online?badge('Relayé','ok'):badge('Injoignable depuis '+dur(n.last_seen_s),'warn'))+(n.pending?' <span class="note">'+n.pending+' mesures à transmettre</span>':'')+
 (n.online&&n.live?'<div class="grid" style="margin-top:8px">'+liveCards(n.live)+'</div>':'')+'</div>'}).join('')}else if(j.role=='master'){$('nodesCard').style.display='';$('nodes').innerHTML='<p class="note">Aucun SLAVE : associez des couveuses dans l’onglet MASTER / SLAVE.</p>'}
-tg.innerHTML=o;tg.value=sel;
+tg.innerHTML=o;tg.value=sel;if(tg.selectedIndex<0)tg.selectedIndex=0;if(tg.ddSync)tg.ddSync();
 if(j.live)rows('diagSensors',equip(j.live));
 rows('diagJournal',[['Mesures conservées',j.journal.count],['À transmettre au serveur',j.journal.pending],['Perdues (journal plein)',j.journal.lost?badge(j.journal.lost,'warn'):'0']])}
 function info(){return api('/api/info').then(function(i){I=i;
@@ -249,6 +309,7 @@ state();setInterval(info,10000);
 var ws;function live(){ws=new WebSocket('ws://'+location.hostname+':'+((I&&I.ws_port)||81));ws.onmessage=function(e){try{show(JSON.parse(e.data))}catch(x){}};
 ws.onclose=function(){setTimeout(function(){state();live()},3000)}}info().then(live);
 // Commandes
+dd('tg');dd('ac');
 $('ac').onchange=function(){$('vh').textContent='('+this.selectedOptions[0].dataset.h+')'};$('ac').onchange();
 function poll(id,n){fetch('/api/command?id='+id).then(function(r){return r.json()}).then(function(c){
 var L={pending:'En attente',received:'Reçue par la couveuse',executing:'En cours',acknowledged:'Exécutée',failed:'Échec'};
@@ -270,12 +331,13 @@ msg('meshMsg','Clé générée : copiez-la, elle devra être saisie à l’ident
 function idDone(t){msg('idMsg',t,'ok');setTimeout(info,800)}
 $('nmSave').onclick=function(){api('/api/identity',{name:$('nm').value.trim()}).then(function(){idDone('Nom enregistré.')}).catch(function(e){msg('idMsg',e.message,'crit')})};
 $('cidSave').onclick=function(){var v=$('cid').value.trim().toLowerCase();if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v)){msg('idMsg','Format attendu : UUID (8-4-4-4-12).','crit');return}
-if(!confirm('Remplacer l’identifiant ? La couveuse sera vue comme une autre (associations à refaire).'))return;
-api('/api/identity',{id:v}).then(function(){idDone('Identifiant enregistré : redémarrez (Maintenance) pour l’appliquer.')}).catch(function(e){msg('idMsg',e.message,'crit')})};
-$('cidGen').onclick=function(){if(!confirm('Générer un nouvel identifiant ? À faire si deux couveuses portent le même.'))return;
-api('/api/identity',{regenerate:'1'}).then(function(){idDone('Nouvel identifiant généré : redémarrez pour l’appliquer.')}).catch(function(e){msg('idMsg',e.message,'crit')})};
-function setRole(r){var nw=I&&I.role=='unconfigured';if(!confirm(nw?'Configurer cette couveuse en '+r.toUpperCase()+' ? Elle redémarre.':r=='slave'?'Passer en SLAVE ? Les SLAVES de ce MASTER seront libérés et la couveuse redémarre.':'Passer en MASTER ? La couveuse quitte son MASTER et redémarre.'))return;
-api('/api/role',{role:r}).then(function(){msg('idMsg','Rôle enregistré : redémarrage…','ok');setTimeout(function(){location.reload()},12000)}).catch(function(e){msg('idMsg',e.message,'crit')})}
+sure({title:'Remplacer l’identifiant ?',text:'La couveuse sera vue comme une autre : les associations seront à refaire.',ok:'Remplacer',danger:true},function(){
+api('/api/identity',{id:v}).then(function(){idDone('Identifiant enregistré : redémarrez (Maintenance) pour l’appliquer.')}).catch(function(e){msg('idMsg',e.message,'crit')})})};
+$('cidGen').onclick=function(){sure({title:'Générer un nouvel identifiant ?',text:'À faire seulement si deux couveuses portent le même.',ok:'Générer'},function(){
+api('/api/identity',{regenerate:'1'}).then(function(){idDone('Nouvel identifiant généré : redémarrez pour l’appliquer.')}).catch(function(e){msg('idMsg',e.message,'crit')})})};
+function setRole(r){var nw=I&&I.role=='unconfigured';sure({title:nw?'Configurer en '+r.toUpperCase()+' ?':'Passer en '+r.toUpperCase()+' ?',
+text:nw?'La couveuse redémarre.':r=='slave'?'Les SLAVES de ce MASTER seront libérés et la couveuse redémarre.':'La couveuse quitte son MASTER et redémarre.',ok:nw?'Configurer':'Changer de rôle'},function(){
+api('/api/role',{role:r}).then(function(){msg('idMsg','Rôle enregistré : redémarrage…','ok');setTimeout(function(){location.reload()},12000)}).catch(function(e){msg('idMsg',e.message,'crit')})})}
 $('roleSw').onclick=function(){setRole(I&&I.role=='master'?'slave':'master')};$('roleSl').onclick=function(){setRole('slave')};
 var OPS={join:'Associer',leave:'Retirer',identify:'Identifier',promote:'Rôle MASTER'};
 function opBtns(n,ops){return ops.map(function(o){return'<button data-id="'+esc(n.id)+'" data-op="'+o+'" data-as="'+(n.assigned&&!n.member?esc(n.master_name||sid(n.master_id)):'')+'">'+OPS[o]+'</button>'}).join('')}
@@ -292,25 +354,29 @@ return'<div class="node"><b>'+nm(n)+'</b> <code>'+sid(n.id)+'</code> '+badge(n.r
 '<div class="row">'+opBtns(n,ops)+'</div></div>'}).join(''):'<p class="note">Aucune autre couveuse détectée (allumée, à portée, même clé réseau ?).</p>'}
 if(!m.key)h='<p>'+badge('Clé réseau absente','crit')+' : radio coupée, aucune détection possible.</p>'+h;
 $('org').innerHTML=h}).catch(function(){})}
+var ORG_ASK={leave:{title:'Retirer cette couveuse ?',text:'Elle redevient libre et continue de réguler seule.',ok:'Retirer',danger:true},
+promote:{title:'Donner le rôle MASTER ?',text:'Cette couveuse redémarre en MASTER sans SLAVE.',ok:'Donner le rôle'}};
 $('org').onclick=function(e){var b=e.target.closest('button[data-op]');if(!b)return;var op=b.getAttribute('data-op'),as=b.getAttribute('data-as');
-if(op=='leave'&&!confirm('Retirer cette couveuse ? Elle redevient libre et continue de réguler seule.'))return;
-if(op=='promote'&&!confirm('Donner le rôle MASTER à cette couveuse ? Elle redémarre en MASTER sans SLAVE.'))return;
-if(op=='join'&&as&&!confirm('Cette couveuse est associée à « '+as+' ». La reprendre pour ce MASTER ?'))return;
+var q=ORG_ASK[op]||(op=='join'&&as?{title:'Reprendre cette couveuse ?',text:'Elle est associée à « '+as+' ». La reprendre pour ce MASTER ?',ok:'Reprendre'}:null);
+(q?ask(q):Promise.resolve(true)).then(function(go){if(go)orgOp(b,op)})};
+function orgOp(b,op){
 msg('orgMsg',OPS[op]+'…','idle');api('/api/modules',{id:b.getAttribute('data-id'),op:op}).then(function(r){if(!r.request){msg('orgMsg','Fait.','ok');org();return}
 (function wait(n){fetch('/api/modules/op?request='+r.request).then(function(x){return x.json()}).then(function(s){
 if(s.state=='succeeded'){msg('orgMsg',OPS[op]+' : confirmé par la couveuse.','ok');org()}else if(s.state=='failed'){msg('orgMsg',OPS[op]+' : '+s.error,'crit')}else if(n<30)setTimeout(function(){wait(n+1)},700);else msg('orgMsg','Pas de réponse de la couveuse.','crit')})})(0)})
-.catch(function(e){msg('orgMsg',e.message,'crit')})};
+.catch(function(e){msg('orgMsg',e.message,'crit')})}
 setInterval(org,4000);addEventListener('hashchange',org);org();
-$('meshSave').onclick=function(){if(!confirm('Enregistrer cette configuration ? Elle sera appliquée au prochain redémarrage.'))return;
-api('/api/mesh',{key:$('mk').value}).then(function(){msg('meshMsg','Enregistré. Redémarrez la couveuse (onglet Maintenance) pour l’appliquer.','ok')}).catch(function(e){msg('meshMsg',e.message,'crit')})};
+$('meshSave').onclick=function(){sure({title:'Enregistrer cette configuration ?',text:'Elle sera appliquée au prochain redémarrage de la couveuse.',ok:'Enregistrer'},function(){
+api('/api/mesh',{key:$('mk').value}).then(function(){msg('meshMsg','Enregistré. Redémarrez la couveuse (onglet Maintenance) pour l’appliquer.','ok')}).catch(function(e){msg('meshMsg',e.message,'crit')})})};
 // OTA
 $('otaSend').onclick=function(){var f=$('bin').files[0];if(!f){msg('otaMsg','Choisissez un fichier .bin','warn');return}
-if(!confirm('Téléverser '+f.name+' ('+Math.round(f.size/1024)+' Ko) ? Le chauffage sera coupé pendant la mise à jour.'))return;var p=pw(true);if(!p)return;
+ask({title:'Mettre à jour le firmware ?',text:'Téléverser '+f.name+' ('+Math.round(f.size/1024)+' Ko) ? Le chauffage sera coupé pendant la mise à jour (~30 s).',ok:'Téléverser'})
+.then(function(go){if(!go)return null;return pw()||askPw()}).then(function(p){if(p)otaUpload(f,p)})};
+function otaUpload(f,p){
 var x=new XMLHttpRequest(),fd=new FormData();fd.append('firmware',f,f.name);x.open('POST','/api/ota');x.setRequestHeader('Authorization','Basic '+btoa('admin:'+p));
 $('otaProg').hidden=false;x.upload.onprogress=function(e){if(e.lengthComputable)$('otaProg').value=e.loaded*100/e.total};
 x.onload=function(){var j={};try{j=JSON.parse(x.responseText)}catch(e){}if(x.status==200){msg('otaMsg','Mise à jour réussie. Redémarrage… la page se rechargera.','ok');setTimeout(function(){location.reload()},15000)}
 else{if(x.status==401)sessionStorage.removeItem('pw');msg('otaMsg',j.error||('Erreur '+x.status),'crit')}};
-x.onerror=function(){msg('otaMsg','Liaison interrompue pendant le téléversement. L’ancien firmware reste en place.','crit')};x.send(fd);msg('otaMsg','Téléversement…','idle')};
+x.onerror=function(){msg('otaMsg','Liaison interrompue pendant le téléversement. L’ancien firmware reste en place.','crit')};x.send(fd);msg('otaMsg','Téléversement…','idle')}
 // Diagnostic : export du journal
 $('journalDl').onclick=function(){var all=[],after=0;msg('journalMsg','Lecture du journal…','idle');(function page(){fetch('/api/journal?after='+after+'&limit=60').then(function(r){return r.json()}).then(function(j){
 all=all.concat(j.records);if(j.records.length&&j.next<j.head){after=j.next;msg('journalMsg','Lecture… '+all.length+' mesures','idle');return page()}
@@ -318,9 +384,10 @@ var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stri
 a.download='journal_'+(S?S.hw:'module')+'.json';a.click();msg('journalMsg',all.length+' mesures exportées.','ok')}).catch(function(){msg('journalMsg','Lecture impossible','crit')})})()};
 // Maintenance
 $('apOn').onclick=function(){api('/api/ap',{on:'1'}).then(function(){msg('apMsg','Le point d’accès restera ouvert.','ok');setTimeout(info,1000)}).catch(function(e){msg('apMsg',e.message,'crit')})};
-$('apOff').onclick=function(){if(!confirm('Fermer le point d’accès ? Si vous y êtes connecté, vous serez déconnecté. Il restera fermé jusqu’au prochain redémarrage (ou réouverture depuis l’écran).'))return;
-api('/api/ap',{on:'0'}).then(function(){msg('apMsg','Point d’accès fermé.','ok')}).catch(function(e){msg('apMsg',e.message,'crit')})};
-$('reboot').onclick=function(){if(!confirm('Redémarrer la couveuse maintenant ?'))return;api('/api/reboot',{go:'1'}).then(function(){msg('rebootMsg','Redémarrage… reconnexion automatique.','ok');setTimeout(function(){location.reload()},12000)}).catch(function(e){msg('rebootMsg',e.message,'crit')})};
+$('apOff').onclick=function(){sure({title:'Fermer le point d’accès ?',text:'Si vous y êtes connecté, vous serez déconnecté. Il restera fermé jusqu’au prochain redémarrage (ou réouverture depuis l’écran).',ok:'Fermer',danger:true},function(){
+api('/api/ap',{on:'0'}).then(function(){msg('apMsg','Point d’accès fermé.','ok')}).catch(function(e){msg('apMsg',e.message,'crit')})})};
+$('reboot').onclick=function(){sure({title:'Redémarrer la couveuse ?',text:'La régulation reprend automatiquement au démarrage.',ok:'Redémarrer',danger:true},function(){
+api('/api/reboot',{go:'1'}).then(function(){msg('rebootMsg','Redémarrage… reconnexion automatique.','ok');setTimeout(function(){location.reload()},12000)}).catch(function(e){msg('rebootMsg',e.message,'crit')})})};
 </script>
 </body>
 </html>

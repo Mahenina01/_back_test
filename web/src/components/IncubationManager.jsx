@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { notify } from './ui/toast';
 import { 
   Play, 
   RefreshCw, 
@@ -83,22 +84,22 @@ export default function IncubationManager({
     const jourArret = customProfile.jour_arret_retournement;
 
     if (!day || isNaN(day)) {
-      alert('Veuillez entrer un jour valide');
+      notify.warning('Veuillez entrer un jour valide');
       return;
     }
 
     if (day < 1) {
-      alert('Le jour doit être supérieur ou égal à 1');
+      notify.warning('Le jour doit être supérieur ou égal à 1');
       return;
     }
 
     if (day > jourArret) {
-      alert(`Le jour ${day} est supérieur au jour d'arrêt des retournements (${jourArret})`);
+      notify.warning(`Le jour ${day} est supérieur au jour d'arrêt des retournements (${jourArret})`);
       return;
     }
 
     if (customProfile.jours_retournement.includes(day)) {
-      alert(`Le jour ${day} est déjà dans la liste`);
+      notify.warning(`Le jour ${day} est déjà dans la liste`);
       return;
     }
 
@@ -119,7 +120,7 @@ export default function IncubationManager({
   const generateAutoRetournements = () => {
     const jourArret = customProfile.jour_arret_retournement;
     if (!jourArret || jourArret < 2) {
-      alert('Veuillez définir le jour d\'arrêt des retournements');
+      notify.warning('Veuillez définir le jour d\'arrêt des retournements');
       return;
     }
     const jours = genererJoursRetournementParDefaut(jourArret);
@@ -148,7 +149,7 @@ export default function IncubationManager({
     if (!profile) return;
 
     if (mode === 'customize' && (!profile.jours_retournement || profile.jours_retournement.length === 0)) {
-      alert('Veuillez définir au moins un jour de retournement');
+      notify.warning('Veuillez définir au moins un jour de retournement');
       return;
     }
 
