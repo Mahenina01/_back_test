@@ -17,7 +17,7 @@ export default function Toggle({ checked, onChange, disabled, label, pending = f
       className={cx(
         'relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60',
         // Allumé : jaune de la charte ; éteint : gris.
-        checked ? 'bg-brand ring-1 ring-inset ring-brand-strong/50' : 'bg-line-strong',
+        checked ? 'bg-brand ring-1 ring-inset ring-brand-strong/50' : 'bg-ink-faint/40',
         pending && 'animate-pulse',
         className,
       )}

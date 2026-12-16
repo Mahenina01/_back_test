@@ -210,7 +210,7 @@ export default function IncubationManager({
     <>
       <button
         onClick={() => { setActionError(''); setIsOpen(true); }}
-        className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--color-accent)] text-white shadow-sm transition-all"
+        className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-on-primary shadow-sm transition-all"
       >
         <Play className="w-4 h-4" />
         <span>Gérer l'incubation</span>
@@ -287,7 +287,7 @@ export default function IncubationManager({
                       setIsOpen(false);
                       setTimeout(() => setIsOpen(true), 100);
                     }}
-                    className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-ok-soft text-ok border border-ok/30 hover:bg-emerald-100/60 font-medium text-xs transition-colors"
+                    className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-ok-soft text-ok border border-ok/30 hover:bg-ok/15 font-medium text-xs transition-colors"
                   >
                     <Play className="w-4 h-4" />
                     <span>Nouvelle</span>
@@ -300,7 +300,7 @@ export default function IncubationManager({
                   <h3 className="font-bold text-ink text-sm">Démarrer une nouvelle incubation</h3>
                   
                   { }
-                  <div className="flex gap-1 bg-slate-100 p-1 rounded-xl">
+                  <div className="flex gap-1 bg-surface-muted p-1 rounded-xl">
                     <button
                       onClick={() => setMode('select')}
                       className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
@@ -491,7 +491,7 @@ export default function IncubationManager({
                         <button
                           type="button"
                           onClick={addRetournementDay}
-                          className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium hover:bg-[var(--color-accent-dark)] transition-colors flex items-center gap-1"
+                          className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover transition-colors flex items-center gap-1"
                         >
                           <Plus className="w-3 h-3" />
                           Ajouter
@@ -539,7 +539,7 @@ export default function IncubationManager({
                 <button
                   onClick={handleStartIncubation}
                   disabled={actionLoading || (!selectedProfile && mode === 'select')}
-                  className="w-full mt-5 py-3 rounded-xl bg-[var(--color-accent)] text-white font-bold text-sm shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  className="w-full mt-5 py-3 rounded-xl bg-primary text-on-primary font-bold text-sm shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   <Play className="w-4 h-4" />
                   <span>{actionLoading ? 'Démarrage…' : 'Démarrer l’incubation'}</span>

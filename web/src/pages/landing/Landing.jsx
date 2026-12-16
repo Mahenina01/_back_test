@@ -248,7 +248,7 @@ function HeroSlider() {
           </div>
         ))}
         <div className="mt-9 flex flex-wrap gap-3">
-          <Link to="/login?inscription=1" className="inline-flex h-12 items-center gap-2 rounded-control bg-primary px-6 text-lead font-semibold text-ink-inverse shadow-pop transition-transform hover:-translate-y-0.5 hover:bg-primary-hover">
+          <Link to="/login?inscription=1" className="inline-flex h-12 items-center gap-2 rounded-control bg-primary px-6 text-lead font-semibold text-on-primary shadow-pop transition-transform hover:-translate-y-0.5 hover:bg-primary-hover">
             Créer mon compte <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
           <a href="#en-direct" className="inline-flex h-12 items-center gap-2 rounded-control border border-ink-inverse/40 bg-ink-inverse/10 px-6 text-lead font-semibold text-ink-inverse backdrop-blur transition-colors hover:bg-ink-inverse/20">
@@ -321,7 +321,7 @@ function Showcase() {
               </li>
             ))}
           </ul>
-          <Link to="/login?inscription=1" className="mt-8 inline-flex h-11 items-center gap-2 rounded-control bg-primary px-5 text-lead font-medium text-ink-inverse shadow-card transition-colors hover:bg-primary-hover">
+          <Link to="/login?inscription=1" className="mt-8 inline-flex h-11 items-center gap-2 rounded-control bg-primary px-5 text-lead font-medium text-on-primary shadow-card transition-colors hover:bg-primary-hover">
             Commencer <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
@@ -452,16 +452,16 @@ function Modes() {
 function CallToAction() {
   return (
     <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
-      <div className="flex flex-col items-start gap-5 rounded-card bg-primary px-6 py-8 text-ink-inverse sm:flex-row sm:items-center sm:justify-between sm:px-10">
+      <div className="flex flex-col items-start gap-5 rounded-card bg-primary px-6 py-8 text-on-primary sm:flex-row sm:items-center sm:justify-between sm:px-10">
         <div>
-          <h2 className="text-[1.5rem] font-semibold text-ink-inverse">Prêt à suivre vos couveuses ?</h2>
-          <p className="mt-1 text-body text-ink-inverse/75">Créez votre compte, puis ajoutez une couveuse avec son numéro.</p>
+          <h2 className="text-[1.5rem] font-semibold text-on-primary">Prêt à suivre vos couveuses ?</h2>
+          <p className="mt-1 text-body text-on-primary/75">Créez votre compte, puis ajoutez une couveuse avec son numéro.</p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <Link to="/login?inscription=1" className="inline-flex h-11 items-center gap-2 rounded-control bg-surface px-5 text-lead font-medium text-primary transition-colors hover:bg-brand-soft">
+          <Link to="/login?inscription=1" className="inline-flex h-11 items-center gap-2 rounded-control bg-surface px-5 text-lead font-medium text-ink transition-colors hover:bg-brand-soft">
             Créer un compte <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
-          <Link to="/login" className="inline-flex h-11 items-center rounded-control border border-ink-inverse/30 px-5 text-lead font-medium text-ink-inverse transition-colors hover:bg-ink-inverse/10">
+          <Link to="/login" className="inline-flex h-11 items-center rounded-control border border-on-primary/30 px-5 text-lead font-medium text-on-primary transition-colors hover:bg-on-primary/10">
             Se connecter
           </Link>
         </div>
@@ -499,7 +499,7 @@ export default function Landing() {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-2 lg:ml-0">
-            <Link to="/login?inscription=1" className="hidden h-9 items-center rounded-control bg-primary px-4 text-body font-semibold text-ink-inverse transition-colors hover:bg-primary-hover sm:inline-flex">
+            <Link to="/login?inscription=1" className="hidden h-9 items-center rounded-control bg-primary px-4 text-body font-semibold text-on-primary transition-colors hover:bg-primary-hover sm:inline-flex">
               Créer un compte
             </Link>
             <Link to="/login" className={cx('inline-flex h-9 items-center rounded-control px-3 text-body font-medium transition-colors', scrolled ? 'text-ink hover:bg-surface-muted' : 'text-ink-inverse hover:bg-ink-inverse/10')}>

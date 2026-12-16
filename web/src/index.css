@@ -19,7 +19,7 @@
   --color-ink-faint: rgb(var(--ink-faint));
   --color-line: rgb(var(--line));
   --color-line-strong: rgb(var(--line-strong));
-  --color-accent: rgb(var(--primary));
+  --color-accent: rgb(var(--brand-strong));
   --color-accent-soft: rgb(var(--brand-soft));
   /* Poussin du logo et des illustrations : ses propres couleurs, hors charte. */
   --color-chick-yellow: rgb(255 214 10);
@@ -65,7 +65,7 @@
   .input-field[aria-invalid='true'] { @apply border-crit ring-crit/15; }
 
   /* Boutons historiques : mêmes règles que <Button>. */
-  .btn-primary { @apply inline-flex items-center justify-center gap-2 rounded-control bg-primary text-ink-inverse font-medium transition-colors hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-primary { @apply inline-flex items-center justify-center gap-2 rounded-control bg-primary text-on-primary font-medium transition-colors hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed; }
   .btn-secondary { @apply inline-flex items-center justify-center gap-2 rounded-control border border-line-strong bg-surface text-ink font-medium transition-colors hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed; }
   .btn-danger { @apply inline-flex items-center justify-center gap-2 rounded-control bg-crit text-ink-inverse font-medium transition-colors hover:brightness-95 disabled:opacity-50; }
 

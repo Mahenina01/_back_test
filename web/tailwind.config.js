@@ -13,6 +13,7 @@ export default {
         line: { DEFAULT: token('line'), strong: token('line-strong') },
         brand: { DEFAULT: token('brand'), strong: token('brand-strong'), light: token('brand-light'), soft: token('brand-soft'), ink: token('brand-ink') },
         primary: { DEFAULT: token('primary'), hover: token('primary-hover') },
+        'on-primary': token('on-primary'),
         accent: { DEFAULT: token('accent'), strong: token('accent-strong'), soft: token('accent-soft'), ink: token('accent-ink') },
         info: { DEFAULT: token('info'), soft: token('info-soft') },
         ok: { DEFAULT: token('ok'), soft: token('ok-soft') },
@@ -39,8 +40,8 @@ export default {
       },
       borderRadius: { card: '12px', control: '8px' },
       boxShadow: {
-        card: '0 1px 2px rgb(16 24 40 / 0.06)',
-        pop: '0 12px 32px -8px rgb(16 24 40 / 0.18), 0 2px 6px rgb(16 24 40 / 0.06)',
+        card: '0 1px 2px rgb(107 79 0 / 0.07)',
+        pop: '0 12px 32px -8px rgb(43 33 24 / 0.18), 0 2px 6px rgb(43 33 24 / 0.06)',
       },
       spacing: { sidebar: '15.5rem', 'sidebar-collapsed': '4.5rem' },
       keyframes: {

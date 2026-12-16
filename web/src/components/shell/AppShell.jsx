@@ -32,7 +32,7 @@ function NavItem({ item, collapsed, onNavigate }) {
     >
       {({ isActive }) => (
         <>
-          {isActive && <span className="absolute inset-y-1 left-0 w-[3px] rounded-full bg-brand-strong" aria-hidden="true" />}
+          {isActive && <span className="absolute inset-y-1 left-0 w-[3px] rounded-full bg-accent" aria-hidden="true" />}
           <item.icon className={cx('h-[18px] w-[18px] flex-shrink-0', isActive ? 'text-brand-strong' : '')} strokeWidth={1.75} aria-hidden="true" />
           {!collapsed && <span className="truncate">{item.label}</span>}
           {!collapsed && item.badge ? (

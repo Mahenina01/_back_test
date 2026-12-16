@@ -45,7 +45,7 @@ export default function Login() {
     }
   };
 
-  const inputClass = 'auth-input w-full rounded-xl border border-slate-200 bg-white px-4 py-3 pl-11 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10';
+  const inputClass = 'auth-input w-full rounded-xl border border-line-strong bg-surface px-4 py-3 pl-11 text-sm text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-strong focus:ring-4 focus:ring-brand/25';
 
   return (
     <main className="auth-screen">
@@ -74,7 +74,7 @@ export default function Login() {
           <h2>{mode === 'login' ? 'Bon retour parmi nous.' : 'Créez votre espace.'}</h2>
           <p className="auth-intro">{mode === 'login' ? 'Connectez-vous pour retrouver le suivi de vos couveuses.' : 'Inscrivez-vous pour gérer vos couveuses en temps réel.'}</p>
           {USE_MOCKS && (
-            <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+            <p className="mt-4 rounded-xl bg-brand-soft px-4 py-3 text-xs leading-relaxed text-brand-ink">
               Mode démonstration : ce compte sera enregistré uniquement dans ce navigateur et n’est pas synchronisé avec le serveur.
             </p>
           )}

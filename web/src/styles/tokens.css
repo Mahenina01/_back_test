@@ -1,65 +1,72 @@
 /*
  * Charte graphique Smart Incubator : source unique des couleurs.
- * « Serre high-tech » : fond neutre, cartes blanches, marque vert pin profond.
- * L'ambre doré est réservé à l'incubation et à la chaleur ; le poussin jaune
- * ne vit que dans le logo et les illustrations.
- * Sémantique stricte : vert = normal, ambre = attention, rouge = critique,
- * bleu = information / humidité, gris = neutre.
+ * Thème « canard » : fond de page crème, cartes blanches à bordure jaune pâle,
+ * texte brun, bouton principal jaune canard avec texte brun.
+ *   Jaune canard  #FFD60A  boutons, remplissages, jauges
+ *   Orange bec    #FF9F1C  accent (liseré, chaleur, progression)
+ *   Jaune poussin #FFE766  fond des badges
+ *   Crème canard  #FFF1A8  fonds teintés (menu actif, bandeaux, icônes)
+ *   Fond de page  #FFFBEB
+ *   Texte badge   #6B4F00  texte sur jaune, indicateurs
+ *   Brun texte    #2B2118  texte principal
+ * Sémantique des états inchangée : vert = normal, orange = attention,
+ * rouge = critique, bleu = information / humidité.
  * Valeurs au format « R G B » pour permettre l'opacité Tailwind (bg-ok/10).
  */
 :root {
   /* Fonds et surfaces */
-  --canvas: 247 247 248;          /* #F7F7F8 fond de page */
+  --canvas: 255 251 235;          /* #FFFBEB fond de page */
   --surface: 255 255 255;         /* cartes, panneaux */
-  --surface-muted: 244 244 246;   /* #F4F4F6 zones secondaires, survols */
-  --surface-sunken: 236 236 240;  /* #ECECF0 pistes de jauges, champs désactivés */
+  --surface-muted: 255 247 214;   /* #FFF7D6 zones secondaires, survols */
+  --surface-sunken: 250 238 189;  /* #FAEEBD pistes de jauges, champs désactivés */
 
   /* Textes */
-  --ink: 28 28 32;                /* #1C1C20 texte principal */
-  --ink-soft: 95 98 108;          /* #5F626C texte secondaire (6:1 sur blanc) */
-  --ink-faint: 118 121 131;       /* informations tertiaires (4,5:1 sur blanc) */
-  --ink-inverse: 255 255 255;
+  --ink: 43 33 24;                /* #2B2118 brun texte (15:1 sur le fond) */
+  --ink-soft: 110 97 83;          /* #6E6153 texte secondaire (5,8:1) */
+  --ink-faint: 122 107 90;        /* #7A6B5A informations tertiaires (5:1) */
+  --ink-inverse: 255 255 255;     /* texte sur fond sombre (photos, rouge) */
 
   /* Bordures */
-  --line: 236 236 240;            /* #ECECF0 */
-  --line-strong: 212 214 221;     /* #D4D6DD */
+  --line: 245 232 178;            /* #F5E8B2 */
+  --line-strong: 234 214 140;     /* #EAD68C */
 
-  /* Marque : vert pin */
-  --brand: 21 115 71;             /* #157347 remplissages (interrupteurs, points) */
-  --brand-strong: 15 81 50;       /* #0F5132 indicateurs, texte d'accent */
-  --brand-light: 207 232 217;     /* #CFE8D9 bordures douces */
-  --brand-soft: 232 243 236;      /* #E8F3EC fond teinté (menu actif, badges) */
-  --brand-ink: 15 81 50;          /* #0F5132 texte sur fond teinté */
+  /* Identité : canard */
+  --brand: 255 214 10;            /* #FFD60A jaune canard (interrupteurs, points, jauges) */
+  --brand-strong: 107 79 0;       /* #6B4F00 indicateurs, icônes et texte d'accent */
+  --brand-light: 255 231 102;     /* #FFE766 jaune poussin (badges, bordures douces) */
+  --brand-soft: 255 241 168;      /* #FFF1A8 crème canard (fond teinté) */
+  --brand-ink: 107 79 0;          /* #6B4F00 texte sur fond jaune */
 
-  /* Actions principales : vert pin profond */
-  --primary: 15 81 50;            /* #0F5132 */
-  --primary-hover: 11 61 39;      /* #0B3D27 */
+  /* Actions principales : jaune canard, texte brun */
+  --primary: 255 214 10;          /* #FFD60A */
+  --primary-hover: 245 196 0;     /* #F5C400 */
+  --on-primary: 43 33 24;         /* #2B2118 texte sur bouton principal (11:1) */
 
-  /* Accent couvaison : incubation, chaleur (jamais une couleur d'état) */
-  --accent: 230 167 0;            /* #E6A700 ambre doré */
-  --accent-strong: 180 120 0;     /* #B47800 */
-  --accent-soft: 253 244 214;     /* #FDF4D6 */
-  --accent-ink: 110 74 0;         /* #6E4A00 texte sur fond ambre */
+  /* Accent : orange bec (liseré, chaleur, progression) */
+  --accent: 255 159 28;           /* #FF9F1C */
+  --accent-strong: 214 120 0;     /* #D67800 */
+  --accent-soft: 255 236 204;     /* #FFECCC */
+  --accent-ink: 122 69 0;         /* #7A4500 texte sur fond orange pâle */
 
   /* Information, humidité */
   --info: 37 99 235;              /* #2563EB */
   --info-soft: 232 240 254;
 
   /* États */
-  --ok: 22 128 84;                /* #168054 normal (4,9:1 ; #16A067 trop pâle pour du texte) */
+  --ok: 22 128 84;                /* #168054 normal (4,8:1 sur le fond) */
   --ok-soft: 228 246 237;
-  --warn: 178 94 18;              /* #B25E12 attention (4,6:1) */
+  --warn: 178 94 18;              /* #B25E12 attention (4,5:1) */
   --warn-soft: 255 240 216;
   --crit: 179 58 46;              /* #B33A2E critique */
   --crit-soft: 246 231 228;
-  --idle: 95 98 108;              /* #5F626C neutre / inconnu */
-  --idle-soft: 241 241 244;
+  --idle: 110 97 83;              /* #6E6153 neutre / inconnu */
+  --idle-soft: 245 240 228;       /* #F5F0E4 */
 
   /* Cadre de l'écran de la couveuse (miroir à distance) */
-  --device: 22 24 29;             /* #16181D */
+  --device: 43 33 24;             /* #2B2118 */
 
   /* Graphiques */
-  --chart-temp: 230 167 0;        /* température : ambre (chaleur) */
+  --chart-temp: 255 159 28;       /* température : orange bec (chaleur) */
   --chart-hum: 37 99 235;         /* humidité : bleu (eau) */
-  --chart-target: 160 163 172;    /* consignes */
+  --chart-target: 190 172 135;    /* consignes */
 }

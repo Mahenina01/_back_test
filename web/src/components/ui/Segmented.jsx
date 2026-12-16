@@ -21,13 +21,13 @@ export default function Segmented({
             className={cx(
               'whitespace-nowrap rounded-[6px] font-medium transition-colors',
               size === 'sm' ? 'px-2.5 py-1 text-caption' : 'px-3 py-1.5 text-body',
-              selected && tone === 'strong' && 'bg-primary text-ink-inverse shadow-card',
+              selected && tone === 'strong' && 'bg-primary text-on-primary shadow-card',
               selected && tone !== 'strong' && 'bg-surface text-ink shadow-card',
               !selected && 'text-ink-soft hover:bg-surface hover:text-ink',
             )}
           >
             {option.label}
-            {option.count !== undefined && <span className={cx('num ml-1.5', selected && tone === 'strong' ? 'text-ink-inverse/70' : 'text-ink-faint')}>{option.count}</span>}
+            {option.count !== undefined && <span className={cx('num ml-1.5', selected && tone === 'strong' ? 'text-on-primary/70' : 'text-ink-faint')}>{option.count}</span>}
           </button>
         );
       })}
