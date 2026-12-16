@@ -71,7 +71,7 @@ function Network({
   const number = master.number ?? displayNumber(master.hardware_id, master.id);
   return (
     <section aria-label={`MASTER ${master.nom} et ses SLAVES`} className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-accent-soft/40 px-4 py-3 sm:px-5">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
         <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-control bg-surface text-brand-strong ring-1 ring-line">
           <Router className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
         </span>

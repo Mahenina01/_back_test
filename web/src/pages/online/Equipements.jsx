@@ -23,7 +23,7 @@ function NodeCard({ device, onAction }) {
   const isMaster = device.role === 'master';
   const title = device.incubator_name || device.name || (isMaster ? 'MASTER' : 'SLAVE');
   return (
-    <div className={cx('rounded-card border bg-surface p-4 shadow-card', device.awaiting_first_contact ? 'border-info/40' : !device.online ? (isMaster ? 'border-crit/40' : 'border-warn/40') : 'border-line')}>
+    <div className="rounded-card border border-line bg-surface p-4 shadow-card">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <span className={cx('flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-control', isMaster ? 'bg-brand-soft text-brand-ink' : 'bg-surface-muted text-ink-soft')}>

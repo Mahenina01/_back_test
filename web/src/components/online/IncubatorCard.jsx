@@ -93,7 +93,7 @@ export default function IncubatorCard({
     ? Math.min(100, Math.max(0, ((Date.now() - new Date(cycle.start_date)) / (new Date(cycle.end_date) - new Date(cycle.start_date))) * 100))
     : null;
   return (
-    <article className={cx('group flex flex-col rounded-card border bg-surface shadow-card transition-colors', alarms ? 'border-crit/40' : 'border-line hover:border-line-strong')}>
+    <article className={cx('group flex flex-col rounded-card border bg-surface shadow-card transition-colors', 'border-line hover:border-line-strong')}>
       <button type="button" onClick={onOpen} className="flex flex-1 flex-col p-4 text-left sm:p-5" aria-label={`Superviser ${incubator.nom}`}>
         <div className="flex w-full items-start justify-between gap-3">
           <div className="min-w-0">

@@ -15,8 +15,8 @@ const TONES = {
 
 // Indicateur du tableau de bord (plateformes en ligne et hors ligne) :
 // libellé court en capitales, icône sur pastille teintée, grand chiffre coloré
-// selon son sens, phrase d'explication. tone="crit" : liseré rouge à gauche et
-// point qui pulse, pour qu'un problème se voie sans lire.
+// selon son sens, phrase d'explication. tone="crit" : point qui pulse, pour
+// qu'un problème se voie sans lire (bordure de carte neutre).
 export default function StatCard({
   label, value, icon: Icon, tone = 'idle', hint, to,
 }) {
@@ -42,12 +42,8 @@ export default function StatCard({
       <p className="mt-1 truncate text-caption text-ink-soft" title={typeof hint === 'string' ? hint : undefined}>{hint}</p>
     </>
   );
-  const className = cx(
-    'relative block min-w-0 overflow-hidden rounded-card border bg-surface p-4 shadow-card sm:p-5',
-    critical ? 'border-crit/30' : 'border-line',
-  );
-  const band = critical && <span className="absolute inset-y-0 left-0 w-1 bg-crit" aria-hidden="true" />;
+  const className = 'relative block min-w-0 overflow-hidden rounded-card border border-line bg-surface p-4 shadow-card sm:p-5';
   return to
-    ? <Link to={to} className={cx(className, 'transition-colors hover:border-line-strong')}>{band}{content}</Link>
-    : <div className={className}>{band}{content}</div>;
+    ? <Link to={to} className={cx(className, 'transition-colors hover:border-line-strong')}>{content}</Link>
+    : <div className={className}>{content}</div>;
 }

@@ -1,30 +1,30 @@
 /*
  * Charte graphique Smart Incubator : source unique des couleurs.
- * Thème « canard » : fond de page crème, cartes blanches à bordure jaune pâle,
- * texte brun, bouton principal jaune canard avec texte brun.
+ * Thème « canard » : fond de page et sections blancs, cartes à bordure jaune pâle,
+ * texte brun, bouton principal jaune canard avec texte brun. Aucun rouge.
  *   Jaune canard  #FFD60A  boutons, remplissages, jauges
  *   Orange bec    #FF9F1C  accent (liseré, chaleur, progression)
  *   Jaune poussin #FFE766  fond des badges
  *   Crème canard  #FFF1A8  fonds teintés (menu actif, bandeaux, icônes)
- *   Fond de page  #FFFBEB
+ *   Crème         #FFFBEB  écran de lancement
  *   Texte badge   #6B4F00  texte sur jaune, indicateurs
  *   Brun texte    #2B2118  texte principal
- * Sémantique des états inchangée : vert = normal, orange = attention,
- * rouge = critique, bleu = information / humidité.
+ * États : vert = normal, or = attention, orange = critique (pas de rouge),
+ * bleu = information / humidité.
  * Valeurs au format « R G B » pour permettre l'opacité Tailwind (bg-ok/10).
  */
 :root {
   /* Fonds et surfaces */
-  --canvas: 255 251 235;          /* #FFFBEB fond de page */
+  --canvas: 255 255 255;          /* fond de page et des sections : blanc */
   --surface: 255 255 255;         /* cartes, panneaux */
   --surface-muted: 255 247 214;   /* #FFF7D6 zones secondaires, survols */
   --surface-sunken: 250 238 189;  /* #FAEEBD pistes de jauges, champs désactivés */
 
   /* Textes */
-  --ink: 43 33 24;                /* #2B2118 brun texte (15:1 sur le fond) */
+  --ink: 43 33 24;                /* #2B2118 brun texte (16:1 sur blanc) */
   --ink-soft: 110 97 83;          /* #6E6153 texte secondaire (5,8:1) */
   --ink-faint: 122 107 90;        /* #7A6B5A informations tertiaires (5:1) */
-  --ink-inverse: 255 255 255;     /* texte sur fond sombre (photos, rouge) */
+  --ink-inverse: 255 255 255;     /* texte sur fond sombre (photos, orange) */
 
   /* Bordures */
   --line: 245 232 178;            /* #F5E8B2 */
@@ -55,10 +55,10 @@
   /* États */
   --ok: 22 128 84;                /* #168054 normal (4,8:1 sur le fond) */
   --ok-soft: 228 246 237;
-  --warn: 178 94 18;              /* #B25E12 attention (4,5:1) */
-  --warn-soft: 255 240 216;
-  --crit: 179 58 46;              /* #B33A2E critique */
-  --crit-soft: 246 231 228;
+  --warn: 138 90 0;               /* #8A5A00 attention : or (5,3:1 sur son fond) */
+  --warn-soft: 255 243 196;       /* #FFF3C4 */
+  --crit: 179 75 0;               /* #B34B00 critique : orange brûlé (4,5:1 sur son fond) */
+  --crit-soft: 255 232 204;       /* #FFE8CC */
   --idle: 110 97 83;              /* #6E6153 neutre / inconnu */
   --idle-soft: 245 240 228;       /* #F5F0E4 */
 

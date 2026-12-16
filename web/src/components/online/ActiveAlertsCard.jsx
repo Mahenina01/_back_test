@@ -3,15 +3,13 @@ import React, { useState } from 'react';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-import { cx, formatRelative } from '../../lib/format';
+import { formatRelative } from '../../lib/format';
 import { severityInfo } from '../../lib/severity';
 import { apiClient } from '../../services/cloud/apiClient';
 import { Badge, Button, Card, notify } from '../ui';
 import { useAlerts } from './AlertsContext';
 
-const BANDS = { crit: 'bg-crit', warn: 'bg-warn', idle: 'bg-idle' };
-
-// Alertes actives du tableau de bord : liseré de gravité, couveuse cliquable,
+// Alertes actives du tableau de bord : badge de gravité, couveuse cliquable,
 // actions « Voir » et « Acquitter ».
 export default function ActiveAlertsCard({ onOpenIncubator, limit = 5 }) {
   const { active, refresh } = useAlerts();
@@ -50,8 +48,7 @@ export default function ActiveAlertsCard({ onOpenIncubator, limit = 5 }) {
           {active.slice(0, limit).map((alarm) => {
             const severity = severityInfo(alarm.severity);
             return (
-              <li key={alarm.id} className="relative py-3 pl-5 pr-4 sm:pr-5">
-                <span className={cx('absolute inset-y-2 left-0 w-1 rounded-r-full', BANDS[severity.tone] || BANDS.warn)} aria-hidden="true" />
+              <li key={alarm.id} className="py-3 pl-4 pr-4 sm:px-5">
                 <div className="flex items-start justify-between gap-2">
                   <p className="min-w-0 text-body font-medium text-ink">{alarm.message}</p>
                   <Badge tone={severity.tone} size="sm">{severity.label}</Badge>

@@ -276,7 +276,7 @@ export default function IncubationManager({
                   <button
                     onClick={handleReset}
                     disabled={!isIncubationActive || actionLoading || confirmLoading}
-                    className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-100 hover:bg-rose-100/60 font-medium text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-crit-soft text-crit border border-crit/20 hover:bg-crit-soft/70 font-medium text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <RotateCcw className="w-4 h-4" />
                     <span>Annuler</span>
